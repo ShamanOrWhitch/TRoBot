@@ -7,7 +7,7 @@ export class Purse {
   constructor(saved, log = () => {}, fixed = {}) {
     this.log = log; this.fixed = fixed; this.engines = new Map(); this.done = Number(saved?.done) || 0;
     this.coins = clean(saved?.coins) || BASKET; this.c = { ...cleanConfig(DEFAULTS, saved?.config), running: false, ...fixed };
-    for (const [symbol, b] of Object.entries(saved?.brokers || {})) if (/^[A-Z0-9]{2,20}USDT$/.test(symbol)) { const e = this.make(symbol, new PaperBroker(b.funds, b)); e.leaving = b.leaving || null; }
+    for (const [symbol, b] of Object.entries(saved?.brokers || {})) if (/^[A-Z0-9]{1,20}USDT$/.test(symbol)) { const e = this.make(symbol, new PaperBroker(b.funds, b)); e.leaving = b.leaving || null; }
     this.sync();
   }
   make(symbol, broker = new PaperBroker(this.c.funds)) { const e = new Engine(broker, { ...this.c, symbol, funds: broker.funds }, (x) => this.log({ symbol, ...x })); this.engines.set(symbol, e); return e; }
@@ -39,5 +39,5 @@ export function clean(list) {
   if (typeof list === "string") list = list.toUpperCase().split(/[\s,;]+/).filter(Boolean);
   if (!Array.isArray(list)) return null;
   const out = [...new Set(list.map((s) => String(s).endsWith("USDT") ? String(s) : s + "USDT"))];
-  return out.length && out.length <= 12 && out.every((s) => /^[A-Z0-9]{2,20}USDT$/.test(s)) ? out : null;
+  return out.length && out.length <= 12 && out.every((s) => /^[A-Z0-9]{1,20}USDT$/.test(s)) ? out : null;
 }

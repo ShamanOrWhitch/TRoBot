@@ -1,37 +1,49 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="trobot" content="%TOKEN%"><title>TroBot</title><link rel="stylesheet" href="style.css"></head><body>
 <main>
  <header>
-  <section class="plate"><output class="lcd" id="top"></output></section>
-  <section class="plate"><output class="lcd" id="mode"></output><span class="badge">УЧЕБНЫЕ ДЕНЬГИ</span></section>
+  <section class="plate"><button class="key sw" data-place="online">ОНЛАЙН</button><button class="key sw" data-place="offline">ОФЛАЙН</button></section>
+  <section class="plate"><output class="lcd" id="top"></output><output class="lcd" id="mode"></output><span class="badge">УЧЕБНЫЕ ДЕНЬГИ</span></section>
   <section class="plate"><button class="key red" id="flat" title="Снять всё и закрыть позицию по рынку">СТОП-КРАН</button><output class="lcd" id="net"></output></section>
  </header>
  <section class="panel left">
   <button class="key big" id="run">СТАРТ</button>
-  <h2>Стратегии</h2>
-  <div class="grid"><button class="key sw" data-sw="long">ЛОНГ</button><button class="key sw" data-sw="short">ШОРТ</button><button class="key sw" data-sw="range">БОКОВИК</button><button class="key sw" data-sw="breakout">ПРОБОЙ</button></div>
-  <h2>Чем входить</h2>
-  <div class="grid"><button class="key sw" data-order="limit">ЛИМИТ</button><button class="key sw" data-order="conditional" title="Ордер ждёт своей цены на бирже">ОТЛОЖ.</button><button class="key sw" data-order="market" title="Бот сам ждёт цены и берёт по рынку">РЫНОК</button></div>
-  <h2>Настройка</h2>
+  <h2>Куда торговать</h2>
+  <div class="grid"><button class="key sw" data-set="mode=up">▲ ВВЕРХ</button><button class="key sw" data-set="mode=down">▼ ВНИЗ</button><button class="key sw" data-set="mode=range">◆ БОКОВИК</button><button class="key sw" data-set="mode=contra">ПРОТИВ ТОЛПЫ</button><button class="key sw" data-set="mode=break">ПРОБОЙ</button><button class="key sw" data-set="mode=auto">АВТОПИЛОТ</button></div>
+  <p id="hint"></p>
+  <div id="autobox"><label class="wide">Чутьё: <span id="days"></span><input type="range" id="sense" min="0" max="1" step="0.05"></label><label class="check"><input type="checkbox" id="shorts"> Продавать на падении</label></div>
+  <h2>Старая позиция при переключении</h2>
+  <div class="grid three"><button class="key sw" data-set="turn=keep" title="Живёт до своей цели">ДЕРЖАТЬ</button><button class="key sw" data-set="turn=even" title="Закрыть, когда вернётся к цене входа">В НОЛЬ</button><button class="key sw" data-set="turn=close" title="Закрыть сразу по рынку">СРАЗУ</button></div>
   <form id="form">
-   <label>Монета<input name="symbol" maxlength="24" spellcheck="false"></label>
+   <h2>Деньги и монеты</h2>
    <label>Сумма, USDT<input name="funds" inputmode="decimal"></label>
-   <label>Нижняя граница<input name="min" inputmode="decimal" placeholder="авто"></label>
-   <label>Верхняя граница<input name="max" inputmode="decimal" placeholder="авто"></label>
-   <label>Плотность, раз<input name="factor" inputmode="decimal"></label>
-   <label>Шагов до неё<input name="before" inputmode="decimal"></label>
-   <label>Цель, %<input name="profit" inputmode="decimal"></label>
-   <label>Предел убытка, %<input name="maxLoss" inputmode="decimal"></label>
-   <label>Лесенка<select name="kind"><option value="owner">8·12·16·20</option><option value="double">10·20·40·80</option></select></label>
+   <label>Монета на экране<input name="symbol" maxlength="24" spellcheck="false"></label>
+   <label class="wide">Корзина автопилота<input name="coins" maxlength="160" spellcheck="false"></label>
+   <details><summary>Тонкая настройка</summary>
+    <div class="grid three"><button type="button" class="key sw" data-set="order=limit">ЛИМИТ</button><button type="button" class="key sw" data-set="order=conditional" title="Ордер ждёт своей цены на бирже">ОТЛОЖ.</button><button type="button" class="key sw" data-set="order=market" title="Бот сам ждёт цены и берёт по рынку">РЫНОК</button></div>
+    <label>Свечи<select name="tf"><option value="15">15 минут</option><option value="60">1 час</option><option value="240">4 часа</option></select></label>
+    <label>Уровни<select name="levels"><option value="both">стакан и график</option><option value="book">стакан</option><option value="chart">график</option></select></label>
+    <label>Лесенка<select name="kind"><option value="owner">8·12·16·20</option><option value="double">10·20·40·80</option></select></label>
+    <label>Нижняя граница<input name="min" inputmode="decimal" placeholder="авто"></label>
+    <label>Верхняя граница<input name="max" inputmode="decimal" placeholder="авто"></label>
+    <label>Плотность, раз<input name="factor" inputmode="decimal"></label>
+    <label>Шагов до неё<input name="before" inputmode="decimal"></label>
+    <label>Предел убытка, %<input name="maxLoss" inputmode="decimal"></label>
+    <label class="check"><input type="checkbox" name="own"> Свои цель и стоп, в ходах свечи (ATR)</label>
+    <label>Цель (0 — нет)<input name="goal" inputmode="decimal"></label>
+    <label>Стоп (0 — нет)<input name="stop" inputmode="decimal"></label>
+    <label>Стоп вслед (0 — нет)<input name="trail" inputmode="decimal"></label>
+   </details>
    <button class="key">ПРИМЕНИТЬ</button>
   </form><p id="msg" role="status"></p>
  </section>
- <section class="tube"><canvas id="crt" width="720" height="560" aria-label="График и стакан"></canvas><div id="lamps"></div></section>
+ <section class="tube"><div id="time"><label>Начать с <input type="date" id="day" min="2022-12-20"></label><button class="key" id="restart">СНАЧАЛА</button><label>Дней в секунду <input type="range" id="speed" min="-1.3" max="1.78" step="0.02"></label><span id="speedText"></span><button class="key" id="load">СКАЧАТЬ ИСТОРИЮ</button></div><canvas id="crt" width="720" height="560" aria-label="График и стакан"></canvas><div id="lamps"></div></section>
  <section class="panel right">
   <h2>Счёт</h2><output class="lcd tall" id="account"></output>
-  <h2>Ордера бота</h2><output class="lcd tall" id="orders"></output>
+  <h2>Монеты бота</h2><div id="basket"></div>
+  <h2>Ордера: <span id="which"></span></h2><output class="lcd tall" id="orders"></output>
   <h2>Рычаги</h2>
   <div class="grid"><button class="key" data-side="Buy">Ближн. покупку</button><button class="key" data-side="Sell">Ближн. продажу</button><button class="key orange" data-side="Buy" data-all>Все покупки</button><button class="key orange" data-side="Sell" data-all>Все продажи</button></div>
   <h2>Сделки</h2><output class="lcd tall" id="fills"></output>
  </section>
- <section class="desert"><h2>Монеты с ровным ритмом <button class="key" id="scan">ОБНОВИТЬ</button></h2><div id="coins"></div><p id="leaders"></p></section>
+ <section class="desert" id="desert"><h2>Монеты с ровным ритмом <button class="key" id="scan">ОБНОВИТЬ</button></h2><div id="coins"></div><p id="leaders"></p></section>
 </main><script src="app.js"></script></body></html>

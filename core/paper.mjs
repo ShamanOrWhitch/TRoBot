@@ -41,8 +41,10 @@ export class PaperBroker {
       let done = false;
       if (o.type === "market") { this.market(o, book, now); done = true; }
       else if (o.type === "conditional") { if (o.above ? high >= o.price : low <= o.price) { this.market(o, book, now); done = true; } }
+      // New and already through the market: it is taken at the market price, not at its own.
+      else if (!o.old && (buy ? ask <= o.price : bid >= o.price)) { this.fill(o, buy ? ask : bid, o.qty, true, now); done = true; }
       else if (buy ? ask <= o.price || low < o.price : bid >= o.price || high > o.price) { this.fill(o, o.price, o.qty, false, now); done = true; }
-      if (done) this.orders = this.orders.filter((x) => x !== o);
+      if (done) this.orders = this.orders.filter((x) => x !== o); else o.old = true;
     }
     if (!this.qty) this.cancel((o) => o.reduce);
   }
@@ -50,7 +52,8 @@ export class PaperBroker {
      stop is filled worse than its price, and at the opening when the price has jumped over it. */
   onBar(k, now) {
     const slip = (o, p) => p * (1 + (o.side === "Buy" ? 1 : -1) * FEES.slip), done = (o) => { this.orders = this.orders.filter((x) => x !== o); if (!this.qty) this.cancel((x) => x.reduce); };
-    for (const o of [...this.orders]) if (this.orders.includes(o) && (o.type === "market" || o.type === "conditional" && (o.above ? k.o >= o.price : k.o <= o.price))) { this.fill(o, slip(o, k.o), o.qty, true, now); done(o); }
+    for (const o of [...this.orders]) if (this.orders.includes(o) && (o.type === "market" || o.type === "conditional" && (o.above ? k.o >= o.price : k.o <= o.price) || o.type === "limit" && !o.old && (o.side === "Buy" ? k.o < o.price : k.o > o.price))) { this.fill(o, slip(o, k.o), o.qty, true, now); done(o); }
+    for (const o of this.orders) o.old = true;
     const down = this.qty ? this.qty > 0 : k.c > k.o, way = down ? [k.l, k.h, k.c] : [k.h, k.l, k.c];
     let at = k.o;
     for (const to of way) {

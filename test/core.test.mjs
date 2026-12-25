@@ -113,7 +113,8 @@ test("play money: strict fills, fees, average, reduce-only, turning over, fundin
   b.place({ side: "Buy", price: 1, qty: 10 }); b.onMarket(book(1, 1.01), [{ price: 1 }], 1); assert.equal(b.qty, 0, "filled by a touch");
   b.onMarket(book(1, 1.01), [{ price: 0.999 }], 2); assert.equal(b.qty, 10); near(b.cash, -0.002);
   b.place({ side: "Buy", price: 0.9, qty: 10 }); b.onMarket(book(0.89, 0.9), [], 3); near(b.avg, 0.95);
-  b.place({ side: "Sell", price: 1, qty: 50, reduce: true }); b.onMarket(book(1.05, 1.06), [], 4); assert.equal(b.qty, 0); near(b.equity(), 100 + 1 - 0.002 - 0.0018 - 0.004);
+  { const n = new PaperBroker(100); n.place({ side: "Sell", price: 1, qty: 10 }); n.onMarket(book(1.2, 1.21), [], 1); near(n.avg, 1.2); const o = new PaperBroker(100); o.place({ side: "Sell", price: 1, qty: 10 }); o.onMarket(book(0.9, 0.91), [], 1); o.onMarket(book(1.2, 1.21), [], 2); near(o.avg, 1); }
+  b.place({ side: "Sell", price: 1, qty: 50, reduce: true }); b.onMarket(book(1.05, 1.06), [], 4); assert.equal(b.qty, 0); near(b.equity(), 100 + 2 - 0.002 - 0.00495 - 0.01155);
   b.place({ side: "Sell", type: "market", qty: 1500 }); b.onMarket({ b: [[1, 1000], [0.9, 1000]], a: [[1.01, 1]] }, [], 5); assert.equal(b.qty, -1500); near(b.avg, (1000 + 450) / 1500);
   const cash = b.cash; b.funding(0.0001, 1); near(b.cash - cash, 0.15);
   const c = new PaperBroker(100); c.place({ side: "Sell", type: "conditional", above: false, price: 0.95, qty: 5 }); c.onMarket(book(1, 1.01), [], 1); assert.equal(c.orders.length, 1); c.onMarket(book(0.94, 0.95), [], 2); assert.equal(c.qty, -5);

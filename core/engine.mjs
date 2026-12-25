@@ -25,7 +25,7 @@ export function cleanConfig(old, patch) {
     if (k === "running" || k === "own" || k === "shorts") c[k] = v === true;
     else if (WORDS[k]) { if (WORDS[k].includes(v)) c[k] = v; }
     else if (k === "tf") { if ([15, 60, 240].includes(Number(v))) c.tf = Number(v); }
-    else if (k === "symbol") { if (/^[A-Z0-9]{2,20}USDT$/.test(v)) c.symbol = v; }
+    else if (k === "symbol") { if (/^[A-Z0-9]{1,20}USDT$/.test(v)) c.symbol = v; }
     else if ((k === "min" || k === "max") && (v === null || Number(v) > 0 && Number.isFinite(Number(v)))) c[k] = v === null ? null : Number(v);
     else if (LIMITS[k] && v !== null && v !== "" && Number.isFinite(Number(v))) c[k] = Math.max(LIMITS[k][0], Math.min(LIMITS[k][1], Number(v)));
   }

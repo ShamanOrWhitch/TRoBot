@@ -1,0 +1,64 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Purse, clean } from "../core/purse.mjs";
+import { Offline } from "../core/offline.mjs";
+import { Online } from "../core/online.mjs";
+import { BASE, History } from "../core/history.mjs";
+
+const rules = { tick: 0.0001, qtyStep: 0.1, minWorth: 5 }, DAY = 864e5;
+// A market that rises for `turn` candles and then falls; every coin of the tests is this one.
+const candle = (t, i, turn) => { const f = (n) => 1 + 0.0002 * (n < turn ? n : 2 * turn - n) + 0.004 * Math.sin(n / 9), o = f(i - 1), c = f(i); return { t, o, c, h: Math.max(o, c) + 0.001, l: Math.min(o, c) - 0.001, v: 100 }; };
+const start = Date.UTC(2024, 0, 1), bars = (n, turn, from = start) => Array.from({ length: n }, (_, i) => candle(from + i * BASE, i, turn));
+const hist = (n = 96 * 120, turn = 96 * 80) => ({ candles: () => bars(n, turn), info: () => ({ rules, funding: [] }), has: () => true });
+const feed = (e, price, way = "up", stamp = 1) => { const days = Array.from({ length: 201 }, (_, i) => ({ t: i, c: way === "up" ? 1 + i / 100 : 5 - i / 100 })), c = bars(80, 1e9).map((k) => ({ ...k })); e.tick({ book: { b: [[price - 0.0001, 1e9]], a: [[price + 0.0001, 1e9]] }, trades: [], candles: c, rules, way: days, stamp }, (feed.t = (feed.t || 1e12) + 1500)); };
+
+test("one purse: the autopilot shares the money, the hand gives it all to one coin, nothing is lost on the way", () => {
+  const p = new Purse({ coins: ["AUSDT", "BUSDT"], config: { funds: 200, turn: "close", symbol: "AUSDT" } }); p.set({ running: true });
+  const go = (price, way) => { for (const e of [...p.engines.values()]) feed(e, price, way); p.sweep(); };
+  go(1, "up"); go(1, "up"); assert.deepEqual([...p.engines.values()].map((e) => e.broker.funds), [100, 100]); assert.ok(p.held); go(1.1, "up");
+  const rich = p.equity(); assert.ok(rich > 200); assert.throws(() => p.set({ funds: 300 }), /позиций нет/);
+  p.set({ mode: "range" }); assert.equal(p.engines.get("BUSDT").leaving, "close"); go(1.1, "up"); go(1.1, "up");
+  assert.deepEqual([...p.engines.keys()], ["AUSDT"]); assert.ok(Math.abs(p.equity() - rich) < 0.5, p.equity() + " after " + rich); assert.ok(p.done !== 0);
+  const again = new Purse(JSON.parse(JSON.stringify(p.save()))); assert.ok(Math.abs(again.equity() - p.equity()) < 1e-9); assert.equal(again.c.running, false, "the bot goes on by itself after a restart");
+});
+test("a coin that has left the switch: kept to its end or closed at its price, never opened again", () => {
+  for (const turn of ["keep", "even"]) {
+    const p = new Purse({ coins: ["AUSDT", "BUSDT"], config: { funds: 200, turn, symbol: "AUSDT" } }); p.set({ running: true }); for (let i = 0; i < 2; i += 1) for (const e of p.engines.values()) feed(e, 1);
+    p.set({ mode: "up" }); const b = p.engines.get("BUSDT"); feed(b, 0.99); assert.ok(b.broker.qty > 0); assert.ok(b.broker.orders.every((o) => o.reduce)); assert.equal(b.broker.orders.some((o) => o.role === "TP"), turn === "even");
+    if (turn === "even") feed(b, 1.01); else { feed(b, 0.99, "down"); feed(b, 0.99, "down"); } p.sweep(); assert.ok(!p.engines.has("BUSDT"), turn);
+  }
+});
+test("after a stop the bot does not run back in within the same candle", () => {
+  const p = new Purse({ coins: ["AUSDT"], config: { funds: 200 } }), e = p.engines.get("AUSDT"); p.set({ running: true }); feed(e, 1); feed(e, 1); assert.ok(e.broker.qty > 0); feed(e, 0.9); assert.equal(e.broker.fills.at(-1).role, "SL");
+  feed(e, 0.9); feed(e, 0.9); assert.equal(e.broker.qty, 0); feed(e, 0.9, "up", 2); feed(e, 0.9, "up", 2); assert.ok(e.broker.qty > 0);
+});
+test("baskets are read as the owner writes them", () => { assert.deepEqual(clean("xrp, sol  ETCUSDT xrp"), ["XRPUSDT", "SOLUSDT", "ETCUSDT"]); for (const x of ["", "../x", Array(13).fill(0).map((_, i) => "C" + i), 5]) assert.equal(clean(x), null); });
+
+test("offline: the same switch lives in the history, turns with the market, and can begin again", () => {
+  const w = new Offline(hist(), { coins: ["AUSDT", "BUSDT"], config: { funds: 1000 }, now: start + 40 * DAY }, () => {}, () => {}); w.purse.set({ running: true });
+  const run = (day) => { while (w.now < start + day * DAY) assert.ok(w.step()); }; run(75);
+  assert.ok([...w.purse.engines.values()].every((e) => e.broker.qty > 0)); assert.ok(w.purse.equity() > 1000); assert.ok(w.picture("AUSDT").candles.at(-1).t + 4 * 36e5 <= w.now, "the picture shows the future");
+  run(110); assert.ok([...w.purse.engines.values()].every((e) => e.broker.qty < 0)); const twice = new Offline(hist(), w.state(), () => {}, () => {}); assert.ok(Math.abs(twice.purse.equity() - w.purse.equity()) < 1e-6);
+  assert.throws(() => w.restart("1999-01-01"), /Начало/); w.restart("2024-02-20"); assert.equal(w.purse.equity(), 1000); assert.equal(w.purse.c.running, false);
+  const none = new Offline({ ...hist(), candles: () => [] }, { coins: ["AUSDT"] }, () => {}, () => {}); assert.throws(() => none.step(), /Нет истории/);
+});
+const market = (now, price, calls = []) => ({ tickers: async () => [{ symbol: "AUSDT", bid: price() - 0.0001, ask: price() + 0.0001, funding: 0.0001 }], rules: async () => rules,
+  klines: async (s, i, from, to) => { calls.push([from, to]); return Array.from({ length: Math.floor((to - from) / BASE) + 1 }, (_, n) => ({ t: from + n * BASE, o: 1, c: 1, h: n === 3 ? 1.3 : 1.01, l: 0.99, v: 1 })); },
+  candles: async (s, i) => i === "D" ? Array.from({ length: 202 }, (_, n) => ({ t: Math.floor(now / DAY) * DAY - (201 - n) * DAY, o: 1, h: 1, l: 1, c: 0.5 + n / 1000, v: 1 })) : bars(100, 1e9, Math.floor(now / 144e5) * 144e5 - 99 * 144e5).map((k, n) => ({ ...k, t: Math.floor(now / 144e5) * 144e5 - (99 - n) * 144e5 })), book: async () => ({ b: [[price() - 0.0001, 1e9]], a: [[price() + 0.0001, 1e9]] }), trades: async () => [] });
+test("the power was off: what stood at the exchange is lived through, and nothing new is opened by itself", async () => {
+  const now = Date.now(), seen = now - 6 * 36e5, calls = [], saved = { at: seen, coins: ["AUSDT"], config: { symbol: "AUSDT", mode: "up", running: true }, brokers: { AUSDT: { funds: 80, qty: 10, avg: 1, last: 1, price: 1, tag: "up", next: 9, orders: [{ id: 1, role: "TP", side: "Sell", type: "limit", price: 1.2, qty: 10, reduce: true, at: seen }] } } };
+  const log = [], w = new Online(market(now, () => 1, calls), saved, (e) => log.push(e), () => {}); await w.round();
+  assert.equal(w.error, null); const b = w.purse.engines.get("AUSDT").broker; assert.equal(b.qty, 0); assert.ok(log.some((e) => e.late && e.role === "TP" && e.price === 1.2)); assert.ok(w.purse.equity() > 81.9); assert.equal(w.purse.c.running, false); assert.equal(b.orders.length, 0); assert.ok(calls.length >= 1);
+  const n = calls.length; await w.round(); assert.equal(calls.length, n, "the same hours are lived twice");
+});
+test("no net: the state stays, the missed time waits until the net is back", async () => {
+  let down = true; const m = market(Date.now(), () => 1), api = new Proxy(m, { get: (t, k) => async (...a) => { if (down) throw Error("fetch failed"); return t[k](...a); } });
+  const w = new Online(api, { at: Date.now() - 36e5, coins: ["AUSDT"], config: { symbol: "AUSDT" }, brokers: { AUSDT: { funds: 80, qty: 10, avg: 1, price: 1, orders: [], tag: "auto" } } }, () => {}, () => {}); await assert.rejects(w.round(), /fetch failed/); assert.ok(w.seen > 0); assert.equal(w.state().at, w.seen); down = false; await w.round(); assert.equal(w.seen, 0); assert.ok(w.at > 0);
+});
+test("the history on the disk: brought up to date without holes and doubles", async () => {
+  const d = mkdtempSync(join(tmpdir(), "trobot-")); let end = start + 2500 * BASE; const all = bars(4000, 1e9), api = { klines: async (s, i, from, to) => all.filter((k) => k.t >= from && k.t <= to), funding: async (s, from, to) => [[start + 288e5, 0.0001]].filter((f) => f[0] >= from && f[0] <= to), rules: async () => rules };
+  const h = new History(d, api); let r = await h.update("AUSDT", start, end + 60000); assert.deepEqual([r.candles, r.holes, r.funding], [2500, 0, 1]); end = start + 3000 * BASE; r = await h.update("AUSDT", start, end); assert.deepEqual([r.candles, r.added, r.holes, r.funding], [3000, 500, 0, 1]); assert.deepEqual(h.candles("AUSDT").at(-1), all[2999]); assert.throws(() => h.candles("../x")); rmSync(d, { recursive: true });
+});
