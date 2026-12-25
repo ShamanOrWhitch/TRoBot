@@ -8,19 +8,20 @@ export const PRESETS = {
   up: { goal: 3, stop: 6, trail: 0 }, down: { goal: 3, stop: 6, trail: 0 }, range: { goal: 1.5, stop: 6, trail: 0 },
   contra: { goal: 3, stop: 0, trail: 0 }, break: { goal: 3, stop: 1.5, trail: 0 }
 };
-export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "limit", mode: "auto", turn: "even", sense: 0.3, tf: 60, levels: "both",
+export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "limit", mode: "auto", turn: "even", sense: 0.3, middle: "wait", rush: false, tf: 60, levels: "both",
+  // middle: what the autopilot does between the trends; rush: the first order of a trend at once, not at a level below.
   // min, max: the prices the bot works between; empty: `reach` ATR to each side of the price.
   min: null, max: null, reach: 5, factor: 15, before: 2, kind: "owner", maxLoss: 0.25,
   // own: the owner's own goal, stop and trail instead of the presets.
   own: false, goal: 3, stop: 6, trail: 0 };
 const LIMITS = { funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
-const WORDS = { order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"] };
+const WORDS = { order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"], middle: ["wait", "range"] };
 
 export function cleanConfig(old, patch) {
   const c = { ...DEFAULTS, ...old };
   for (const k of Object.keys(c)) if (!(k in DEFAULTS)) delete c[k];
   for (const [k, v] of Object.entries(patch || {})) {
-    if (k === "running" || k === "own") c[k] = v === true;
+    if (k === "running" || k === "own" || k === "rush") c[k] = v === true;
     else if (WORDS[k]) { if (WORDS[k].includes(v)) c[k] = v; }
     else if (k === "tf") { if ([15, 60, 240].includes(Number(v))) c.tf = Number(v); }
     else if (k === "symbol") { if (/^[A-Z0-9]{2,20}USDT$/.test(v)) c.symbol = v; }
@@ -89,6 +90,8 @@ export function plan(c, mode, s, pos, m) {
     while (skip < rungs.length && sum + rungs[skip] <= used * 1.02 + 1e-9) sum += rungs[skip++];
     if (skip < rungs.length && used > sum * 1.02 + rungs[skip] * 0.5) skip += 1;
     if (skip >= rungs.length) continue;
+    // At once only on the right side of the average: after a stop the bot does not run back into the same fall.
+    if (c.rush && !held && mode !== "range" && mode !== "contra" && (m.price - s.ma) * side > 0) { const qty = qtyFor(rungs[0], m.price); if (qty * m.price >= m.minWorth * 0.98) out.push({ role: (side > 0 ? "L" : "S") + "1", side: side > 0 ? "Buy" : "Sell", type: "market", price: m.price, qty, tag: mode }); continue; }
     const gap = Math.max(0.0015, s.atr * 0.4 / m.price), last = pos.last || pos.avg;
     const spots = stands((side > 0 ? m.bids : m.asks).filter((w) => w.price >= from && w.price <= to && (m.price - w.price) * side > 0 && (!held || (last - w.price) * side > last * gap)), side, { tick: m.tick, before: c.before, gap, count: rungs.length - skip });
     spots.forEach((p, i) => {
@@ -162,7 +165,7 @@ export class Engine {
   decide(s, way, price, all, proven, rules, now, rest) {
     const c = this.c, b = this.broker;
     if (c.mode === "auto") { const was = this.auto?.mode; this.auto = steer(way, c.sense, was); if (was && was !== this.auto.mode) { this.log({ event: "switch", from: was, to: this.auto.mode }); this.pull("автопилот", (o) => !o.reduce); } } else this.auto = null;
-    const mode = this.auto ? this.auto.mode : c.mode;
+    const mode = !this.auto ? c.mode : this.auto.mode === "range" ? c.middle : this.auto.mode;
     b.watch(price, s.atr);
     if (c.running && b.equity(price) <= b.funds * (1 - c.maxLoss)) this.flat("Достигнут предел убытка " + Math.round(c.maxLoss * 100) + "%");
     const use = (k, book) => [...(c.levels === "chart" ? [] : book), ...(c.levels === "book" ? [] : s.levels.filter((l) => k === "b" ? l.price < price : l.price > price))];

@@ -41,10 +41,12 @@ if (isMainThread && process.argv[1] === fileURLToPath(import.meta.url) && proces
   const h = new History(dir), coins = COINS.filter((s) => h.has(s)), jobs = [], t = Date.now();
   const nums = { up: [[3, 6, 0], [6, 6, 0], [0, 6, 6], [0, 10, 10], [3, 0, 0], [1.5, 6, 0]], range: [[1.5, 6, 0], [1, 4, 0], [2.5, 6, 0], [1.5, 0, 0], [3, 10, 0]], contra: [[3, 0, 0], [1.5, 0, 0], [3, 8, 0], [6, 0, 0], [6, 12, 0]], break: [[3, 1.5, 0], [6, 2, 0], [0, 2, 3], [0, 3, 6]] };
   nums.down = nums.up;
+  const ways = []; for (const sense of [0, 0.3, 0.6, 1]) for (const rush of [false, true]) for (const turn of ["even", "close"]) for (const [goal, stop, trail] of [[0, 6, 6], [0, 12, 12], [0, 0, 0], [4, 8, 0]]) ways.push({ mode: "auto", sense, rush, turn, goal, stop, trail });
+  if (process.argv[3] === "auto") { for (const k of Object.keys(nums)) delete nums[k]; nums.auto = []; for (const symbol of coins) for (const tf of [60, 240]) for (const config of ways) jobs.push({ symbol, tf, from: FROM, to: SPLIT, config }); }
   for (const symbol of coins) for (const tf of [15, 60, 240]) for (const [mode, list] of Object.entries(nums)) for (const [goal, stop, trail] of list) jobs.push({ symbol, tf, from: FROM, to: SPLIT, config: { mode, goal, stop, trail } });
   console.log(jobs.length, "жизней по 2,5 года");
   const all = groups(await runAll(jobs)).sort((a, b) => b.score - a.score);
-  writeSafe(fileURLToPath(new URL("../data/lab-try.json", import.meta.url)), JSON.stringify(all.map(({ rows, ...g }) => ({ ...g, rows: rows.map(({ months, ...r }) => r) }))));
-  for (const mode of Object.keys(nums)) { console.log("\n== " + mode); for (const g of all.filter((x) => x.config.mode === mode).slice(0, 6)) console.log(String(g.tf).padStart(4), JSON.stringify([g.config.goal, g.config.stop, g.config.trail]).padEnd(12), line(g)); }
+  writeSafe(fileURLToPath(new URL("../data/lab-try" + (process.argv[3] || "") + ".json", import.meta.url)), JSON.stringify(all.map(({ rows, ...g }) => ({ ...g, rows: rows.map(({ months, ...r }) => r) }))));
+  for (const mode of Object.keys(nums)) { console.log("\n== " + mode); for (const g of all.filter((x) => x.config.mode === mode).slice(0, mode === "auto" ? 14 : 5)) console.log(String(g.tf).padStart(4), JSON.stringify([g.config.goal, g.config.stop, g.config.trail]).padEnd(12), mode === "auto" ? `чутьё ${g.config.sense} ${g.config.rush ? "сразу" : "откат"} ${g.config.turn}`.padEnd(24) : "", line(g)); }
   console.log(((Date.now() - t) / 1000).toFixed(0) + " с");
 }

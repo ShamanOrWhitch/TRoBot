@@ -77,6 +77,11 @@ test("against the crowd: below the average, tired, and in a straight fall only a
   assert.equal(may("contra", up, 1, 1), true); assert.equal(may("contra", up, 1.1, 1), false); assert.equal(may("contra", { ...up, cmo: 0, rsi: 50 }, 1, 1), false);
   assert.equal(may("contra", down, 1, 1), false); assert.equal(may("contra", { ...down, bottom: true }, 1, 1), true); assert.equal(may("contra", { ...down, cmo: 70, rsi: 80 }, 1.1, -1), true);
 });
+test("a trend may be entered at once, on the right side of the average; between the trends the autopilot waits", () => {
+  const c = { ...C, rush: true }, over = { ...calm, ma: 0.95 };
+  const p = plan(c, "up", over, flat, m); assert.deepEqual(p.map((o) => [o.role, o.type]), [["L1", "market"]]); assert.equal(plan(c, "up", calm, flat, m)[0].type, "limit"); assert.equal(plan(c, "range", over, flat, m).length, 8);
+  assert.equal(plan(c, "wait", over, flat, m).length, 0); assert.ok(plan(c, "wait", over, { qty: 10, avg: 1, last: 1, tag: "up", atr: 0.01, best: 1 }, m).some((o) => o.role === "SL"), "a waiting autopilot forgets the open position");
+});
 test("the old position when the switch is turned: kept, closed at its price, closed at once", () => {
   const long = { qty: 10, avg: 1, last: 1, tag: "up", atr: 0.01, best: 1 }, w = { ...m, price: 0.99 };
   const keep = plan(C, "down", calm, long, w); assert.deepEqual(keep.map((o) => o.role), ["TP", "SL"]); assert.ok(keep[0].price > 1.02);
@@ -86,7 +91,7 @@ test("the old position when the switch is turned: kept, closed at its price, clo
 });
 test("a level broken gets the next, bigger order; goal, stop and trail go by the reach of a candle", () => {
   const pos = { qty: 8.1, avg: 0.9952, last: 0.9952, tag: "up", atr: 0.01, best: 1.05 }, p = plan(C, "up", calm, pos, { ...m, price: 0.993 }), buys = p.filter((o) => o.side === "Buy");
-  assert.deepEqual(buys.map((o) => o.role), ["L2", "L3"]); near(buys[0].qty * buys[0].price, 12, 0.2);
+  assert.deepEqual(buys.map((o) => o.role), ["L2", "L3", "L4"]); near(buys[0].qty * buys[0].price, 12, 0.2);
   const own = (x) => plan({ ...C, own: true, ...x }, "up", calm, pos, { ...m, asks: [] });
   const a = own({ goal: 2, stop: 3, trail: 0 }); near(a.find((o) => o.role === "TP").price, 1.0152, 1e-6); near(a.find((o) => o.role === "SL").price, 0.9652, 1e-6);
   const b = own({ goal: 0, stop: 3, trail: 4 }); assert.ok(!b.some((o) => o.role === "TP")); near(b.find((o) => o.role === "SL").price, 1.01, 1e-6);
