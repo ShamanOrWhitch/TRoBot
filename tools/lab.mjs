@@ -56,13 +56,13 @@ if (isMainThread && process.argv[1] === fileURLToPath(import.meta.url) && proces
 // The exam is one for each version of PRESETS. To choose numbers by it would make it worthless.
 if (isMainThread && process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "exam") {
   const h = new History(dir), coins = COINS.filter((s) => h.has(s)), jobs = [], end = Math.min(...coins.map((s) => h.candles(s).at(-1).t));
-  const ways = [["up"], ["down"], ["range"], ["contra"], ["break"], ["auto"], ["auto", { shorts: true }]];
+  const ways = [["up"], ["down"], ["range"], ["contra"], ["break"], ["auto", { shorts: false }], ["auto", { shorts: true }]];
   for (const [from, to] of [[FROM, SPLIT], [SPLIT, end]]) for (const symbol of coins) for (const [mode, more] of ways) jobs.push({ symbol, tf: DEFAULTS.tf, from, to, config: { own: false, maxLoss: DEFAULTS.maxLoss, mode, ...more } });
   const rows = await runAll(jobs), out = [];
   for (const [from, name] of [[FROM, "СТАРАЯ ЧАСТЬ, по ней выбирали"], [SPLIT, "ЭКЗАМЕН, выбор её не видел"]]) {
     console.log("\n== " + name + ": " + new Date(from).toISOString().slice(0, 10) + " - " + new Date(from === FROM ? SPLIT : end).toISOString().slice(0, 10));
     const part = groups(rows.filter((r) => r.from === from));
-    for (const [mode, more] of ways) { const g = part.find((x) => x.config.mode === mode && !!x.config.shorts === !!more); console.log((mode + (more ? "+шорт" : "")).padEnd(12), line(g), " слетело " + g.rows.filter((r) => r.halted).length); out.push({ part: name, mode, shorts: !!more, ...g, rows: g.rows.map(({ curve, ...r }) => r) }); }
+    for (const [mode, more] of ways) { const g = part.find((x) => x.config.mode === mode && !!x.config.shorts === !!more?.shorts); console.log((mode + (more?.shorts ? "+шорт" : "")).padEnd(12), line(g), " слетело " + g.rows.filter((r) => r.halted).length); out.push({ part: name, mode, shorts: !!more, ...g, rows: g.rows.map(({ curve, ...r }) => r) }); }
   }
   // What each way gives when the owner has guessed the month right, and when not. A coin's month: up or down by more than 10%.
   console.log("\n== Месяц на экзамене, % от денег: монета выросла / стояла / упала");

@@ -9,7 +9,7 @@ export const PRESETS = {
   up: { goal: 3, stop: 0, trail: 0 }, down: { goal: 1.5, stop: 6, trail: 0 }, range: { goal: 3, stop: 10, trail: 0 },
   contra: { goal: 6, stop: 12, trail: 0 }, break: { goal: 6, stop: 2, trail: 0 }, auto: { goal: 0, stop: 12, trail: 0 }
 };
-export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "limit", mode: "auto", turn: "even", sense: 0.8, shorts: false, tf: 240, levels: "both",
+export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "limit", mode: "auto", turn: "even", sense: 0.8, shorts: true, tf: 240, levels: "both",
   // sense: how fast the autopilot is, see compass(); shorts: may it sell in a falling market.
   // min, max: the prices the bot works between; empty: `reach` ATR to each side of the price.
   min: null, max: null, reach: 5, factor: 15, before: 2, kind: "owner", maxLoss: 0.5,
@@ -74,7 +74,7 @@ export function may(mode, s, price, side) {
 export function plan(c, mode, s, pos, m) {
   const out = [], from = c.min ?? m.price - c.reach * s.atr, to = c.max ?? m.price + c.reach * s.atr;
   if (!s.atr) return out;
-  const used = Math.abs(pos.qty) * pos.avg, held = Math.sign(pos.qty), against = held && (mode === "up" && held < 0 || mode === "down" && held > 0), was = pos.tag || mode;
+  const used = Math.abs(pos.qty) * pos.avg, held = Math.sign(pos.qty), against = held && (mode === "up" && held < 0 || mode === "down" && held > 0), was = pos.tag === "auto" && c.mode !== "auto" ? c.mode : pos.tag || mode;
   const qtyFor = (worth, price) => roundTo(worth / price, m.qtyStep, Math.floor);
   // The autopilot goes in and out with one order, its money measured by the coin.
   if (c.mode === "auto" && !held) {
@@ -133,7 +133,7 @@ export function settle(broker, want, tick, now, rest = 5000) {
 
 export class Engine {
   constructor(broker, config, log = () => {}) { this.broker = broker; this.c = cleanConfig(DEFAULTS, config); this.log = log; this.reset(); }
-  reset() { this.wallWatch = new WallWatch(); this.ice = new IcebergWatch(); this.view = null; this.seen = 0; this.quiet = new Map(); this.auto = null; }
+  reset() { this.wallWatch = new WallWatch(); this.ice = new IcebergWatch(); this.view = null; this.seen = 0; this.quiet = new Map(); this.auto = null; this.rest = undefined; this.lastFill = this.broker.fills.at(-1); }
   configure(patch) {
     const old = this.c, c = cleanConfig(old, patch);
     if (c.symbol !== old.symbol && this.broker.qty) throw Error("Сначала закрой позицию по " + old.symbol);
@@ -162,20 +162,30 @@ export class Engine {
     this.log({ event: "flat", why });
   }
   // The fills since the last time, the switch, the loss limit and the orders. walls: { b, a }, all; proven: those to trust.
-  decide(s, way, price, all, proven, rules, now, rest) {
+  decide(s, way, price, all, proven, rules, now, rest, stamp) {
     const c = this.c, b = this.broker;
     if (c.mode === "auto") { const was = this.auto?.mode; this.auto = compass(way || [], c.sense, was); if (was && was !== this.auto.mode) this.log({ event: "switch", from: was, to: this.auto.mode }); } else this.auto = null;
     const mode = this.auto ? this.auto.mode : c.mode;
+    // After a stop the bot does not run back in within the same candle.
+    const out = b.fills.at(-1); if (out && out !== this.lastFill) { this.lastFill = out; if (out.role === "SL") this.rest = stamp; }
     b.watch(price, s.atr);
     if (c.running && b.equity(price) <= b.funds * (1 - c.maxLoss)) this.flat("Достигнут предел убытка " + Math.round(c.maxLoss * 100) + "%");
     const use = (k, book) => [...(c.levels === "chart" ? [] : book), ...(c.levels === "book" ? [] : s.levels.filter((l) => k === "b" ? l.price < price : l.price > price))];
     const m = { price, ...rules, bids: use("b", proven.b), asks: use("a", proven.a) };
     let want = plan(this.auto ? { ...this.c, share: this.auto.share } : this.c, mode, s, b, m).filter((w) => !(this.quiet.get(w.role) > now));
+    if (this.rest !== undefined && this.rest === stamp) want = want.filter((w) => w.reduce);
+    // The switch has gone to other coins: this position is kept to its end, closed at its price, or closed at once.
+    if (this.leaving) {
+      want = want.filter((w) => w.reduce); const up = Math.sign(b.qty), base = { side: up > 0 ? "Sell" : "Buy", qty: Math.abs(b.qty), reduce: true };
+      if (up && this.leaving === "close") want = [{ ...base, role: "TURN", type: "market" }];
+      if (up && this.leaving === "even" && !want.some((w) => w.role === "TURN")) want = [...want.filter((w) => w.role !== "TP"), { ...base, role: "TP", type: "limit", price: roundTo(b.avg * (1 + up * 0.0015), rules.tick, up > 0 ? Math.ceil : Math.floor) }];
+    }
     if (!this.c.running) want = this.halted ? [] : want.filter((w) => w.reduce);
     if (!this.halted) settle(b, want, rules.tick, now, rest);
-    this.view = { price, s, mode, auto: this.auto, walls: all, from: c.min ?? price - c.reach * (s.atr || 0), to: c.max ?? price + c.reach * (s.atr || 0) };
+    const need = Math.max(rules.minWorth, rules.qtyStep * price), first = this.auto ? c.funds * this.auto.share : Math.max(...ladder(c.funds, { min: rules.minWorth, kind: c.kind }), 0);
+    this.view = { price, s, mode, auto: this.auto, poor: first < need ? need : null, walls: all, from: c.min ?? price - c.reach * (s.atr || 0), to: c.max ?? price + c.reach * (s.atr || 0) };
   }
-  tick({ book, trades, candles, rules, way }, now) {
+  tick({ book, trades, candles, rules, way, stamp }, now) {
     this.now = now;
     if (!book.a.length || !book.b.length) return;
     const fresh = trades.filter((t) => t.time > this.seen), first = !this.seen, before = this.broker.fills.length;
@@ -186,6 +196,6 @@ export class Engine {
     const span = { factor: c.factor, from: c.min ?? price - wide, to: c.max ?? price + wide };
     const all = { b: this.wallWatch.update("b", walls(book.b, span), now), a: this.wallWatch.update("a", walls(book.a, span), now) };
     for (const k of ["b", "a"]) all[k] = [...all[k].filter((w) => !ice[k].some((i) => i.price === w.price)), ...ice[k]];
-    this.decide(s, way, price, all, { b: this.wallWatch.proven(all.b), a: this.wallWatch.proven(all.a) }, rules, now);
+    this.decide(s, way, price, all, { b: this.wallWatch.proven(all.b), a: this.wallWatch.proven(all.a) }, rules, now, 5000, stamp);
   }
 }

@@ -1,0 +1,56 @@
+import { Purse } from "./purse.mjs";
+import { candidates, leaders, rhythm } from "./scan.mjs";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), BAR = 9e5, EIGHT = 288e5;
+/* The live market. The coin on the screen is read with its book and trades; the other coins of the basket need only their
+   price, their candles and their days. */
+export class Online {
+  constructor(api, saved, log, save) { Object.assign(this, { api, save, error: null, at: 0, coins: [], leaders: [], scanning: false, data: new Map(), seen: Number(saved?.at) || 0 }); this.purse = new Purse(saved, log); }
+  state() { return { ...this.purse.save(), at: this.at || this.seen }; }
+  /* The computer was off, the market was not. The orders that stood would have gone on standing at the exchange, so the
+     missed candles are lived through before anything else. */
+  async wake() {
+    if (!this.seen) return;
+    for (const [symbol, e] of this.purse.engines) if (e.broker.qty || e.broker.orders.length) {
+      const from = Math.floor(this.seen / BAR) * BAR, bars = [];
+      for (let t = from; t < Date.now(); t += 1000 * BAR) bars.push(...await this.api.klines(symbol, "15", t, Math.min(Date.now(), t + 1000 * BAR) - 1));
+      const n = e.broker.fills.length; for (const k of bars) if (k.t > from) e.broker.onBar(k, k.t + BAR);
+      e.broker.fills.slice(n).forEach((f) => e.log({ event: "fill", late: true, ...f }));
+    }
+    this.seen = 0;
+  }
+  async load(symbol, tf, now) {
+    const d = this.data.get(symbol) || {}; this.data.set(symbol, d);
+    if (!d.rules) d.rules = await this.api.rules(symbol);
+    if (d.tf !== tf || now - (d.read || 0) > 60000 || Math.floor(now / (tf * 60000)) !== Math.floor((d.read || 0) / (tf * 60000))) {
+      const day = Math.floor(now / 864e5), [candles, days] = await Promise.all([this.api.candles(symbol, String(tf)), d.day === day ? d.days : this.api.candles(symbol, "D", 202)]);
+      // Only finished candles decide, as in the laboratory; the last one is for the picture.
+      Object.assign(d, { tf, candles, done: candles.filter((k) => k.t + tf * 60000 <= now), days: days.filter((k) => k.t + 864e5 <= now), day, read: now });
+    }
+    return d;
+  }
+  async round() {
+    await this.wake();
+    const p = this.purse, now = Date.now(), all = new Map((await this.api.tickers()).map((t) => [t.symbol, t])), view = p.c.symbol, bad = [];
+    this.tickers = all; const paid = this.eight !== undefined && Math.floor(now / EIGHT) !== this.eight; this.eight = Math.floor(now / EIGHT);
+    for (const symbol of new Set([view, ...p.engines.keys()])) try {
+      const e = p.engines.get(symbol), t = all.get(symbol); if (!t) { bad.push(symbol + " нет на бирже"); continue; }
+      const d = await this.load(symbol, p.c.tf, now); let book = { b: [[t.bid, 1e12]], a: [[t.ask, 1e12]] }, trades = [];
+      if (symbol === view) { [book, trades] = await Promise.all([this.api.book(symbol), this.api.trades(symbol)]); d.book = book; }
+      const mid = (book.a[0][0] + book.b[0][0]) / 2, k = d.candles.at(-1); d.price = mid; if (k) { k.c = mid; k.h = Math.max(k.h, mid); k.l = Math.min(k.l, mid); }
+      if (!e || p.engines.get(symbol) !== e) continue;
+      if (paid) e.broker.funding(t.funding, mid);
+      e.tick({ book, trades, candles: d.done, rules: d.rules, way: d.days, stamp: d.done.at(-1)?.t }, Date.now());
+    } catch (e) { bad.push(symbol + ": " + e.message); }
+    p.sweep(); this.at = Date.now(); this.error = bad.length ? bad.join("; ") : null; this.save();
+  }
+  async run() { for (;;) { const t = Date.now(); try { await this.round(); } catch (e) { this.error = e.message; } await sleep(Math.max(400, 2000 - (Date.now() - t))); } }
+  async scan() {
+    if (this.scanning) return; this.scanning = true;
+    try {
+      const all = await this.api.tickers(), list = candidates(all), out = []; this.leaders = leaders(all).map((t) => ({ symbol: t.symbol, change: t.change }));
+      const work = async () => { for (let t; (t = list.shift());) { try { const r = rhythm(await this.api.candles(t.symbol, "15", 672)); if (r) out.push({ symbol: t.symbol, price: t.price, turnover: t.turnover, change: t.change, ...r }); } catch { /* one coin less */ } } };
+      await Promise.all([work(), work(), work()]); this.coins = out.sort((a, b) => b.score - a.score).slice(0, 12);
+    } catch (e) { this.error = e.message; } finally { this.scanning = false; }
+  }
+  picture(symbol) { const d = this.data.get(symbol); return { candles: d?.candles || [], book: d?.book || null, price: d?.price }; }
+}

@@ -78,7 +78,7 @@ test("against the crowd: below the average, tired, and in a straight fall only a
   assert.equal(may("contra", down, 1, 1), false); assert.equal(may("contra", { ...down, bottom: true }, 1, 1), true); assert.equal(may("contra", { ...down, cmo: 70, rsi: 80 }, 1.1, -1), true);
 });
 test("the old position when the switch is turned: kept, closed at its price, closed at once", () => {
-  const long = { qty: 10, avg: 1, last: 1, tag: "up", atr: 0.01, best: 1 }, w = { ...m, price: 0.99 };
+  const long = { qty: 10, avg: 1, last: 1, tag: "range", atr: 0.01, best: 1 }, w = { ...m, price: 0.99 };
   const keep = plan(C, "down", calm, long, w); assert.deepEqual(keep.map((o) => o.role), ["TP", "SL"]); assert.ok(keep[0].price > 1.02);
   const even = plan({ ...C, turn: "even" }, "down", calm, long, w); assert.equal(even[0].role, "TP"); near(even[0].price, 1.0015, 1e-9); assert.equal(even[1].role, "SL");
   const now = plan({ ...C, turn: "close" }, "down", calm, long, w); assert.equal(now.length, 1); assert.deepEqual([now[0].type, now[0].side, now[0].qty, now[0].reduce], ["market", "Sell", 10, true]);
@@ -104,7 +104,7 @@ test("the autopilot: the average of N days with a band, less money for a wild co
   assert.equal(compass(line(201, (i) => 10 + i * 0.05), 0.6).mode, "up"); assert.equal(compass(line(201, (i) => 30 - i * 0.05), 0.6).mode, "down"); assert.equal(compass(line(40, (i) => 10 + i), 0.6).mode, "wait");
   const edge = line(201, (i) => i === 200 ? 1.005 : 1); assert.equal(compass(edge, 0.6).mode, "wait"); assert.equal(compass(edge, 0.6, "up").mode, "up");
   assert.ok(compass(line(201, (i) => 10 * (1 + 0.1 * (i % 2))), 0.6).share < 0.3); assert.equal(compass(line(201, (i) => 10 + i * 0.001), 0.6).share, 1);
-  const c = { ...C, mode: "auto", share: 0.5 }, p = plan(c, "up", calm, flat, m); assert.equal(p.length, 1); assert.equal(p[0].type, "market"); near(p[0].qty * p[0].price, 40, 0.2);
+  const c = { ...C, mode: "auto", shorts: false, share: 0.5 }, p = plan(c, "up", calm, flat, m); assert.equal(p.length, 1); assert.equal(p[0].type, "market"); near(p[0].qty * p[0].price, 40, 0.2);
   assert.equal(plan(c, "down", calm, flat, m).length, 0); assert.equal(plan({ ...c, shorts: true }, "down", calm, flat, m)[0].side, "Sell"); assert.equal(plan(c, "wait", calm, flat, m).length, 0); assert.equal(plan({ ...c, funds: 8 }, "up", calm, flat, m).length, 0);
   const pos = { qty: 40, avg: 1, last: 1, tag: "auto", atr: 0.01, best: 1 }; assert.deepEqual(plan(c, "up", calm, pos, m).map((o) => o.role), ["SL"]); assert.deepEqual(plan(c, "wait", calm, pos, m).map((o) => o.role), ["TURN"]);
 });
