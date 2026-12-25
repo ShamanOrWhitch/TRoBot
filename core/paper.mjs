@@ -1,11 +1,15 @@
-/* A broker with play money on the real market. It is stricter than the exchange: a limit order is filled only when the
-   price has gone through it, because nobody knows our place in the queue. Position: qty > 0 long, < 0 short. */
-export const FEES = { maker: 0.0002, taker: 0.00055 };
+/* A broker with play money. It is stricter than the exchange: a limit order is filled only when the price has gone through
+   it, because nobody knows our place in the queue. Position: qty > 0 long, < 0 short; last - the price of the last entry,
+   atr - the reach of a candle when it was opened, best - the best price since. */
+export const FEES = { maker: 0.0002, taker: 0.00055, slip: 0.0005 };
 export class PaperBroker {
-  constructor(funds = 80, saved) { Object.assign(this, { funds, cash: 0, qty: 0, avg: 0, fees: 0, tag: null, orders: [], fills: [], next: 1, last: 0 }, saved); }
+  constructor(funds = 80, saved) { Object.assign(this, { funds, cash: 0, qty: 0, avg: 0, last: 0, atr: 0, best: 0, price: 0, fees: 0, paid: 0, tag: null, orders: [], fills: [], next: 1, keep: 500 }, saved); }
   place(o) { const order = { id: this.next++, type: "limit", reduce: false, ...o }; this.orders.push(order); return order; }
-  cancel(filter = () => true) { const gone = this.orders.filter(filter); this.orders = this.orders.filter((o) => !gone.includes(o)); return gone.length; }
-  equity(price = this.last) { return this.funds + this.cash + this.qty * (price - this.avg); }
+  cancel(filter = () => true) { const gone = this.orders.filter(filter); if (gone.length) this.orders = this.orders.filter((o) => !gone.includes(o)); return gone.length; }
+  equity(price = this.price) { return this.funds + this.cash + this.qty * (price - this.avg); }
+  watch(price, atr) { if (!this.qty) return; if (!this.atr) this.atr = atr; this.best = this.best ? (this.qty > 0 ? Math.max(this.best, price) : Math.min(this.best, price)) : price; }
+  // Every 8 hours the side with more money in it pays the other one.
+  funding(rate, price) { const x = this.qty * price * rate; this.cash -= x; this.paid += x; }
   fill(o, price, qty, taker, now) {
     const sign = o.side === "Buy" ? 1 : -1;
     if (o.reduce) qty = Math.min(qty, this.qty * sign < 0 ? Math.abs(this.qty) : 0);
@@ -14,11 +18,11 @@ export class PaperBroker {
     const profit = close * (price - this.avg) * -sign;
     this.cash += profit - fee; this.fees += fee;
     const open = qty - close, before = Math.abs(this.qty) - close;
-    if (open > 0) { this.avg = (before * this.avg + open * price) / (before + open); this.tag = o.tag || null; }
-    this.qty = Number((this.qty + sign * qty).toFixed(12));
-    if (!this.qty) { this.avg = 0; this.tag = null; }
+    if (open > 0) { if (!before) { this.atr = 0; this.best = 0; } this.avg = (before * this.avg + open * price) / (before + open); this.tag = o.tag || null; this.last = price; }
+    this.qty = Number((this.qty + sign * qty).toFixed(9));
+    if (!this.qty) { this.avg = this.last = this.atr = this.best = 0; this.tag = null; }
     this.fills.push({ time: now, side: o.side, price, qty, fee, profit: close ? profit : null, role: o.role, type: o.type });
-    if (this.fills.length > 500) this.fills.shift();
+    if (this.fills.length > this.keep) this.fills.shift();
   }
   // A market order eats the book level by level.
   market(o, book, now) {
@@ -29,8 +33,8 @@ export class PaperBroker {
   }
   onMarket(book, trades, now) {
     if (!book.a.length || !book.b.length) return;
-    const ask = book.a[0][0], bid = book.b[0][0], low = Math.min(ask, ...trades.map((t) => t.price)), high = Math.max(bid, ...trades.map((t) => t.price));
-    this.last = (ask + bid) / 2;
+    const ask = book.a[0][0], bid = book.b[0][0], low = trades.reduce((x, t) => Math.min(x, t.price), ask), high = trades.reduce((x, t) => Math.max(x, t.price), bid);
+    this.price = (ask + bid) / 2;
     for (const o of [...this.orders]) {
       if (!this.orders.includes(o)) continue;
       const buy = o.side === "Buy";
@@ -42,5 +46,25 @@ export class PaperBroker {
     }
     if (!this.qty) this.cancel((o) => o.reduce);
   }
-  save() { const { funds, cash, qty, avg, fees, tag, orders, fills, next, last } = this; return { funds, cash, qty, avg, fees, tag, orders, fills, next, last }; }
+  /* A finished candle of the history. Nobody knows what came first inside it, so the worst for the open position does; a
+     stop is filled worse than its price, and at the opening when the price has jumped over it. */
+  onBar(k, now) {
+    const slip = (o, p) => p * (1 + (o.side === "Buy" ? 1 : -1) * FEES.slip), done = (o) => { this.orders = this.orders.filter((x) => x !== o); if (!this.qty) this.cancel((x) => x.reduce); };
+    for (const o of [...this.orders]) if (this.orders.includes(o) && (o.type === "market" || o.type === "conditional" && (o.above ? k.o >= o.price : k.o <= o.price))) { this.fill(o, slip(o, k.o), o.qty, true, now); done(o); }
+    const down = this.qty ? this.qty > 0 : k.c > k.o, way = down ? [k.l, k.h, k.c] : [k.h, k.l, k.c];
+    let at = k.o;
+    for (const to of way) {
+      const up = to > at;
+      // On the way the orders are met one after another.
+      for (;;) {
+        const met = this.orders.filter((o) => o.type === "limit" ? (o.side === "Buy" ? to < o.price : to > o.price) : up === !!o.above && (up ? o.price > at && o.price <= to : o.price < at && o.price >= to));
+        if (!met.length) break;
+        const o = met.reduce((x, y) => (up ? y.price < x.price : y.price > x.price) ? y : x);
+        this.fill(o, o.type === "limit" ? o.price : slip(o, o.price), o.qty, o.type !== "limit", now); done(o);
+      }
+      at = to;
+    }
+    this.price = k.c;
+  }
+  save() { const { funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next } = this; return { funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next }; }
 }

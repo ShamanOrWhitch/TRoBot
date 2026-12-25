@@ -1,0 +1,50 @@
+import { Engine, compass, signals } from "./engine.mjs";
+import { PaperBroker } from "./paper.mjs";
+import { BASE, gather } from "./history.mjs";
+const DAY = 864e5, H4 = 144e5;
+/* The time machine: the same engine lives through the candles on the disk. Everything it sees at a moment was finished
+   by then. */
+export function prepare(candles, tf) {
+  const ms = tf * 60000, bars = gather(candles, ms), days = gather(candles, DAY), hours = gather(candles, H4);
+  return { candles, tf, ms, bars, days, hours, sig: new Array(bars.length), ways: new Map() };
+}
+const upTo = (list, ms, now, from) => { let i = from; while (i < list.length && list[i].t + ms <= now) i += 1; return i; };
+export class Replay {
+  constructor(data, config, { funding = [], rules, from = 0, broker } = {}) {
+    Object.assign(this, { data, funding, rules, i: Math.max(0, data.candles.findIndex((k) => k.t >= from)), b: 0, d: 0, h: 0, f: 0 });
+    this.engine = new Engine(broker || new PaperBroker(config.funds), { ...config, levels: "chart", tf: data.tf });
+    const t = data.candles[this.i]?.t || 0; while (this.f < funding.length && funding[this.f][0] < t) this.f += 1;
+  }
+  get now() { return this.data.candles[this.i]?.t; }
+  // One 15-minute candle; false when the history is over.
+  step() {
+    const { data: x, engine: e } = this, k = x.candles[this.i]; if (!k) return false;
+    const now = k.t + BASE, fills = e.broker.fills.length, last = e.broker.fills.at(-1);
+    e.now = now;
+    while (this.f < this.funding.length && this.funding[this.f][0] <= k.t) e.broker.funding(this.funding[this.f++][1], k.o);
+    e.broker.onBar(k, now);
+    const filled = e.broker.fills.length !== fills || e.broker.fills.at(-1) !== last;
+    if (filled) for (const f of e.broker.fills.slice(last ? e.broker.fills.indexOf(last) + 1 : 0)) e.log({ event: "fill", ...f });
+    this.b = upTo(x.bars, x.ms, now, this.b); this.d = upTo(x.days, DAY, now, this.d); this.h = upTo(x.hours, H4, now, this.h);
+    if (this.b > 60 && (filled || x.bars[this.b - 1].t + x.ms === now)) {
+      const s = x.sig[this.b - 1] ||= signals(x.bars.slice(Math.max(0, this.b - 300), this.b)), key = this.h;
+      let way = x.ways.get(key); if (!way) x.ways.set(key, way = compass(x.days.slice(Math.max(0, this.d - 201), this.d), x.hours.slice(Math.max(0, this.h - 60), this.h)));
+      const none = { b: [], a: [] }; e.decide(s, way, k.c, none, none, this.rules, now, 0);
+    } else e.broker.watch(k.c, e.broker.atr);
+    this.i += 1;
+    return true;
+  }
+}
+// A whole life from `from` to `to`, and what came out of it. Percent are of the money given to the bot.
+export function live(data, config, { from, to, funding, rules }) {
+  const r = new Replay(data, { ...config, running: true }, { from, funding, rules }), b = r.engine.broker, months = {}; b.keep = 1e9;
+  let top = b.funds, fall = 0, busy = 0, n = 0, start = null, month = null, atMonth = b.funds, first = null;
+  while (r.now !== undefined && r.now < to) {
+    const k = data.candles[r.i]; first ??= k.o; r.step(); const e = b.equity(k.c); top = Math.max(top, e); fall = Math.max(fall, (top - e) / b.funds); if (b.qty) busy += 1; n += 1;
+    const name = new Date(k.t).toISOString().slice(0, 7); if (name !== month) { if (month) { months[month] = [(atMonth === null ? 0 : last - atMonth) / b.funds, start && lastC / start - 1]; } atMonth = n === 1 ? b.funds : last; start = k.o; month = name; }
+    var last = e, lastC = k.c;
+  }
+  if (month) months[month] = [(last - atMonth) / b.funds, lastC / start - 1];
+  const done = b.fills.filter((f) => f.profit !== null), win = done.filter((f) => f.profit > 0), lose = done.filter((f) => f.profit <= 0), sum = (l) => l.reduce((a, f) => a + Math.abs(f.profit), 0);
+  return { result: (last - b.funds) / b.funds, fall, trades: done.length, won: done.length ? win.length / done.length : 0, factor: sum(lose) ? sum(win) / sum(lose) : win.length ? 99 : 0, fees: b.fees / b.funds, funding: b.paid / b.funds, busy: busy / (n || 1), halted: r.engine.halted || null, hold: lastC / first - 1, months };
+}

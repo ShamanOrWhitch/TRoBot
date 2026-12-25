@@ -4,7 +4,13 @@ import { createHmac } from "node:crypto";
 import { cmo, regime, rsi, second, swings, touches } from "../core/indicators.mjs";
 import { IcebergWatch, WallWatch, ladder, roundTo, stands, walls } from "../core/density.mjs";
 import { PaperBroker } from "../core/paper.mjs";
-import { DEFAULTS, Engine, cleanConfig, mayGather, plan } from "../core/engine.mjs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DEFAULTS, Engine, cleanConfig, compass, may, plan, steer } from "../core/engine.mjs";
+import { Replay, live, prepare } from "../core/replay.mjs";
+import { gather } from "../core/history.mjs";
+import { readSafe, writeSafe } from "../core/disk.mjs";
 import { candidates, rhythm } from "../core/scan.mjs";
 import { Bybit } from "../core/bybit.mjs";
 
@@ -56,51 +62,76 @@ test("the second bottom: not lower than the first, with less strength in the fal
   const top = touches(wave(120, (i) => 10 + Math.sin(i / 5)), true); assert.ok(top.touches >= 3); near(top.price, 11, 0.05);
 });
 
-const calm = { ma: 1.05, cmo: -60, rsi: 28, atr: 0.01, regime: { kind: "range", straight: 0.1, lean: 0 }, bottom: false, top: false, ceiling: null, floor: null };
-const m = { price: 1, tick: 0.0001, qtyStep: 0.1, minWorth: 5, bids: [0.995, 0.99, 0.985, 0.98].map((price) => ({ price, size: 1e6 })), asks: [1.005, 1.01, 1.015, 1.02].map((price) => ({ price, size: 1e6 })) };
-const flat = { qty: 0, avg: 0, tag: null }, only = (x) => ({ ...DEFAULTS, long: false, range: false, ...x });
-test("long gathers below the average, short in an overheated market, a straight fall waits for the second bottom", () => {
-  const long = only({ long: true }), up = { ...calm, regime: { kind: "up", straight: 0.5, lean: 1 } }, down = { ...calm, regime: { kind: "down", straight: 0.6, lean: -1 } };
-  assert.equal(mayGather(up, 1, 1, long), true); assert.equal(mayGather(up, 1.1, 1, long), false); assert.equal(mayGather({ ...up, cmo: 0, rsi: 50 }, 1, 1, long), false);
-  assert.equal(mayGather(down, 1, 1, long), false); assert.equal(mayGather({ ...down, bottom: true }, 1, 1, long), true);
-  assert.equal(mayGather({ ...down, cmo: 70, rsi: 80 }, 1.1, -1, only({ short: true })), true); assert.equal(mayGather(up, 1, 1, only({ short: true })), false);
+const calm = { ma: 1.05, cmo: -60, rsi: 28, atr: 0.01, regime: { kind: "range", straight: 0.1, lean: 0 }, bottom: false, top: false, ceiling: null, floor: null, levels: [] };
+const m = { price: 1, tick: 0.0001, qtyStep: 0.1, minWorth: 5, bids: [0.995, 0.99, 0.985, 0.98].map((price) => ({ price })), asks: [1.005, 1.01, 1.015, 1.02].map((price) => ({ price })) };
+const flat = { qty: 0, avg: 0, tag: null }, C = { ...DEFAULTS, turn: "keep" }, worth = (list, side) => list.filter((o) => o.side === side).reduce((a, o) => a + o.qty * o.price, 0);
+test("the switch: up only buys, down only sells, a range does both and puts less where it leans to break", () => {
+  const up = plan(C, "up", calm, flat, m), down = plan(C, "down", calm, flat, m), both = plan(C, "range", calm, flat, m);
+  assert.ok(up.length === 4 && up.every((o) => o.side === "Buy" && o.price < 1)); assert.ok(down.length === 4 && down.every((o) => o.side === "Sell" && o.price > 1)); assert.equal(both.length, 8);
+  near(worth(up, "Buy"), 56, 0.6); assert.equal(up[0].price, 0.9952);
+  const q = plan(C, "range", { ...calm, regime: { ...calm.regime, lean: -0.8 } }, flat, m); assert.ok(worth(q, "Buy") < worth(q, "Sell") * 0.6);
+  assert.equal(plan({ ...C, min: 0.989, max: 1.006 }, "range", calm, flat, m).length, 3); assert.equal(plan({ ...C, order: "conditional" }, "up", calm, flat, m)[0].type, "conditional");
 });
-test("a range stands on both sides and puts less where it leans to break", () => {
-  const p = plan(DEFAULTS, calm, flat, m), worth = (list, side) => list.filter((o) => o.side === side).reduce((a, o) => a + o.qty * o.price, 0);
-  assert.equal(p.filter((o) => o.side === "Buy").length, 4); assert.equal(p.filter((o) => o.side === "Sell").length, 4); near(worth(p, "Buy"), 56, 0.6); assert.equal(p[0].price, 0.9952);
-  const q = plan(DEFAULTS, { ...calm, regime: { ...calm.regime, lean: -0.8 } }, flat, m); assert.ok(worth(q, "Buy") < worth(q, "Sell") * 0.6);
-  assert.equal(plan({ ...DEFAULTS, min: 0.989, max: 1.006 }, calm, flat, m).length, 3);
+test("against the crowd: below the average, tired, and in a straight fall only at the second bottom", () => {
+  const up = { ...calm, regime: { kind: "up" } }, down = { ...calm, regime: { kind: "down" } };
+  assert.equal(may("contra", up, 1, 1), true); assert.equal(may("contra", up, 1.1, 1), false); assert.equal(may("contra", { ...up, cmo: 0, rsi: 50 }, 1, 1), false);
+  assert.equal(may("contra", down, 1, 1), false); assert.equal(may("contra", { ...down, bottom: true }, 1, 1), true); assert.equal(may("contra", { ...down, cmo: 70, rsi: 80 }, 1.1, -1), true);
 });
-test("a level broken gets the next, bigger order; the way out is before the wall and never under the costs", () => {
-  const pos = { qty: 8.1, avg: 0.9952, tag: null }, p = plan(DEFAULTS, calm, pos, { ...m, price: 0.993 }), buys = p.filter((o) => o.side === "Buy");
-  assert.deepEqual(buys.map((o) => o.role), ["L2", "L3", "L4"]); near(buys[0].qty * buys[0].price, 12, 0.2);
-  const tp = p.find((o) => o.role === "TP"); assert.equal(tp.reduce, true); assert.equal(tp.qty, 8.1); assert.equal(tp.price, 1.0048);
-  assert.ok(plan(DEFAULTS, { ...calm, ma: 0.9 }, pos, { ...m, asks: [] }).find((o) => o.role === "TP").price >= 0.9952 * 1.004);
-  assert.ok(!p.some((o) => o.side === "Sell" && !o.reduce));
-  assert.equal(plan({ ...DEFAULTS, order: "conditional" }, calm, flat, m)[0].type, "conditional");
+test("the old position when the switch is turned: kept, closed at its price, closed at once", () => {
+  const long = { qty: 10, avg: 1, last: 1, tag: "up", atr: 0.01, best: 1 }, w = { ...m, price: 0.99 };
+  const keep = plan(C, "down", calm, long, w); assert.deepEqual(keep.map((o) => o.role), ["TP", "SL"]); assert.ok(keep[0].price > 1.02);
+  const even = plan({ ...C, turn: "even" }, "down", calm, long, w); assert.equal(even[0].role, "TP"); near(even[0].price, 1.0015, 1e-9); assert.equal(even[1].role, "SL");
+  const now = plan({ ...C, turn: "close" }, "down", calm, long, w); assert.equal(now.length, 1); assert.deepEqual([now[0].type, now[0].side, now[0].qty, now[0].reduce], ["market", "Sell", 10, true]);
+  assert.ok(plan({ ...C, turn: "close" }, "range", calm, long, w).every((o) => o.role !== "TURN"), "a range closes a long at once");
+});
+test("a level broken gets the next, bigger order; goal, stop and trail go by the reach of a candle", () => {
+  const pos = { qty: 8.1, avg: 0.9952, last: 0.9952, tag: "up", atr: 0.01, best: 1.05 }, p = plan(C, "up", calm, pos, { ...m, price: 0.993 }), buys = p.filter((o) => o.side === "Buy");
+  assert.deepEqual(buys.map((o) => o.role), ["L2", "L3"]); near(buys[0].qty * buys[0].price, 12, 0.2);
+  const own = (x) => plan({ ...C, own: true, ...x }, "up", calm, pos, { ...m, asks: [] });
+  const a = own({ goal: 2, stop: 3, trail: 0 }); near(a.find((o) => o.role === "TP").price, 1.0152, 1e-6); near(a.find((o) => o.role === "SL").price, 0.9652, 1e-6);
+  const b = own({ goal: 0, stop: 3, trail: 4 }); assert.ok(!b.some((o) => o.role === "TP")); near(b.find((o) => o.role === "SL").price, 1.01, 1e-6);
+  assert.ok(!own({ goal: 2, stop: 0, trail: 0 }).some((o) => o.role === "SL"));
+  assert.ok(own({ goal: 0.001, stop: 0, trail: 0 }).find((o) => o.role === "TP").price >= 0.9952 * 1.0015 - 1e-9, "the goal does not pay the fees");
 });
 test("the break at the fourth touch: outside the level, with a stop", () => {
-  const c = only({ breakout: true }), s = { ...calm, ceiling: { price: 1.01, touches: 3 }, floor: { price: 0.99, touches: 2 } }, p = plan(c, s, flat, m);
+  const s = { ...calm, ceiling: { price: 1.01, touches: 3 }, floor: { price: 0.99, touches: 2 } }, p = plan(C, "break", s, flat, m);
   assert.equal(p.length, 1); assert.equal(p[0].side, "Buy"); assert.ok(p[0].price > 1.01 && p[0].above);
-  const out = plan(c, s, { qty: 8, avg: 1.012, tag: "break" }, m); assert.deepEqual(out.map((o) => o.role), ["TP", "SL"]); assert.ok(out[1].price < 1.012 && !out[1].above && out[0].price > 1.012);
+  const out = plan(C, "break", s, { qty: 8, avg: 1.012, last: 1.012, tag: "break", atr: 0.01, best: 1.012 }, m); assert.deepEqual(out.map((o) => o.role), ["TP", "SL"]); assert.ok(out[1].price < 1.012 && !out[1].above);
 });
-test("play money: strict fills, fees, average, reduce-only, turning over", () => {
+test("the autopilot: the way of the market with a slow and a fast part, and it does not jump to and fro", () => {
+  const line = (n, f) => Array.from({ length: n }, (_, i) => { const c = f(i); return { t: i, o: c, h: c * 1.01, l: c * 0.99, c, v: 1 }; });
+  const rise = compass(line(220, (i) => 10 + i * 0.05), line(60, (i) => 20 + i * 0.05)), fall = compass(line(220, (i) => 30 - i * 0.05), line(60, (i) => 20 - i * 0.05));
+  assert.equal(steer(rise, 0.5).mode, "up"); assert.equal(steer(fall, 0.5).mode, "down"); assert.equal(steer(compass(line(220, () => 10), line(60, () => 10)), 0.5).mode, "range");
+  const mixed = { slow: 0.9, fast: -0.9 }; assert.equal(steer(mixed, 0).mode, "up"); assert.equal(steer(mixed, 1).mode, "down"); assert.equal(steer(mixed, 0.5).mode, "range");
+  assert.equal(steer({ slow: 0.2, fast: 0.2 }, 0.5).mode, "range"); assert.equal(steer({ slow: 0.2, fast: 0.2 }, 0.5, "up").mode, "up"); assert.equal(steer({ slow: null, fast: null }, 0.5).mode, "range");
+});
+test("play money: strict fills, fees, average, reduce-only, turning over, funding", () => {
   const b = new PaperBroker(100), book = (bid, ask) => ({ b: [[bid, 1000]], a: [[ask, 1000]] });
   b.place({ side: "Buy", price: 1, qty: 10 }); b.onMarket(book(1, 1.01), [{ price: 1 }], 1); assert.equal(b.qty, 0, "filled by a touch");
   b.onMarket(book(1, 1.01), [{ price: 0.999 }], 2); assert.equal(b.qty, 10); near(b.cash, -0.002);
   b.place({ side: "Buy", price: 0.9, qty: 10 }); b.onMarket(book(0.89, 0.9), [], 3); near(b.avg, 0.95);
   b.place({ side: "Sell", price: 1, qty: 50, reduce: true }); b.onMarket(book(1.05, 1.06), [], 4); assert.equal(b.qty, 0); near(b.equity(), 100 + 1 - 0.002 - 0.0018 - 0.004);
   b.place({ side: "Sell", type: "market", qty: 1500 }); b.onMarket({ b: [[1, 1000], [0.9, 1000]], a: [[1.01, 1]] }, [], 5); assert.equal(b.qty, -1500); near(b.avg, (1000 + 450) / 1500);
+  const cash = b.cash; b.funding(0.0001, 1); near(b.cash - cash, 0.15);
   const c = new PaperBroker(100); c.place({ side: "Sell", type: "conditional", above: false, price: 0.95, qty: 5 }); c.onMarket(book(1, 1.01), [], 1); assert.equal(c.orders.length, 1); c.onMarket(book(0.94, 0.95), [], 2); assert.equal(c.qty, -5);
+});
+test("a candle of the history: the worst comes first, a jump is paid, a touch is not enough", () => {
+  const long = () => { const b = new PaperBroker(100); b.place({ side: "Buy", type: "market", qty: 10 }); b.onBar({ o: 1, h: 1, l: 1, c: 1 }, 1); b.place({ role: "TP", side: "Sell", price: 1.1, qty: 10, reduce: true }); b.place({ role: "SL", side: "Sell", type: "conditional", above: false, price: 0.9, qty: 10, reduce: true }); return b; };
+  let b = long(); b.onBar({ o: 1, h: 1.2, l: 0.8, c: 1 }, 2); assert.equal(b.qty, 0); assert.equal(b.fills.at(-1).role, "SL"); near(b.fills.at(-1).price, 0.9 * 0.9995); assert.equal(b.orders.length, 0);
+  b = long(); b.onBar({ o: 0.7, h: 1.2, l: 0.7, c: 1 }, 2); near(b.fills.at(-1).price, 0.7 * 0.9995);
+  b = long(); b.onBar({ o: 1, h: 1.1, l: 0.95, c: 1 }, 2); assert.equal(b.qty, 10); b.onBar({ o: 1, h: 1.11, l: 0.95, c: 1 }, 3); assert.equal(b.fills.at(-1).price, 1.1);
+  b = new PaperBroker(100); for (const price of [0.99, 0.97, 0.95]) b.place({ side: "Buy", price, qty: 1 }); b.onBar({ o: 1, h: 1, l: 0.96, c: 1 }, 1); assert.deepEqual(b.fills.map((f) => f.price), [0.99, 0.97]);
 });
 const bookOf = (p) => ({ b: Array.from({ length: 200 }, (_, i) => [roundTo(p - 0.0001 * (i + 1), 0.0001), (i + 1) % 50 ? 10 : 5000]), a: Array.from({ length: 200 }, (_, i) => [roundTo(p + 0.0001 * (i + 1), 0.0001), (i + 1) % 50 ? 10 : 5000]) });
 const rules = { tick: 0.0001, qtyStep: 0.1, minWorth: 5 }, side = wave(200, (i) => 1 + 0.01 * Math.sin(i / 3)).map((k) => ({ ...k, h: Math.max(k.o, k.c) + 0.0005, l: Math.min(k.o, k.c) - 0.0005 }));
-const run = (patch) => { const e = new Engine(new PaperBroker(80), { running: true, ...patch }); let t = 1000; const step = (p, ms = 1500) => { t += ms; e.tick({ book: bookOf(p), trades: [{ id: String(t), price: p, size: 1, side: "Sell", time: t }], candles: side, rules }, t); }; return { e, step }; };
+const run = (patch) => { const e = new Engine(new PaperBroker(80), { running: true, mode: "range", levels: "book", ...patch }); let t = 1000; const step = (p, ms = 1500) => { t += ms; e.tick({ book: bookOf(p), trades: [{ id: String(t), price: p, size: 1, side: "Sell", time: t }], candles: side, rules, way: { slow: 0, fast: 0 } }, t); }; return { e, step }; };
 test("the engine waits for proven walls, then stands, keeps its place, and gathers on the way down", () => {
   const { e, step } = run(); step(1); assert.equal(e.broker.orders.length, 0); step(1, 9000);
   const ids = () => e.broker.orders.map((o) => o.id).join(); const first = ids(); assert.ok(e.broker.orders.length >= 6); step(1); assert.equal(ids(), first, "orders are moved without need");
   const level = Math.max(...e.broker.orders.filter((o) => o.side === "Buy").map((o) => o.price)); step(level - 0.0002); assert.ok(e.broker.qty > 0); assert.ok(e.broker.orders.some((o) => o.role === "TP" && o.reduce)); assert.ok(!e.broker.orders.some((o) => o.side === "Sell" && !o.reduce));
   assert.throws(() => e.configure({ symbol: "BTCUSDT" }), /закрой/);
+  // On pause nothing new stands, the stop and the goal stay.
+  e.configure({ running: false }); step(level - 0.0002); assert.ok(e.broker.orders.length >= 1 && e.broker.orders.every((o) => o.reduce));
 });
 test("levers, another kind of orders, pause and the emergency brake", () => {
   const { e, step } = run(); step(1); step(1, 9000);
@@ -112,8 +143,23 @@ test("levers, another kind of orders, pause and the emergency brake", () => {
   const x = run(); x.step(1); x.step(1, 9000); x.step(0.98); assert.ok(x.e.broker.qty > 0); x.e.flat("Стоп-кран"); x.step(0.98); assert.equal(x.e.broker.qty, 0); assert.equal(x.e.c.running, false); x.step(0.98); assert.equal(x.e.broker.orders.length, 0);
 });
 test("the loss limit closes everything and stays closed", () => {
-  const { e, step } = run({ maxLoss: 0.05 }); step(1); step(1, 9000); step(0.98); step(0.9); step(0.9); step(0.9);
-  assert.equal(e.broker.qty, 0); assert.equal(e.c.running, false); assert.match(e.halted, /предел убытка 5%/);
+  const { e, step } = run({ maxLoss: 0.03, own: true, stop: 0 }); step(1); step(1, 9000); step(0.98); step(0.9); step(0.9); step(0.9);
+  assert.equal(e.broker.qty, 0); assert.equal(e.c.running, false); assert.match(e.halted, /предел убытка 3%/);
+});
+test("the time machine does not see the future: another future changes nothing before it", () => {
+  const f = (i) => 10 + Math.sin(i / 40) + Math.sin(i / 7) * 0.3, base = Date.UTC(2025, 0, 1), make = (g) => wave(6000, g).map((k, i) => ({ ...k, t: base + i * 9e5, h: k.h + 0.03, l: k.l - 0.03 }));
+  const a = make(f), b = make((i) => i < 4000 ? f(i) : 3), end = base + 4000 * 9e5, rule = { tick: 0.0001, qtyStep: 0.001, minWorth: 5 };
+  for (const mode of ["range", "auto", "contra"]) {
+    const go = (candles) => { const r = new Replay(prepare(candles, 60), { ...DEFAULTS, mode, funds: 1000, running: true }, { from: base, rules: rule, funding: [[base + 9e8, 0.0001]] }); r.engine.broker.keep = 1e9; while (r.now < end) r.step(); return JSON.stringify([r.engine.broker.save(), r.engine.auto]); };
+    assert.equal(go(a), go(b), mode);
+  }
+  const x = live(prepare(a, 60), { ...DEFAULTS, mode: "range", funds: 1000 }, { from: base, to: end, rules: rule, funding: [] }); assert.ok(x.trades > 5 && Number.isFinite(x.result) && x.fall >= 0);
+  near(Object.values(x.months).reduce((s, v) => s + v[0], 0), x.result, 1e-9);
+});
+test("candles are gathered whole, an unfinished one is left out; files survive a cut of the power", () => {
+  const g = gather(wave(10, (i) => i + 1).map((k, i) => ({ ...k, t: i * 9e5 })), 36e5); assert.equal(g.length, 2); assert.equal(g[1].c, 8); assert.equal(g[1].o, 4); assert.equal(g[0].v, 400);
+  const d = mkdtempSync(join(tmpdir(), "trobot-")), file = join(d, "s.json"); writeSafe(file, '{"a":1}', true); writeSafe(file, '{"a":2}', true); assert.deepEqual(readSafe(file), { a: 2 });
+  writeFileSync(file, Buffer.alloc(50)); assert.deepEqual(readSafe(file), { a: 1 }); assert.equal(readSafe(join(d, "none")), null); rmSync(d, { recursive: true });
 });
 test("settings are cleaned", () => {
   const c = cleanConfig(DEFAULTS, { funds: 1e12, order: "x", symbol: "../../x", running: "yes", before: -3, evil: 1, factor: "abc" });
