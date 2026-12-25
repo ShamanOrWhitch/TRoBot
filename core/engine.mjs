@@ -3,25 +3,26 @@ import { IcebergWatch, WallWatch, ladder, roundTo, stands, walls } from "./densi
 
 export const MODES = ["up", "down", "range", "contra", "break", "auto"];
 /* Numbers of each way of trading, in ATR (the usual reach of one candle): goal - where the profit is taken, 0 - never;
-   stop - where the loss is cut, 0 - it is sat out; trail - how far the stop follows behind the best price. */
+   stop - where the loss is cut, 0 - it is sat out until the loss limit; trail - how far the stop follows behind the best
+   price. Chosen by tools/lab.mjs on 2023 - June 2025, 4-hour candles, ten coins; see docs/LAB.md. */
 export const PRESETS = {
-  up: { goal: 3, stop: 6, trail: 0 }, down: { goal: 3, stop: 6, trail: 0 }, range: { goal: 1.5, stop: 6, trail: 0 },
-  contra: { goal: 3, stop: 0, trail: 0 }, break: { goal: 3, stop: 1.5, trail: 0 }
+  up: { goal: 3, stop: 0, trail: 0 }, down: { goal: 1.5, stop: 6, trail: 0 }, range: { goal: 3, stop: 10, trail: 0 },
+  contra: { goal: 6, stop: 12, trail: 0 }, break: { goal: 6, stop: 2, trail: 0 }, auto: { goal: 0, stop: 12, trail: 0 }
 };
-export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "limit", mode: "auto", turn: "even", sense: 0.3, middle: "wait", rush: false, tf: 60, levels: "both",
-  // middle: what the autopilot does between the trends; rush: the first order of a trend at once, not at a level below.
+export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "limit", mode: "auto", turn: "even", sense: 0.8, shorts: false, tf: 240, levels: "both",
+  // sense: how fast the autopilot is, see compass(); shorts: may it sell in a falling market.
   // min, max: the prices the bot works between; empty: `reach` ATR to each side of the price.
-  min: null, max: null, reach: 5, factor: 15, before: 2, kind: "owner", maxLoss: 0.25,
+  min: null, max: null, reach: 5, factor: 15, before: 2, kind: "owner", maxLoss: 0.5,
   // own: the owner's own goal, stop and trail instead of the presets.
   own: false, goal: 3, stop: 6, trail: 0 };
 const LIMITS = { funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
-const WORDS = { order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"], middle: ["wait", "range"] };
+const WORDS = { order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"] };
 
 export function cleanConfig(old, patch) {
   const c = { ...DEFAULTS, ...old };
   for (const k of Object.keys(c)) if (!(k in DEFAULTS)) delete c[k];
   for (const [k, v] of Object.entries(patch || {})) {
-    if (k === "running" || k === "own" || k === "rush") c[k] = v === true;
+    if (k === "running" || k === "own" || k === "shorts") c[k] = v === true;
     else if (WORDS[k]) { if (WORDS[k].includes(v)) c[k] = v; }
     else if (k === "tf") { if ([15, 60, 240].includes(Number(v))) c.tf = Number(v); }
     else if (k === "symbol") { if (/^[A-Z0-9]{2,20}USDT$/.test(v)) c.symbol = v; }
@@ -44,20 +45,16 @@ export function chartLevels(candles) {
   return out;
 }
 
-/* The autopilot. Nobody knows where the market goes; this only says which way it has been going, -1 .. 1. The slow part is
-   the 200 days: the price against their average and the 50-day average against the 200-day one. The fast part is the RSI of
-   the days and the slope of the 4-hour average. sense: 0 - only slow, 1 - only fast. */
-const cap = (x) => Math.max(-1, Math.min(1, x));
-export function compass(days, hours) {
-  const d = days.map((k) => k.c), h = hours.map((k) => k.c), y = sma(d, 200), q = sma(d, 50), r = rsi(d.slice(-60)), a = atr(hours), now = sma(h, 20), then = sma(h.slice(0, -10), 20);
-  return { slow: y === null ? null : (cap((d.at(-1) / y - 1) / 0.15) + cap((q / y - 1) / 0.1)) / 2, fast: r === null || !a || then === null ? null : (cap((r - 50) / 20) + cap((now - then) / a / 3)) / 2 };
-}
-export function steer(k, sense, old) {
-  if (!k || k.slow === null && k.fast === null) return { mode: "range", score: 0 };
-  const score = k.slow === null ? k.fast : k.fast === null ? k.slow : k.slow * (1 - sense) + k.fast * sense;
-  // To go into a trend takes more than to stay in it, else it would jump to and fro.
-  const edge = (m) => old === m ? 0.12 : 0.3;
-  return { mode: score > edge("up") ? "up" : score < -edge("down") ? "down" : "range", score };
+/* The autopilot. Nobody knows where the market goes; this only says where it has been going: above its average of N days
+   the way is up, below it down. sense 0 looks at 200 days, 0.6 at 50, 0.8 at 32, 1 at 20. A band of 1% keeps it from jumping to and
+   fro at the line. share: a coin that jumps more gets less money. rsi and cross are shown to the owner, they decide
+   nothing: on the history they only made it worse. */
+export function compass(days, sense, old) {
+  const c = days.map((k) => k.c), n = Math.round(200 * 0.1 ** sense), avg = sma(c, n), last = c.at(-1);
+  if (avg === null || c.length < 31) return { mode: "wait", n, avg: null, share: 0 };
+  let v = 0; for (let i = c.length - 30; i < c.length; i += 1) v += Math.log(c[i] / c[i - 1]) ** 2;
+  const share = Math.min(1, 0.4 / Math.sqrt(v / 30 * 365 || 1e-9)), up = last > avg * (old === "up" ? 0.99 : 1.01), down = last < avg * (old === "down" ? 1.01 : 0.99), y = sma(c, 200);
+  return { mode: up ? "up" : down ? "down" : "wait", n, avg, share, rsi: rsi(c.slice(-60)), cross: y === null ? null : Math.sign(sma(c, 50) - y) };
 }
 
 // May orders that open a position stand on this side (1 - buying)?
@@ -79,9 +76,14 @@ export function plan(c, mode, s, pos, m) {
   if (!s.atr) return out;
   const used = Math.abs(pos.qty) * pos.avg, held = Math.sign(pos.qty), against = held && (mode === "up" && held < 0 || mode === "down" && held > 0), was = pos.tag || mode;
   const qtyFor = (worth, price) => roundTo(worth / price, m.qtyStep, Math.floor);
-  if (against && c.turn === "close") return [{ role: "TURN", side: held > 0 ? "Sell" : "Buy", type: "market", qty: Math.abs(pos.qty), reduce: true }];
+  // The autopilot goes in and out with one order, its money measured by the coin.
+  if (c.mode === "auto" && !held) {
+    const side = mode === "up" ? 1 : mode === "down" && c.shorts ? -1 : 0, qty = side && qtyFor(c.funds * c.share, m.price);
+    return side && qty * m.price >= m.minWorth ? [{ role: side > 0 ? "A+" : "A-", side: side > 0 ? "Buy" : "Sell", type: "market", price: m.price, qty, tag: "auto" }] : [];
+  }
+  if (was === "auto" && c.mode === "auto" && mode !== (held > 0 ? "up" : "down") || against && c.turn === "close") return [{ role: "TURN", side: held > 0 ? "Sell" : "Buy", type: "market", qty: Math.abs(pos.qty), reduce: true }];
   for (const side of [1, -1]) {
-    if (against || was === "break" || held * side < 0 || held && was !== mode || !may(mode, s, m.price, side)) continue;
+    if (against || was === "break" || was === "auto" || held * side < 0 || held && was !== mode || !may(mode, s, m.price, side)) continue;
     // A range leans before it breaks: less money goes to the side that would be run over.
     const share = mode === "range" ? Math.max(0.35, Math.min(1, 1 + s.regime.lean * side)) : 1;
     const rungs = ladder(c.funds * share, { min: m.minWorth, kind: c.kind });
@@ -90,8 +92,6 @@ export function plan(c, mode, s, pos, m) {
     while (skip < rungs.length && sum + rungs[skip] <= used * 1.02 + 1e-9) sum += rungs[skip++];
     if (skip < rungs.length && used > sum * 1.02 + rungs[skip] * 0.5) skip += 1;
     if (skip >= rungs.length) continue;
-    // At once only on the right side of the average: after a stop the bot does not run back into the same fall.
-    if (c.rush && !held && mode !== "range" && mode !== "contra" && (m.price - s.ma) * side > 0) { const qty = qtyFor(rungs[0], m.price); if (qty * m.price >= m.minWorth * 0.98) out.push({ role: (side > 0 ? "L" : "S") + "1", side: side > 0 ? "Buy" : "Sell", type: "market", price: m.price, qty, tag: mode }); continue; }
     const gap = Math.max(0.0015, s.atr * 0.4 / m.price), last = pos.last || pos.avg;
     const spots = stands((side > 0 ? m.bids : m.asks).filter((w) => w.price >= from && w.price <= to && (m.price - w.price) * side > 0 && (!held || (last - w.price) * side > last * gap)), side, { tick: m.tick, before: c.before, gap, count: rungs.length - skip });
     spots.forEach((p, i) => {
@@ -164,13 +164,13 @@ export class Engine {
   // The fills since the last time, the switch, the loss limit and the orders. walls: { b, a }, all; proven: those to trust.
   decide(s, way, price, all, proven, rules, now, rest) {
     const c = this.c, b = this.broker;
-    if (c.mode === "auto") { const was = this.auto?.mode; this.auto = steer(way, c.sense, was); if (was && was !== this.auto.mode) { this.log({ event: "switch", from: was, to: this.auto.mode }); this.pull("автопилот", (o) => !o.reduce); } } else this.auto = null;
-    const mode = !this.auto ? c.mode : this.auto.mode === "range" ? c.middle : this.auto.mode;
+    if (c.mode === "auto") { const was = this.auto?.mode; this.auto = compass(way || [], c.sense, was); if (was && was !== this.auto.mode) this.log({ event: "switch", from: was, to: this.auto.mode }); } else this.auto = null;
+    const mode = this.auto ? this.auto.mode : c.mode;
     b.watch(price, s.atr);
     if (c.running && b.equity(price) <= b.funds * (1 - c.maxLoss)) this.flat("Достигнут предел убытка " + Math.round(c.maxLoss * 100) + "%");
     const use = (k, book) => [...(c.levels === "chart" ? [] : book), ...(c.levels === "book" ? [] : s.levels.filter((l) => k === "b" ? l.price < price : l.price > price))];
     const m = { price, ...rules, bids: use("b", proven.b), asks: use("a", proven.a) };
-    let want = plan(this.c, mode, s, b, m).filter((w) => !(this.quiet.get(w.role) > now));
+    let want = plan(this.auto ? { ...this.c, share: this.auto.share } : this.c, mode, s, b, m).filter((w) => !(this.quiet.get(w.role) > now));
     if (!this.c.running) want = this.halted ? [] : want.filter((w) => w.reduce);
     if (!this.halted) settle(b, want, rules.tick, now, rest);
     this.view = { price, s, mode, auto: this.auto, walls: all, from: c.min ?? price - c.reach * (s.atr || 0), to: c.max ?? price + c.reach * (s.atr || 0) };
