@@ -11,7 +11,7 @@ let last = null, touched = false, place = "online"; try { place = localStorage.g
 function show(el, lines) { const f = document.createDocumentFragment(); lines.forEach((l, i) => { if (i) f.append("\n"); (Array.isArray(l) ? l : [l]).forEach((p) => { if (Array.isArray(p)) { const n = document.createElement(p[1]); n.textContent = p[0]; f.append(n); } else f.append(p); }); }); el.replaceChildren(f); }
 async function act(body) {
   try { const r = await fetch("/api/" + place, { method: "POST", headers: { "content-type": "application/json", "x-trobot": token }, body: JSON.stringify(body) }), j = await r.json(); $("msg").textContent = r.ok ? "" : j.error; if (r.ok) draw(j); return r.ok; }
-  catch { $("msg").textContent = "TroBot не отвечает"; return false; }
+  catch { $("dead").hidden = false; return false; }
 }
 const set = (patch) => act({ do: "set", patch });
 function draw(s) {
@@ -97,5 +97,5 @@ $("form").onsubmit = async (e) => {
   if (await set(patch)) { touched = false; draw(last); }
 };
 addEventListener("resize", () => last && paint(last));
-async function load() { try { draw(await (await fetch("/api/" + place)).json()); } catch { show($("mode"), [[["TroBot выключен", "i"]]]); } }
+async function load() { try { const fresh = await fetch("/api/" + place); if (!$("dead").hidden) { location.reload(); return; } draw(await fresh.json()); } catch (e) { if (e instanceof TypeError) $("dead").hidden = false; else throw e; } }
 (async function loop() { await load(); setTimeout(loop, place === "offline" && last?.config.running ? 300 : 1000); })();
