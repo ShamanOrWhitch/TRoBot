@@ -1,0 +1,82 @@
+// Candles: { t, o, h, l, c, v }, oldest first.
+export const sma = (xs, n) => xs.length < n ? null : xs.slice(-n).reduce((a, x) => a + x, 0) / n;
+
+// Chande Momentum Oscillator, the owner's Pine code: 100 * (ups - downs) / (ups + downs) over n changes.
+export function cmo(closes, n = 9) {
+  if (closes.length < n + 1) return null;
+  let up = 0, down = 0;
+  for (let i = closes.length - n; i < closes.length; i += 1) { const d = closes[i] - closes[i - 1]; if (d > 0) up += d; else down -= d; }
+  return up + down === 0 ? 0 : 100 * (up - down) / (up + down);
+}
+
+// Wilder's RSI.
+export function rsi(closes, n = 14) {
+  if (closes.length < n + 1) return null;
+  let up = 0, down = 0;
+  for (let i = 1; i < closes.length; i += 1) {
+    const d = closes[i] - closes[i - 1], u = Math.max(d, 0), w = Math.max(-d, 0);
+    if (i <= n) { up += u / n; down += w / n; } else { up = (up * (n - 1) + u) / n; down = (down * (n - 1) + w) / n; }
+  }
+  return down === 0 ? (up === 0 ? 50 : 100) : 100 - 100 / (1 + up / down);
+}
+
+export function atr(candles, n = 14) {
+  if (candles.length < n + 1) return null;
+  let sum = 0;
+  for (let i = candles.length - n; i < candles.length; i += 1) { const k = candles[i], p = candles[i - 1].c; sum += Math.max(k.h - k.l, Math.abs(k.h - p), Math.abs(k.l - p)); }
+  return sum / n;
+}
+
+// Turning points: a high or a low counts once the price has gone `step` away from it. The last one is confirmed too.
+export function swings(candles, step) {
+  const out = [];
+  if (!candles.length || !(step > 0)) return out;
+  let hi = 0, lo = 0, dir = 0;
+  for (let i = 1; i < candles.length; i += 1) {
+    const k = candles[i];
+    if (dir >= 0 && k.h > candles[hi].h) hi = i;
+    if (dir <= 0 && k.l < candles[lo].l) lo = i;
+    if (dir >= 0 && candles[hi].h - k.l >= step && hi < i) { out.push({ i: hi, price: candles[hi].h, high: true }); dir = -1; lo = i; }
+    else if (dir <= 0 && k.h - candles[lo].l >= step && lo < i) { out.push({ i: lo, price: candles[lo].l, high: false }); dir = 1; hi = i; }
+  }
+  return out;
+}
+
+/* What the market does now: "up", "down" or "range", and where a range leans (-1 down .. 1 up).
+   A trend is a way that is walked straight: the distance covered against the whole path. */
+export function regime(candles, n = 48) {
+  if (candles.length < n + 1) return { kind: "unknown", straight: 0, lean: 0 };
+  const part = candles.slice(-n - 1), closes = part.map((k) => k.c), a = atr(candles) || 1e-12;
+  let path = 0, up = 0, down = 0;
+  for (let i = 1; i < closes.length; i += 1) { const d = closes[i] - closes[i - 1]; path += Math.abs(d); if (d > 0) up += part[i].v; else if (d < 0) down += part[i].v; }
+  const way = closes.at(-1) - closes[0], straight = path ? Math.abs(way) / path : 0;
+  const kind = straight >= 0.3 ? (way > 0 ? "up" : "down") : "range";
+  const lean = Math.max(-1, Math.min(1, way / (a * 8) + (up + down ? 0.5 * (up - down) / (up + down) : 0)));
+  return { kind, straight, lean };
+}
+
+/* The second bottom (side 1) or the second top (side -1): two turning points at nearly one price, the second one no worse
+   than the first, and the strength (RSI) better at the second. */
+export function second(candles, side) {
+  const a = atr(candles); if (!a) return false;
+  const points = swings(candles, a * 2.5).filter((s) => s.high === side < 0).slice(-2);
+  if (points.length < 2 || candles.length - points[1].i > 24) return false;
+  const [p, q] = points, better = (q.price - p.price) * side;
+  if (better < 0 || better > a * 2) return false;
+  const at = (i) => rsi(candles.slice(0, i + 1).map((k) => k.c)) ?? 50;
+  return (at(q.i) - at(p.i)) * side > 0;
+}
+
+// A level touched several times from one side: { price, touches }. The owner's quick trade is the break at the fourth touch.
+export function touches(candles, high) {
+  const a = atr(candles); if (!a) return null;
+  const points = swings(candles, a * 1.5).filter((s) => s.high === high), last = candles.at(-1).c;
+  let best = null;
+  for (const p of points) {
+    const near = points.filter((s) => Math.abs(s.price - p.price) <= a * 0.6), price = near.reduce((x, s) => high ? Math.max(x, s.price) : Math.min(x, s.price), near[0].price);
+    // Broken already: the price stands behind it.
+    if (high ? last > price : last < price) continue;
+    if (!best || near.length > best.touches) best = { price, touches: near.length };
+  }
+  return best;
+}

@@ -1,0 +1,34 @@
+import { createHmac } from "node:crypto";
+/* Bybit API v5. Reading the market needs no key. The signed part is written and tested without the network; the app does
+   not call it yet: this version trades with play money only. */
+export const HOSTS = { live: "https://api.bybit.com", testnet: "https://api-testnet.bybit.com" };
+export class Bybit {
+  constructor({ net = "live", key, secret, fetch: f = fetch, now = Date.now } = {}) { Object.assign(this, { host: HOSTS[net], key, secret, f, now }); if (!this.host) throw Error("net: " + net); }
+  async read(path, params) {
+    const r = await this.f(this.host + path + "?" + new URLSearchParams(params), { signal: AbortSignal.timeout(8000) });
+    return Bybit.open(r);
+  }
+  static async open(r) { if (!r.ok) throw Error("Bybit HTTP " + r.status); const j = await r.json(); if (j.retCode !== 0) throw Error("Bybit " + j.retCode + ": " + j.retMsg); return j.result; }
+  async book(symbol) { const r = await this.read("/v5/market/orderbook", { category: "linear", symbol, limit: 500 }), n = (l) => l.map((x) => x.map(Number)); return { b: n(r.b), a: n(r.a), ts: r.ts }; }
+  async trades(symbol) { const r = await this.read("/v5/market/recent-trade", { category: "linear", symbol, limit: 1000 }); return r.list.map((t) => ({ id: t.execId, price: +t.price, size: +t.size, side: t.side, time: +t.time })); }
+  async candles(symbol, interval = "15", limit = 300) { const r = await this.read("/v5/market/kline", { category: "linear", symbol, interval, limit }); return r.list.map((k) => ({ t: +k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] })).reverse(); }
+  async tickers() { const r = await this.read("/v5/market/tickers", { category: "linear" }); return r.list.map((t) => ({ symbol: t.symbol, price: +t.lastPrice, bid: +t.bid1Price, ask: +t.ask1Price, change: +t.price24hPcnt, turnover: +t.turnover24h, funding: +t.fundingRate })); }
+  async rules(symbol) { const r = (await this.read("/v5/market/instruments-info", { category: "linear", symbol })).list[0]; if (!r) throw Error("Нет такой монеты: " + symbol); return { tick: +r.priceFilter.tickSize, qtyStep: +r.lotSizeFilter.qtyStep, minWorth: Math.max(5, +r.lotSizeFilter.minNotionalValue || 5) }; }
+
+  async send(path, body) {
+    if (!this.key || !this.secret) throw Error("Нет ключа биржи");
+    const text = JSON.stringify(body), time = String(this.now()), window = "5000";
+    const sign = createHmac("sha256", this.secret).update(time + this.key + window + text).digest("hex");
+    return Bybit.open(await this.f(this.host + path, { method: "POST", body: text, signal: AbortSignal.timeout(8000), headers: { "content-type": "application/json", "X-BAPI-API-KEY": this.key, "X-BAPI-TIMESTAMP": time, "X-BAPI-RECV-WINDOW": window, "X-BAPI-SIGN": sign } }));
+  }
+  // The three kinds of the owner: market, limit (only as a maker) and conditional (waits for its price at the exchange).
+  static order(symbol, o, link) {
+    const base = { category: "linear", symbol, side: o.side, qty: String(o.qty), orderLinkId: link, positionIdx: 0, ...(o.reduce ? { reduceOnly: true } : {}) };
+    if (o.type === "market") return { ...base, orderType: "Market" };
+    if (o.type === "limit") return { ...base, orderType: "Limit", price: String(o.price), timeInForce: "PostOnly" };
+    if (o.type === "conditional") return { ...base, orderType: "Market", triggerPrice: String(o.price), triggerDirection: o.above ? 1 : 2, triggerBy: "LastPrice" };
+    throw Error("order type " + o.type);
+  }
+  place(symbol, o, link) { return this.send("/v5/order/create", Bybit.order(symbol, o, link)); }
+  cancelAll(symbol) { return this.send("/v5/order/cancel-all", { category: "linear", symbol }); }
+}
