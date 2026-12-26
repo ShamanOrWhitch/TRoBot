@@ -54,8 +54,17 @@ function draw(s) {
   // One sentence: what the bot does now.
   const held = s.basket.filter((x) => x.qty), waits = s.basket.filter((x) => !x.qty && !x.halted);
   $("now").textContent = !off && s.age > 45000 ? `Нет связи с рынком уже ${num(s.age / 60000, 0)} мин. Бот ждёт её и сам продолжит.` : !c.running ? s.basket.some((x) => x.halted) ? s.basket.filter((x) => x.halted).map((x) => coin(x.symbol) + ": " + x.halted).join(". ") : place !== "real" ? "Бот стоит. Нажми СТАРТ, деньги учебные." : "Бот стоит, на биржу ничего не отправляет." + (held.length ? " Стопы открытых позиций лежат на бирже." : "") : held.length ? `Держит ${held.map((x) => coin(x.symbol) + (x.qty > 0 ? " на рост" : " на падение")).join(", ")}. Итог ${sign(total)[0]} USDT.` : waits.length ? (c.mode === "figure" ? "Работает и ждёт фигуру, их бывает одна-две в месяц: " : "Работает и ждёт хорошей цены: ") + waits.map((x) => coin(x.symbol)).join(", ") + "." : "Работает, но монет нет.";
-  paintChart(s);
+  drawIce(s.tape); paintChart(s);
 }
+/* Icebergs: the recording, the last ones seen, and an honest count of where the price went after them. */
+function drawIce(t) {
+  $("icebox").hidden = !t; if (!t) return;
+  $("tape").textContent = t.on ? "ОСТАНОВИТЬ ЗАПИСЬ" : "ЗАПИСЫВАТЬ СТАКАН"; $("tape").classList.toggle("on", t.on);
+  $("tapeText").textContent = t.error || (t.on ? (t.live ? "Пишу " : "Жду связь. Пишу ") + t.coins.map(coin).join(" ") + ". " : "Запись стоит. ") + (t.hours || t.gb ? `Записано ${num(t.hours, 1)} ч, ${num(t.gb, 2)} ГБ.` : "");
+  show($("ice"), t.list.length ? t.list.map((e) => [new Date(e.t).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) + " ", [coin(e.symbol), "b"], [e.side > 0 ? " купил " : " продал ", e.side > 0 ? "span" : "i"], money(e.worth) + "$ по " + price(e.price) + (e.m15 !== null ? (e.m15 > 0 ? " ✓" : " ✗") : e.broken ? " пробит" : e.end ? " ушёл" : " стоит")]) : ["Пока не видел"]);
+  const o = t.score.find((x) => x.minutes === 15); $("iceOdds").textContent = o.n ? `Через 15 минут цена пошла за айсбергом ${o.up} раз, против него ${o.down}. В среднем ${o.mean > 0 ? "+" : ""}${num(o.mean * 100, 3)}%, а вход и выход стоят 0,11%.` + (o.n < 200 ? " Случаев ещё мало, верить рано." : "") : "Куда цена идёт после айсберга, станет видно, когда их накопится хотя бы двести.";
+}
+$("tape").onclick = () => last?.tape && act({ do: "tape", all: !last.tape.on });
 /* On the exchange the money may be real: START asks once more and names the sum. */
 let ready = 0;
 $("run").onclick = async () => {

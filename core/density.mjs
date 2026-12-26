@@ -20,27 +20,31 @@ export class WallWatch {
 }
 
 /* An iceberg shows a small order and refills it: more has been traded into one price than was ever shown there, and the
-   price still stands. bid: somebody big buys. */
+   price still stands. bid: somebody big buys. What stood there before the first trade counts as shown: a big order that
+   has been eaten nearly to its end is no iceberg. */
 export class IcebergWatch {
   constructor({ times = 3, worth = 5000, life = 300000 } = {}) { Object.assign(this, { times, worth, life }); this.levels = new Map(); this.done = new Set(); this.from = 0; }
-  update(book, trades, now) {
+  // peak: { b, a }, what stood at the traded prices at most between two looks, when that is known.
+  update(book, trades, now, peak) {
     if (!this.from) this.from = now;
     const shown = new Map([...book.b.map(([p, s]) => ["b" + p, s]), ...book.a.map(([p, s]) => ["a" + p, s])]);
     for (const t of trades) {
       // What was traded before the watch began had an unknown order standing there.
       if (t.time < this.from || this.done.has(t.id)) continue;
       this.done.add(t.id);
-      const key = (t.side === "Sell" ? "b" : "a") + t.price, L = this.levels.get(key) || { eaten: 0, most: 0, at: now };
+      const key = (t.side === "Sell" ? "b" : "a") + t.price, L = this.levels.get(key) || { eaten: 0, most: this.prior?.get(key) || 0, at: now, hits: 0, look: 0 };
+      if (L.look !== now) { L.look = now; L.hits += 1; }
       L.eaten += t.size; L.at = now; this.levels.set(key, L);
     }
     if (this.done.size > 20000) this.done = new Set([...this.done].slice(-5000));
-    const out = { b: [], a: [] };
+    for (const side of ["b", "a"]) for (const [p, s] of peak?.[side] || []) { const L = this.levels.get(side + p); if (L) L.most = Math.max(L.most, s); }
+    this.prior = shown; const out = { b: [], a: [] };
     for (const [key, L] of this.levels) {
       const there = shown.get(key);
       if (there) L.most = Math.max(L.most, there);
       const price = Number(key.slice(1));
       if (now - L.at > this.life) this.levels.delete(key);
-      else if (there && L.most && L.eaten >= L.most * this.times && L.eaten * price >= this.worth) out[key[0]].push({ price, size: L.eaten, times: L.eaten / L.most, iceberg: true, age: 0 });
+      else if (there && L.most && L.eaten >= L.most * this.times && L.eaten * price >= this.worth) out[key[0]].push({ price, size: L.eaten, times: L.eaten / L.most, hits: L.hits, iceberg: true, age: 0 });
     }
     return out;
   }

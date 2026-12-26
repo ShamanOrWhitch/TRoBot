@@ -12,6 +12,7 @@ import { Online } from "./core/online.mjs";
 import { TRADED } from "./core/engine.mjs";
 import { nameOf, read } from "./core/figures.mjs";
 import { ODDS } from "./core/odds.mjs";
+import { Recorder } from "./core/recorder.mjs";
 import { Feed, STREAMS } from "./core/stream.mjs";
 import { Vault } from "./core/vault.mjs";
 
@@ -22,6 +23,7 @@ const keeper = (name) => { let last = 0; return (now) => { if (!now && Date.now(
 const api = new Bybit(), history = new History(join(dir, "history"), api), save = { online: keeper("online"), offline: keeper("offline"), real: keeper("real") }, worlds = {};
 worlds.online = new Online(api, readSafe(join(dir, "online.json")), log("online"), save.online); worlds.online.feed = new Feed(api, STREAMS.live);
 worlds.offline = new Offline(history, readSafe(join(dir, "offline.json")), log("offline"), save.offline);
+const tape = new Recorder({ file: join(dir, "tape.json"), journal: join(dir, "ice.jsonl"), dir: join(dir, "tape") });
 const loading = { text: null };
 async function fetchHistory(list) {
   if (loading.text) return;
@@ -61,7 +63,7 @@ function state(place) {
   const near = (l, sign) => { const out = new Array(BINS).fill(0), step = (sign > 0 ? to - price : price - from) / BINS; for (const [q, s] of l) { const i = Math.floor((q - price) * sign / step); if (i >= 0 && i < BINS) out[i] += q * s; } return out; };
   return { place, config: p.c, coins: p.coins, error: w.error, loading: loading.text, age: place === "offline" ? null : w.at ? Date.now() - w.at : null, net: w.net || null, wealth: w.balance?.equity ?? null, now: place === "offline" ? w.now : null, speed: w.speed, price,
     view: v && { ...v, s: { ...v.s, levels: undefined } }, levels: v?.s.levels || [], depth: v && pic.book ? { b: near(pic.book.b, -1), a: near(pic.book.a, 1) } : null,
-    account: { funds: p.c.funds, equity: p.equity(), fees: [...p.engines.values()].reduce((x, y) => x + y.broker.fees, 0), box: p.box, worth: [...p.engines.values()].reduce((x, y) => x + Math.abs(y.broker.qty * y.broker.price), 0) }, odds: ODDS,
+    account: { funds: p.c.funds, equity: p.equity(), fees: [...p.engines.values()].reduce((x, y) => x + y.broker.fees, 0), box: p.box, worth: [...p.engines.values()].reduce((x, y) => x + Math.abs(y.broker.qty * y.broker.price), 0) }, odds: ODDS, tape: place === "offline" || w.net === "testnet" ? null : tape.view(symbol),
     position: b?.qty ? { qty: b.qty, avg: b.avg } : null, orders: b?.orders || [],
     basket: [...p.engines].map(([s, x]) => ({ symbol: s, price: x.view?.price || x.broker.price, qty: x.broker.qty, avg: x.broker.avg, open: x.broker.qty * (x.broker.price - x.broker.avg), auto: x.auto, mode: x.view?.mode, poor: x.view?.poor || null, halted: x.halted || null, leaving: x.leaving || null })),
     fills: [...p.engines].flatMap(([s, x]) => x.broker.fills.slice(-12).map((o) => ({ symbol: s, ...o }))).sort((x, y) => y.time - x.time).slice(0, 14),
@@ -74,6 +76,7 @@ function command(place, { do: what, patch, side, all, day, speed, sure, funds })
   else if (what === "lever" && (side === "Buy" || side === "Sell")) p.engines.get(p.c.symbol)?.lever(side, all === true);
   else if (what === "flat") p.flat("Стоп-кран");
   else if (what === "scan" && place === "online") w.scan();
+  else if (what === "tape" && place !== "offline") { tape.set(all === true); return; }
   else if (what === "history") fetchHistory([...new Set([...p.active, p.c.symbol])]);
   else if (what === "restart" && place !== "real") {
     // What has been earned and lost is not thrown away: it goes to the archive.

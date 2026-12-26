@@ -55,6 +55,11 @@ function paintChart(s) {
   const ma = smaLine(closes, 50), slow = smaLine(closes, 200);
   ks.forEach((k, i) => { const up = k[4] >= k[1]; g.fillStyle = up ? COLOR.up : COLOR.down; g.fillRect(Math.round(X(i)) - (w > 6 ? 1 : 0), y(k[2]), w > 6 ? 2 : 1, Math.max(1, y(k[3]) - y(k[2]))); g.fillRect(i * w + w * 0.14, y(Math.max(k[1], k[4])), Math.max(1, w * 0.72), Math.max(1.5, Math.abs(y(k[1]) - y(k[4])))); });
   if (Chart.parts.ma) { path(ma, COLOR.ma, y); path(slow, COLOR.slow, y); }
+  // The icebergs: from the moment one was noticed to its end, at its own price.
+  if (Chart.parts.walls && s.tape) for (const e of s.tape.here) {
+    const to = e.end || Date.now(); if (to < ks[0][0] || e.t > ks.at(-1)[0] + Chart.tf * 6e4) continue; const spot = (t) => Math.max(0, Math.min(right, (ks.findLastIndex((k) => k[0] <= t) + 0.5) * w)), a = spot(e.t), b = Math.max(a + 3, spot(to)), q = y(e.price);
+    g.fillStyle = e.side > 0 ? "#7de8ff" : "#ffb3e6"; g.fillRect(a, q - 1.5, b - a, 3); g.beginPath(); g.moveTo(a, q - 6); g.lineTo(a + 6, q); g.lineTo(a, q + 6); g.lineTo(a - 6, q); g.closePath(); g.fill(); g.strokeStyle = "#000"; g.stroke();
+  }
   if (Chart.parts.figs && d.ways) paintEyes(g, { d, ks, X, y, w, right, bottom });
   // What the bot has done: a triangle at its candle.
   for (const f of s.fills) if (f.symbol === s.config.symbol) { const i = ks.findIndex((k, j) => f.time >= k[0] && (j === ks.length - 1 ? f.time < k[0] + Chart.tf * 6e4 : f.time < ks[j + 1][0])); if (i < 0) continue; const up = f.side === "Buy", py = y(f.price), q = up ? 1 : -1; g.fillStyle = up ? "#fff" : COLOR.ma; g.strokeStyle = "#000"; g.beginPath(); g.moveTo(X(i), py); g.lineTo(X(i) - 6, py + 11 * q); g.lineTo(X(i) + 6, py + 11 * q); g.closePath(); g.fill(); g.stroke(); }
