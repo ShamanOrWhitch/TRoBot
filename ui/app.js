@@ -17,7 +17,7 @@ const HINT = {
   knife: "Лимитки на 5, 8 и 12% ниже, выход на отскоке.\nБез плеча: +17…31% в год, просадка до трети",
   auto: "Идёт за трендом корзиной монет.\n+20…31% в год, просадка до 34%",
 };
-let last = null, touched = false, place = "online"; try { place = ["offline", "real"].find((x) => x === localStorage.getItem("trobot-place")) || "online"; } catch { /* no memory, no matter */ }
+let last = null, touched = false, place = "online"; try { place = ["offline", "real", "solana"].find((x) => x === localStorage.getItem("trobot-place")) || "online"; } catch { /* no memory, no matter */ }
 // Text from the exchange goes in as text only; a line is a list of [text, tag].
 function show(el, lines) { const f = document.createDocumentFragment(); lines.forEach((l, i) => { if (i) f.append("\n"); (Array.isArray(l) ? l : [l]).forEach((p) => { if (Array.isArray(p)) { const n = document.createElement(p[1]); n.textContent = p[0]; f.append(n); } else f.append(p); }); }); el.replaceChildren(f); }
 async function act(body) {
@@ -27,6 +27,8 @@ async function act(body) {
 const set = (patch) => act({ do: "set", patch });
 function draw(s) {
   if (s.place !== place) return;
+  document.body.classList.toggle("sol", place === "solana"); $("sol").hidden = place !== "solana";
+  if (place === "solana") { last = { place, closed: true }; document.body.classList.remove("real", "off", "closed"); each("[data-place]", (b) => { b.classList.toggle("on", b.dataset.place === place); b.setAttribute("aria-pressed", b.dataset.place === place); }); drawSolana(s); return; }
   last = s; document.body.classList.toggle("real", place === "real"); document.body.classList.toggle("closed", !!s.closed);
   $("badge").textContent = place !== "real" ? "УЧЕБНЫЕ ДЕНЬГИ" : s.closed ? "НУЖЕН ВХОД" : { live: "НАСТОЯЩИЕ ДЕНЬГИ", demo: "ДЕМО-СЧЁТ БИРЖИ", testnet: "ТЕСТОВАЯ БИРЖА" }[s.net];
   if (s.closed) {

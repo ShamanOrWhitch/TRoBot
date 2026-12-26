@@ -2,7 +2,7 @@
 <div id="dead" role="alert" hidden><div><b>TroBot выключен</b><p>Эта страница только пульт. Сам бот работает в чёрном окне.</p><p>Открой папку G:\TRoBot и дважды щёлкни <b>TroBot.cmd</b>. Чёрное окно не закрывай. Страница оживёт сама.</p></div></div>
 <main>
  <header>
-  <section class="plate"><button class="key sw" data-place="online">ОНЛАЙН</button><button class="key sw" data-place="offline">ОФЛАЙН</button><button class="key sw" data-place="real">БИРЖА</button></section>
+  <section class="plate"><button class="key sw" data-place="online">ОНЛАЙН</button><button class="key sw" data-place="offline">ОФЛАЙН</button><button class="key sw" data-place="real">БИРЖА</button><button class="key sw" data-place="solana">СОЛАНА</button></section>
   <section class="plate"><output class="lcd" id="top"></output><output class="lcd" id="mode"></output><span class="badge" id="badge">УЧЕБНЫЕ ДЕНЬГИ</span></section>
   <section class="plate"><button class="key red" id="flat" title="Снять всё и закрыть позицию по рынку">СТОП-КРАН</button><output class="lcd" id="net"></output></section>
  </header>
@@ -70,4 +70,9 @@
   <div id="icebox"><h2>Айсберги</h2><button class="key" id="tape"></button><p id="tapeText" role="status"></p><p id="who"></p><output class="lcd tall" id="ice"></output><p id="iceOdds"></p></div>
  </section>
  <section class="desert" id="desert"><h2>Монеты с ровным ритмом <button class="key" id="scan">ОБНОВИТЬ</button></h2><div id="coins"></div><p id="leaders"></p></section>
-</main><script src="chart.js"></script><script src="app.js"></script></body></html>
+<section class="tube" id="sol" hidden>
+  <div id="solTop"><b id="solSum"></b><span id="solNote" role="status"></span><button class="key" id="solLook">ОБНОВИТЬ</button></div>
+  <div id="solList"></div>
+  <form id="solForm"><label>Публичный адрес кошелька<input id="solAddress" autocomplete="off" spellcheck="false" placeholder="адрес, не ключ"></label><button class="key">СМОТРЕТЬ</button><button class="key" type="button" id="solForget">УБРАТЬ АДРЕС</button><p id="solMsg" role="status">Только просмотр. Секретную фразу и ключ сюда не вводи.</p></form>
+ </section>
+</main><script src="chart.js"></script><script src="app.js"></script><script src="solana.js"></script></body></html>

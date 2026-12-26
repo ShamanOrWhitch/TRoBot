@@ -12,6 +12,7 @@ import { Online } from "./core/online.mjs";
 import { TRADED } from "./core/engine.mjs";
 import { nameOf, read } from "./core/figures.mjs";
 import { ODDS } from "./core/odds.mjs";
+import { OrcaWatch } from "./core/orca.mjs";
 import { Recorder } from "./core/recorder.mjs";
 import { Feed, STREAMS } from "./core/stream.mjs";
 import { Vault } from "./core/vault.mjs";
@@ -26,6 +27,8 @@ worlds.online = new Online(api, readSafe(join(dir, "online.json")), log("online"
 if (readSafe(join(dir, "online.json"))?.config?.running === true) worlds.online.purse.set({ running: true });
 worlds.offline = new Offline(history, readSafe(join(dir, "offline.json")), log("offline"), save.offline);
 const tape = new Recorder({ file: join(dir, "tape.json"), journal: join(dir, "ice.jsonl"), players: join(dir, "players.jsonl"), dir: join(dir, "tape") });
+// The owner's positions on Orca: only looked at, by a public address that stays on this disk.
+const orca = new OrcaWatch({ file: join(dir, "solana.json"), journal: join(dir, "solana.jsonl") });
 const loading = { text: null };
 async function fetchHistory(list) {
   if (loading.text) return;
@@ -109,7 +112,7 @@ async function flow(place) {
   const [{ book, trades, wire }, d] = await keep(key, fast ? 100 : 400, () => Promise.all([w.look(symbol), w.data.get(symbol)])); if (kept.has(key)) kept.get(key).wire = wire;
   return { symbol, wire, tick: d?.rules?.tick || null, b: book.b.slice(0, 300), a: book.a.slice(0, 300), trades: trades.slice(0, 600).map((t) => [t.time, t.price, t.size, t.side === "Buy" ? 1 : 0]) };
 }
-const files = { "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
+const files = { "/solana.js": ["ui/solana.js", "text/javascript"], "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
 const server = createServer((q, r) => {
   const send = (code, body, type = "application/json") => { r.writeHead(code, { "content-type": type + "; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'self'; frame-ancestors 'none'" }); r.end(body); };
   // Only this computer, and only this page: a foreign site in the same browser can neither read nor press.
@@ -117,16 +120,17 @@ const server = createServer((q, r) => {
   if (q.method === "GET" && files[q.url]) return send(200, readFileSync(new URL(files[q.url][0], here), "utf8").replace("%TOKEN%", token), files[q.url][1]);
   const place = q.url.split(/[/?]/)[2], look = /^\/api\/(chart|flow)-(online|offline|real)(?:\?tf=(\d+))?$/.exec(q.url);
   if (q.method === "GET" && look) { const tf = TF[look[3]] ? Number(look[3]) : 60; (worlds[look[2]] ? look[1] === "chart" ? chart(look[2], tf) : flow(look[2]) : Promise.reject(Error("Нет входа"))).then((x) => send(200, JSON.stringify(x)), (e) => send(400, JSON.stringify({ error: e.message }))); return; }
+  if (q.method === "GET" && q.url === "/api/solana") return send(200, JSON.stringify(orca.view()));
   if (q.method === "GET" && q.url === "/api/vault") return send(200, JSON.stringify(vaultState()));
   if (q.method === "GET" && /^\/api\/(online|offline|real)$/.test(q.url)) return send(200, JSON.stringify(state(place)));
-  if (q.method === "POST" && /^\/api\/(online|offline|real|vault)$/.test(q.url)) {
+  if (q.method === "POST" && /^\/api\/(online|offline|real|vault|solana)$/.test(q.url)) {
     if (q.headers["x-trobot"] !== token) return send(403, '{"error":"Обнови страницу"}');
     let text = "";
     q.on("data", (d) => { text += d; if (text.length > 4096) q.destroy(); });
-    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } command(place, JSON.parse(text)); send(200, JSON.stringify(state(place))); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
+    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } if (place === "solana") { const { do: what, address } = JSON.parse(text); if (what === "address") orca.set(address); else if (what === "look") orca.look(); else if (what === "forget") orca.forget(); else throw Error("Неизвестная команда"); return send(200, JSON.stringify(orca.view())); } command(place, JSON.parse(text)); send(200, JSON.stringify(state(place))); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
     return;
   }
   send(404, "{}");
 });
 server.on("error", (e) => { console.error(e.code === "EADDRINUSE" ? "TroBot уже запущен: http://127.0.0.1:" + port : e.message); process.exit(1); });
-server.listen(port, "127.0.0.1", () => { console.log("TroBot: http://127.0.0.1:" + port + "  (ОНЛАЙН и ОФЛАЙН на учебные деньги, БИРЖА после входа)"); worlds.online.run(); worlds.offline.run(); worlds.online.scan(); setInterval(() => worlds.online.scan(), 600000); });
+server.listen(port, "127.0.0.1", () => { console.log("TroBot: http://127.0.0.1:" + port + "  (ОНЛАЙН и ОФЛАЙН на учебные деньги, БИРЖА после входа)"); worlds.online.run(); worlds.offline.run(); orca.run(); worlds.online.scan(); setInterval(() => worlds.online.scan(), 600000); });
