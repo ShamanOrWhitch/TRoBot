@@ -146,8 +146,8 @@ test("levers, another kind of orders, pause and the emergency brake", () => {
   e.configure({ running: false }); assert.equal(e.broker.orders.length, 0); step(1); assert.equal(e.broker.orders.length, 0);
   const x = run(); x.step(1); x.step(1, 9000); x.step(0.98); assert.ok(x.e.broker.qty > 0); x.e.flat("Стоп-кран"); x.step(0.98); assert.equal(x.e.broker.qty, 0); assert.equal(x.e.c.running, false); x.step(0.98); assert.equal(x.e.broker.orders.length, 0);
 });
-test("the loss limit closes everything and stays closed", () => {
-  const { e, step } = run({ maxLoss: 0.03, own: true, stop: 0 }); step(1); step(1, 9000); step(0.98); step(0.9); step(0.9); step(0.9);
+test("the real exchange: the loss limit closes everything and stays closed", () => {
+  const { e, step } = run({ maxLoss: 0.03, own: true, stop: 0 }); e.strict = () => true; step(1); step(1, 9000); step(0.98); step(0.9); step(0.9); step(0.9);
   assert.equal(e.broker.qty, 0); assert.equal(e.c.running, false); assert.match(e.halted, /предел убытка 3%/);
 });
 test("the time machine does not see the future: another future changes nothing before it", () => {

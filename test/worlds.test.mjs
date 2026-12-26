@@ -79,7 +79,7 @@ test("leverage: more is bought for the same money, and the loss limit comes befo
   const buy = (lever, maxLoss = 0.5) => { const p = new Purse({ coins: ["AUSDT"], config: { funds: 100, lever, maxLoss, own: true, goal: 0, stop: 0 } }), e = p.engines.get("AUSDT"); p.set({ running: true }); feed(e, 1); feed(e, 1); return [p, e.broker]; };
   const one = buy(1)[1].qty, [p, b] = buy(5); assert.ok(Math.abs(b.qty / one - 5) < 0.05, b.qty + " against " + one);
   const far = b.far(0.5, b.qty * b.avg), all = b.funds / (b.qty * b.avg); assert.ok(far < all, "the stop lies behind the liquidation"); assert.ok(Math.abs(b.last_resort(0.5, 1e-6) - b.avg * (1 - far)) < 1e-5);
-  b.onBar({ o: 1, h: 1, l: 1 - far - 0.02, c: 1 }, 5); assert.equal(b.qty, 0); assert.equal(b.fills.at(-1).role, "СТОП"); p.sweep(); assert.ok(p.equity() > 48 && p.equity() <= 50.01, p.equity()); assert.match(p.engines.get("AUSDT").halted, /предел убытка/);
+  b.onBar({ o: 1, h: 1, l: 1 - far - 0.02, c: 1 }, 5); assert.equal(b.qty, 0); assert.equal(b.fills.at(-1).role, "СТОП"); p.sweep(); assert.ok(p.equity() > 48 && p.equity() <= 50.01, p.equity()); const e = p.engines.get("AUSDT"); assert.equal(e.halted, null); assert.equal(p.c.running, true, "with play money it goes on"); assert.ok(Math.abs(e.broker.funds - p.equity()) < 0.01 && e.broker.cash === 0, "and knows only what it has now");
   assert.ok(buy(10, 0.9)[1].last_resort(0.9, 1e-6) > 0.9, "ten times: a tenth down is the end");
 });
 test("what is earned works too, in all coins; a part of a new profit goes into the box and stays there", () => {
@@ -97,12 +97,19 @@ test("the leverage regulates itself: less after losses, never below the own mone
   p.set({ smart: false }); assert.equal(p.ease, 1); p.set({ smart: true, lever: 1 }); assert.equal(p.ease, 1, "without leverage there is nothing to take away");
 });
 
-test("a coin that has lost its part comes back when its market turns, unless the whole purse is stopped", () => {
-  const p = new Purse({ config: { funds: 100, mode: "auto" }, coins: ["AUSDT", "BUSDT"] }); p.set({ running: true }); const e = p.engines.get("AUSDT");
+test("nothing makes the bot sit: it counts the money of now, takes from the box when the working money is over, and stops only with nothing", () => {
+  const p = new Purse({ config: { funds: 100, mode: "auto", save: 1 }, coins: ["AUSDT", "BUSDT"] }); p.set({ running: true }); p.done = 60; p.sweep(); assert.equal(p.box, 60); assert.equal(p.money, 100); const e = p.engines.get("AUSDT");
+  e.broker.cash = -40; p.sweep(); assert.equal(p.money, 60); assert.deepEqual([...p.engines.values()].map((x) => [x.broker.funds, x.broker.cash]), [[30, 0], [30, 0]], "both have an equal part of what there is"); assert.equal(p.c.running, true);
+  p.engines.get("BUSDT").broker.cash = -57; p.sweep(); assert.equal(p.box, 0); assert.equal(p.taken, 60); assert.equal(p.money, 63); assert.equal(p.equity(), 63, "no money appears"); assert.equal(p.c.running, true); assert.equal(new Purse(p.save()).taken, 60);
+  e.broker.cash = -60; p.sweep(); assert.equal(p.c.running, false); assert.match(e.halted, /кончились/);
+  const fixed = new Purse({ config: { funds: 100, mode: "up", symbol: "AUSDT", grow: false } }); fixed.set({ running: true }); fixed.engines.get("AUSDT").broker.cash = -50; fixed.sweep(); assert.equal(fixed.engines.get("AUSDT").broker.funds, 50); fixed.engines.get("AUSDT").broker.cash = 80; fixed.sweep(); assert.equal(fixed.engines.get("AUSDT").broker.funds, 100, "never more than it was given");
+});
+test("with real money a coin that has lost its part waits for its market to turn, and the limit of the whole purse stops", () => {
+  const p = new Purse({ config: { funds: 100, mode: "auto" }, coins: ["AUSDT", "BUSDT"] }); p.strict = true; p.set({ running: true }); const e = p.engines.get("AUSDT");
   e.broker.cash = -30; e.flat("Достигнут предел убытка 50%"); e.lost = "up"; e.sky = { mode: "up" }; p.sweep(); assert.ok(e.halted, "the same market: it waits");
   e.sky = { mode: "wait" }; p.sweep(); assert.ok(e.halted); e.sky = { mode: "down" }; p.sweep(); assert.equal(e.halted, null); assert.equal(e.c.running, true); assert.equal(Math.round(e.broker.funds), 35); assert.equal(Math.round(p.equity()), 70, "no money appears or is lost");
   e.flat("Стоит: чужая сделка"); e.sky = { mode: "up" }; p.sweep(); assert.ok(e.halted, "another reason is the owner's to look at");
   e.lost = "down"; p.flat("Достигнут предел убытка 50%"); p.sweep(); assert.ok(e.halted); assert.equal(p.c.running, false);
-  const up = new Purse({ config: { funds: 100, mode: "up", symbol: "AUSDT" } }); up.set({ running: true }); up.done = 60; up.sweep(); const u = up.engines.get("AUSDT"); u.broker.cash = -80; u.flat("Достигнут предел убытка 50%"); u.lost = "up"; u.sky = { mode: "up" }; u.view = { price: 1, s: { ma: 1.1 } }; up.sweep(); assert.equal(up.c.running, true, "the account is not stopped by one crash"); assert.ok(u.halted); u.view.price = 1.2; up.sweep(); assert.equal(u.halted, null, "the price goes up again"); assert.equal(Math.round(up.equity()), 80);
-  const one = new Purse({ config: { funds: 100, mode: "hold", symbol: "AUSDT" } }); one.set({ running: true }); one.done = 60; one.sweep(); const x = one.engines.get("AUSDT"); x.broker.cash = -80; x.flat("Достигнут предел убытка 50%"); x.lost = "up"; one.sweep(); assert.equal(one.c.running, false, "chosen by hand: it stops openly and does not pretend to work"); assert.match(x.halted, /от последней доли/);
+  const up = new Purse({ config: { funds: 100, mode: "up", symbol: "AUSDT" } }); up.strict = true; up.set({ running: true }); up.done = 60; up.sweep(); const u = up.engines.get("AUSDT"); u.broker.cash = -80; u.flat("Достигнут предел убытка 50%"); u.lost = "up"; u.sky = { mode: "up" }; u.view = { price: 1, s: { ma: 1.1 } }; up.sweep(); assert.equal(up.c.running, true, "the account is not stopped by one crash"); assert.ok(u.halted); u.view.price = 1.2; up.sweep(); assert.equal(u.halted, null, "the price goes up again"); assert.equal(Math.round(up.equity()), 80);
+  const one = new Purse({ config: { funds: 100, mode: "hold", symbol: "AUSDT" } }); one.strict = true; one.set({ running: true }); one.done = 60; one.sweep(); const x = one.engines.get("AUSDT"); x.broker.cash = -80; x.flat("Достигнут предел убытка 50%"); x.lost = "up"; one.sweep(); assert.equal(one.c.running, false, "chosen by hand: it stops openly and does not pretend to work"); assert.match(x.halted, /от последней доли/);
 });

@@ -55,7 +55,7 @@ export class Offline {
           if (!this.trial) { for (const [s, e] of this.purse.engines) this.life(s, e); this.begin(); } else if (this.trial.key !== this.key()) this.trial.mixed = true;
           const until = this.now + Math.max(BASE, this.speed * DAY / 5); let on = true;
           while (on && this.now < until && Date.now() - t < 700 && this.purse.c.running) { on = this.step(); this.follow(); }
-          this.error = null; if (!on) { this.purse.set({ running: false }); this.error = "История кончилась"; this.finish("до конца"); } else if (!this.purse.c.running) this.finish("предел убытка");
+          this.error = null; if (!on) { this.purse.set({ running: false }); this.error = "История кончилась"; this.finish("до конца"); } else if (!this.purse.c.running) this.finish("деньги кончились");
           this.save();
         } else for (const [s, e] of this.purse.engines) if (!this.lives.has(s)) { this.life(s, e); await sleep(20); }
       } catch (e) { this.error = e.message; if (this.purse.c.running) this.purse.set({ running: false }); }

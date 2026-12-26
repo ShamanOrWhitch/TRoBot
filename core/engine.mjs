@@ -119,9 +119,9 @@ export function plan(c, mode, s, pos, m) {
   const qtyFor = (worth, price) => roundTo(worth / price, m.qtyStep, Math.floor);
   // The autopilot goes in and out with one order, its money measured by the coin.
   if (c.mode === "auto" && !held) {
-    const side = mode === "up" ? 1 : mode === "down" && c.shorts ? -1 : 0; let qty = side && qtyFor(c.funds * c.share, m.price);
+    const side = mode === "up" ? 1 : mode === "down" && c.shorts ? -1 : 0; let qty = side && qtyFor(Math.min(c.funds * c.share, m.room ?? Infinity), m.price);
     // After losses the careful part falls under what the exchange takes. Then it is the smallest order, not a silent wait.
-    if (side && qty * m.price < m.minWorth) { qty = roundTo(m.minWorth / m.price, m.qtyStep, Math.ceil); if (qty * m.price > c.funds) qty = 0; }
+    if (side && qty * m.price < m.minWorth) { qty = roundTo(m.minWorth / m.price, m.qtyStep, Math.ceil); if (qty * m.price > Math.min(c.funds, m.room ?? Infinity)) qty = 0; }
     return side && qty * m.price >= m.minWorth ? [{ role: side > 0 ? "A+" : "A-", side: side > 0 ? "Buy" : "Sell", type: "market", price: m.price, qty, tag: "auto" }] : [];
   }
   if (mode === "hold" && !held) { const qty = qtyFor(c.funds * 0.99, m.price); return qty * m.price >= m.minWorth ? [{ role: "H+", side: "Buy", type: "market", price: m.price, qty, tag: "hold" }] : []; }
@@ -133,7 +133,7 @@ export function plan(c, mode, s, pos, m) {
     return [{ role: shift > 0 ? "W+" : "W-", side: shift > 0 ? "Buy" : "Sell", type: "market", price: m.price, qty, tag: "wide", ...(shift < 0 ? { reduce: true } : {}) }];
   }
   if (held ? was === "knife" && pos.aim : mode === "knife") {
-    const ref = held ? pos.aim.ref : m.ref, n = Math.min(3, Math.floor(c.funds / (m.minWorth * 1.02))), each = c.funds / (n || 1), close = { side: "Sell", qty: Math.abs(pos.qty), reduce: true };
+    const purse = held ? c.funds : Math.min(c.funds, m.room ?? Infinity), ref = held ? pos.aim.ref : m.ref, n = Math.min(3, Math.floor(purse / (m.minWorth * 1.02))), each = purse / (n || 1), close = { side: "Sell", qty: Math.abs(pos.qty), reduce: true };
     if (!ref || !held && !n) return [];
     if (held && m.now - pos.since > KNIFE.hours * 36e5) return [{ ...close, role: "TURN", type: "market" }];
     // What is filled already is not put again; the deeper ones go on standing where they stood.
@@ -276,11 +276,15 @@ export class Engine {
     const mode = this.auto ? this.auto.mode : c.mode;
     // After a stop the bot does not run back in within the same candle.
     const out = b.fills.at(-1); if (out && out !== this.lastFill) { this.lastFill = out; if (out.role === "SL" || out.role === "СТОП") this.rest = stamp; }
-    b.watch(price, s.atr); b.limit = mode === "wide" ? 0 : c.maxLoss; b.toll = rules.toll || 0;
+    b.watch(price, s.atr); const strict = this.strict?.(), limit = mode === "wide" ? 0 : strict || mode !== "hold" ? c.maxLoss : c.lever > 1 ? 0.9 : 0; b.limit = limit; b.toll = rules.toll || 0;
     if (mode === "wide") { s = { ...s, usual: usualOf(way) }; if (c.running && s.usual) b.born ||= { price, all: b.equity(price) }; } else b.born = null;
     if (b.qty && b.tag === "figure" && b.aim) b.took = b.aim.t;
     if (c.mode === "figure") { if (this.eyeAt !== stamp + this.sky.mode) { this.eyeAt = stamp + this.sky.mode; this.figure = fresh(s.candles, this.sky.mode, s.seen); } s = { ...s, figure: this.figure }; }
-    if (c.running && b.equity(price) <= b.funds * (1 - c.maxLoss)) { this.flat("Достигнут предел убытка " + Math.round(c.maxLoss * 100) + "%"); this.lost = this.sky.mode; this.lostAt = now; }
+    /* The part is lost. With play money that is no reason to sit: the deal is closed, the purse counts what there is now, and
+       the bot goes on with it (the owner, 27.12.2026: "it need not remember from where it came, only how much it has now").
+       With the real exchange the limit stops, as it always did. */
+    const over = c.running && limit && b.equity(price) <= b.funds * (1 - limit);
+    if (over && strict) { this.flat("Достигнут предел убытка " + Math.round(c.maxLoss * 100) + "%"); this.lost = this.sky.mode; this.lostAt = now; }
     const use = (k, book) => [...(c.levels === "chart" ? [] : book), ...(c.levels === "book" ? [] : s.levels.filter((l) => k === "b" ? l.price < price : l.price > price))];
     // The price of about an hour ago, a new one every quarter: a knife is measured from it.
     const quarter = Math.floor(now / 9e5); if (this.trace.at(-1)?.[0] !== quarter) { this.trace.push([quarter, price]); if (this.trace.length > 5) this.trace.shift(); }
@@ -294,6 +298,7 @@ export class Engine {
       if (up && this.leaving === "close") want = [{ ...base, role: "TURN", type: "market" }];
       if (up && this.leaving === "even" && !want.some((w) => w.role === "TURN")) want = [...want.filter((w) => w.role !== "TP"), { ...base, role: "TP", type: "limit", price: roundTo(b.avg * (1 + up * 0.0015), rules.tick, up > 0 ? Math.ceil : Math.floor) }];
     }
+    if (over && !strict && !this.halted) want = b.qty ? [{ role: "СТОП", type: "market", reduce: true, side: b.qty > 0 ? "Sell" : "Buy", qty: Math.abs(b.qty) }] : [];
     if (this.leaving) this.pull("монета уходит", (o) => o.hand && !o.reduce);
     if (b.orders.some((o) => o.hand && !o.reduce)) want = want.filter((w) => w.reduce);
     if (!this.c.running) want = this.halted ? [] : want.filter((w) => w.reduce);

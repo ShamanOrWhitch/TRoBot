@@ -10,12 +10,12 @@ export const BASKET = ["XRPUSDT", "SOLUSDT", "DOGEUSDT", "ETCUSDT", "ADAUSDT"];
 export class Purse {
   // broker: who holds the orders - the play-money one or the real exchange (live.mjs).
   constructor(saved, log = () => {}, fixed = {}, broker = (funds, was) => new PaperBroker(funds, was)) {
-    this.broker = broker; this.log = log; this.fixed = fixed; this.engines = new Map(); this.done = Number(saved?.done) || 0; this.box = Number(saved?.box) || 0; this.top = Number(saved?.top) || 0; this.peak = Number(saved?.peak) || 0;
+    this.broker = broker; this.log = log; this.fixed = fixed; this.engines = new Map(); this.done = Number(saved?.done) || 0; this.box = Number(saved?.box) || 0; this.top = Number(saved?.top) || 0; this.peak = Number(saved?.peak) || 0; this.taken = Number(saved?.taken) || 0; this.strict = false;
     this.coins = clean(saved?.coins) || BASKET; this.c = { ...cleanConfig(DEFAULTS, saved?.config), running: false, ...fixed };
     for (const [symbol, b] of Object.entries(saved?.brokers || {})) if (isSymbol(symbol)) { const e = this.make(symbol, broker(b.funds, b)); e.leaving = b.leaving || null; }
     this.sync();
   }
-  make(symbol, broker = this.broker(this.c.funds)) { const e = new Engine(broker, { ...this.c, symbol, funds: broker.funds }, (x) => this.log({ symbol, ...x })); e.room = () => { let x = this.money * this.c.lever; for (const o of this.engines.values()) if (o !== e) x -= Math.abs(o.broker.qty * o.broker.price); return Math.max(0, x); }; e.ease = () => this.ease; this.engines.set(symbol, e); return e; }
+  make(symbol, broker = this.broker(this.c.funds)) { const e = new Engine(broker, { ...this.c, symbol, funds: broker.funds }, (x) => this.log({ symbol, ...x })); e.room = () => { let x = this.money * this.c.lever; for (const o of this.engines.values()) if (o !== e) x -= Math.abs(o.broker.qty * o.broker.price); return Math.max(0, x); }; e.ease = () => this.ease; e.strict = () => this.strict; this.engines.set(symbol, e); return e; }
   // The autopilot gives every coin its part. Figures and strong buyers are rare, so there each coin may take from the whole purse.
   get parts() { return this.c.mode === "figure" || this.c.mode === "buyer" ? 1 : this.active.length; }
   get active() { return MANY.includes(this.c.mode) ? this.coins : [this.c.symbol]; }
@@ -33,20 +33,25 @@ export class Purse {
   drop(symbol) { this.done += this.engines.get(symbol).broker.cash; this.engines.delete(symbol); }
   // What is left after everything that is closed; money: the part of it that works.
   get closed() { let x = this.c.funds + this.done; for (const e of this.engines.values()) x += e.broker.cash; return x; }
-  get money() { return this.c.grow ? this.closed - this.box : this.c.funds; }
+  get money() { const now = this.closed - this.box; return this.c.grow ? now : Math.min(this.c.funds, now); }
   get ease() { if (!this.c.smart) return 1; const now = this.closed, top = Math.max(this.peak, this.c.funds, now); return Math.max(1 / this.c.lever, Math.min(1, (now / top - SMART.keep) / (1 - SMART.keep))); }
   /* The coins that hold nothing divide the money anew, so what one has earned works in all. Of a new profit a part goes
      into the box first. */
   level() {
     this.peak = Math.max(this.peak, this.closed);
-    if (!this.c.grow) return;
     const now = this.closed - this.box; this.top ||= now;
-    if (now > this.top) { const x = (now - this.top) * this.c.save; this.box += x; this.top = now - x; }
+    if (this.c.grow && now > this.top) { const x = (now - this.top) * this.c.save; this.box += x; this.top = now - x; }
     const active = this.active, part = Math.max(5, this.money / this.parts);
-    for (const s of active) { const e = this.engines.get(s), b = e.broker; if (b.qty || b.busy || Math.abs(part - b.funds) < b.funds * 0.03) continue; this.done += b.cash; b.cash = 0; e.configure({ funds: part }); }
+    for (const s of active) { const e = this.engines.get(s), b = e.broker; if (b.qty || b.busy || Math.abs(part - b.funds) < b.funds * 0.03 && Math.abs(b.cash) < b.funds * 0.03) continue;   // what it has lost or earned is counted in: only the money of now matters
+      this.done += b.cash; b.cash = 0; e.configure({ funds: part }); }
   }
-  // Called after every move of the market: the limit of loss of the whole purse, and an engine that has finished is let go.
+  /* Called after every move of the market. With play money nothing makes the bot sit: when the working money is over, it is
+     taken from the box, up to the sum it was given; it stops only when there is nothing left to make an order with. */
   sweep() {
+    if (this.c.running && !this.strict) {
+      this.level(); if (this.money < 5 && !this.held) { const x = Math.min(this.box, this.c.funds - this.money); if (x > 0 && this.money + x >= 5) { this.box -= x; this.taken += x; this.log({ event: "refill", sum: x }); this.level(); } else this.flat("Деньги кончились"); }
+      const active = this.active; for (const [symbol, e] of this.engines) if (!active.includes(symbol) && !e.broker.qty && !e.broker.busy) this.drop(symbol); return;
+    }
     if (this.c.running && this.equity() <= this.c.funds * (1 - this.c.maxLoss)) this.flat("Достигнут предел убытка " + Math.round(this.c.maxLoss * 100) + "%");
     this.level();
     /* A coin that has lost half of its part must not stand aside for ever while the desk says "works". The autopilot begins
@@ -62,12 +67,12 @@ export class Purse {
     const c = { ...cleanConfig(this.c, patch), ...this.fixed }, coins = patch.coins === undefined ? this.coins : clean(patch.coins);
     if (!coins) throw Error("Корзина: от 1 до 12 монет через пробел, например XRP SOL ETC");
     if (c.funds !== this.c.funds && this.held) throw Error("Сумму можно менять, когда позиций нет");
-    if (c.funds !== this.c.funds) this.top = this.peak = 0;
+    if (c.funds !== this.c.funds) this.top = this.peak = this.taken = 0;
     this.c = c; this.coins = coins; this.sync();
   }
   flat(why) { this.c = { ...this.c, running: false }; for (const e of this.engines.values()) e.flat(why); }
   equity() { let x = this.c.funds + this.done; for (const { broker: b } of this.engines.values()) x += b.equity() - b.funds; return x; }
-  save() { return { config: this.c, coins: this.coins, done: this.done, box: this.box, top: this.top, peak: this.peak, brokers: Object.fromEntries([...this.engines].map(([s, e]) => [s, { ...e.broker.save(), leaving: e.leaving }])) }; }
+  save() { return { config: this.c, coins: this.coins, done: this.done, box: this.box, top: this.top, peak: this.peak, taken: this.taken, brokers: Object.fromEntries([...this.engines].map(([s, e]) => [s, { ...e.broker.save(), leaving: e.leaving }])) }; }
 }
 export function clean(list) {
   if (typeof list === "string") list = list.toUpperCase().split(/[\s,;]+/).filter(Boolean);
