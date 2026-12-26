@@ -16,6 +16,7 @@
 | `core/purse.mjs` | один кошелёк на корзину монет |
 | `core/online.mjs`, `core/offline.mjs` | живой рынок и история |
 | `core/history.mjs`, `core/replay.mjs`, `tools/lab.mjs` | свечи на диске, машина времени, лаборатория |
+| `core/stream.mjs`, `core/tape.mjs`, `tools/record.mjs` | живой стакан по WebSocket и его запись на диск |
 | `core/paper.mjs` | учебный счёт с комиссиями |
 | `core/scan.mjs` | отбор монет по всему рынку |
 | `core/bybit.mjs` | API Bybit v5; подписанные вопросы и ордера |

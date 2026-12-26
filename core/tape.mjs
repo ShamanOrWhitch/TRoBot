@@ -1,0 +1,47 @@
+import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, writeSync } from "node:fs";
+import { join } from "node:path";
+import { constants, createGzip, gunzipSync } from "node:zlib";
+/* The recorded order book. Bybit gives no old one, so walls and icebergs can be examined only on what is written here.
+   One line a second: the levels that have changed and every trade. The first line of a file has the whole book, so each
+   file is read by itself. {t, b, a, s: 1 when the book is whole, x: [[id, time, price, size, 1 = Buy], ...]} */
+const HOUR = 36e5;
+export function sizeOf(dir) { let n = 0; try { for (const f of readdirSync(dir, { withFileTypes: true })) n += f.isDirectory() ? sizeOf(join(dir, f.name)) : statSync(join(dir, f.name)).size; } catch { /* no folder yet */ } return n; }
+
+export class Tape {
+  constructor(dir, symbol) { Object.assign(this, { dir: join(dir, symbol), last: null, trades: [], lines: 0, bytes: 0 }); mkdirSync(this.dir, { recursive: true }); }
+  trade(list) { for (const t of list) this.trades.push([t.id, t.time, t.price, t.size, t.side === "Buy" ? 1 : 0]); }
+  /** The line has broken: the next line has the whole book again, so the hole can be seen. */
+  hole() { this.last = null; }
+  second(book, t) {
+    if (!this.gz || Math.floor(t / HOUR) !== this.hour) { this.close(); this.begin(t); }
+    const line = { t }, whole = !this.last;
+    for (const side of ["b", "a"]) {
+      const now = book.sides[side], old = this.last?.[side], out = [];
+      for (const [p, s] of now) if (old?.get(p) !== s) out.push([p, s]);
+      if (old) for (const p of old.keys()) if (!now.has(p)) out.push([p, 0]);
+      if (out.length) line[side] = out;
+    }
+    if (whole) line.s = 1;
+    if (this.trades.length) line.x = this.trades.splice(0);
+    this.last = { b: new Map(book.sides.b), a: new Map(book.sides.a) };
+    this.gz.write(JSON.stringify(line) + "\n"); this.lines += 1;
+    if (this.lines % 10 === 0) this.gz.flush(constants.Z_SYNC_FLUSH);   // the light goes off here: ten seconds are lost, not the hour
+  }
+  begin(t) {
+    this.hour = Math.floor(t / HOUR); this.last = null;
+    const fd = openSync(join(this.dir, new Date(t).toISOString().slice(0, 19).replace(/:/g, "-") + ".jsonl.gz"), "a"), gz = this.gz = createGzip();
+    gz.on("data", (d) => { writeSync(fd, d); this.bytes += d.length; }); this.ended = new Promise((ok) => gz.on("end", () => { closeSync(fd); ok(); }));
+  }
+  close() { this.gz?.end(); this.gz = null; return this.ended; }
+}
+
+/** The recorded seconds, one by one: {t, book: {b, a}, trades, whole}. A file cut by the power is read up to the cut. */
+export function* readTape(file) {
+  const text = gunzipSync(readFileSync(file), { finishFlush: constants.Z_SYNC_FLUSH }).toString("utf8"), sides = { b: new Map(), a: new Map() };
+  for (const row of text.split("\n")) {
+    let l; try { l = JSON.parse(row); } catch { continue; }   // the last line may be a half
+    if (l.s) { sides.b.clear(); sides.a.clear(); }
+    for (const side of ["b", "a"]) for (const [p, s] of l[side] || []) if (s) sides[side].set(p, s); else sides[side].delete(p);
+    yield { t: l.t, whole: !!l.s, book: { b: [...sides.b].sort((x, y) => y[0] - x[0]), a: [...sides.a].sort((x, y) => x[0] - y[0]) }, trades: (l.x || []).map(([id, time, price, size, buy]) => ({ id, time, price, size, side: buy ? "Buy" : "Sell" })) };
+  }
+}
