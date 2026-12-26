@@ -17,14 +17,14 @@ export class Offline {
   first(symbol = this.purse.c.symbol) { return isPair(symbol) ? Date.UTC(2021, 11, 8) : Date.UTC(2022, 11, 20); }
   get seen() { const p = this.purse; return MANY.includes(p.c.mode) ? p.coins : [p.c.symbol]; }
   priceAt(symbol, t) { const c = this.data.get(symbol + this.purse.c.tf)?.candles; if (!c?.length) return null; let lo = 0, hi = c.length; while (lo < hi) { const m = lo + hi >> 1; if (c[m].t < t) lo = m + 1; else hi = m; } return c[Math.min(lo, c.length - 1)].c; }
-  key() { const { mode, lever, smart, save, sense, shape, tf, risk } = this.purse.c; return JSON.stringify([mode, lever, smart, save, mode === "auto" || mode === "figure" ? sense : 0, mode === "wide" ? shape : 0, mode === "figure" ? risk : 0, tf, this.seen]); }
-  begin() { const { mode, lever, save, shape } = this.purse.c; this.trial = { key: this.key(), mode, lever, save, shape, coins: [...this.seen], from: this.now, start: this.purse.equity(), top: this.purse.equity(), fall: 0, day: 0, mixed: false }; }
+  key() { const { mode, lever, smart, save, sense, shape, step, iso, stake, tf, risk } = this.purse.c; return JSON.stringify([mode, lever, smart, save, iso ? stake : 0, mode === "wide" ? step : 0, mode === "auto" || mode === "figure" ? sense : 0, mode === "wide" ? shape : 0, mode === "figure" ? risk : 0, tf, this.seen]); }
+  begin() { const { lever, save, shape, step, iso, stake } = this.purse.c, mode = isPair(this.purse.c.symbol) && this.purse.c.mode === "range" ? "wide" : this.purse.c.mode; this.trial = { key: this.key(), mode, lever, save, shape, step, iso, stake, coins: [...this.seen], from: this.now, start: this.purse.equity(), top: this.purse.equity(), fall: 0, day: 0, mixed: false }; }
   // Once a day of the history: the deepest fall on the way.
   follow() { const t = this.trial; if (!t) return; const day = Math.floor(this.now / DAY); if (day === t.day) return; t.day = day; const e = this.purse.equity(); t.top = Math.max(t.top, e); t.fall = Math.max(t.fall, 1 - e / t.top); }
   finish(why) {
     const t = this.trial; this.trial = null; if (!t || this.now - t.from < 30 * DAY) return; const ways = t.coins.map((s) => this.priceAt(s, this.now) / this.priceAt(s, t.from)).filter((x) => x > 0), one = this.purse.engines.get(t.coins[0])?.broker;
     const pair = t.mode === "wide" && one?.born, half = pair ? 0.5 + 0.5 * ways[0] : null;
-    this.tries.list.push({ at: Date.now(), mode: t.mode, lever: t.lever, save: t.save, shape: t.shape, coins: t.coins, from: t.from, to: this.now, start: t.start, end: this.purse.equity(), fall: t.fall, hold: half ?? (ways.length ? ways.reduce((a, x) => a + x, 0) / ways.length : null), mixed: t.mixed, why }); this.tries.list.splice(0, Math.max(0, this.tries.list.length - 300)); this.tries.save();
+    this.tries.list.push({ at: Date.now(), mode: t.mode, lever: t.lever, save: t.save, shape: t.shape, step: t.step, iso: t.iso, stake: t.stake, coins: t.coins, from: t.from, to: this.now, start: t.start, end: this.purse.equity(), fall: t.fall, hold: half ?? (ways.length ? ways.reduce((a, x) => a + x, 0) / ways.length : null), mixed: t.mixed, why }); this.tries.list.splice(0, Math.max(0, this.tries.list.length - 300)); this.tries.save();
   }
   /** Another coin: a new run with it alone, from the same day when it was there already. */
   pick(symbol, day) { if (!isSymbol(symbol)) throw Error("Нет такой монеты"); const old = this.purse;

@@ -1,7 +1,6 @@
 import { inside } from "./orca.mjs";
 import { readSafe, writeSafe } from "./disk.mjs";
-import { WIDE, middle, wanted } from "./wide.mjs";
-export { WIDE, middle, wanted };
+import { WIDE, ladderOf, levelAt, middle, shareAt } from "./wide.mjs";
 /* The owner's own collector, with play money for now: it gives both tokens to a pool of Orca inside a range and gathers the
    fee others pay for changing them. The price and the fees are the real ones, read from the pool; only the money is not.
    rule: "stay" - the range stands where it was put; "follow" - after a day outside it is put anew around the price.
@@ -20,29 +19,32 @@ export class Collector {
   constructor({ file, ask, past = async () => [], now = Date.now }) { const s = readSafe(file) || {}; Object.assign(this, { file, ask, past, days: s.days || [], read: 0, clock: now, bots: Array.isArray(s.bots) ? s.bots : [], next: s.next || 1, markets: new Map(), error: null, at: 0 }); }
   save() { writeSafe(this.file, JSON.stringify({ bots: this.bots, next: this.next, days: this.days })); }
   async market(pool) {
-    const q = await this.ask("/pools/" + pool), usd = []; for (const t of [q.tokenA, q.tokenB]) { const x = Number((await this.ask("/tokens/" + t.address)).priceUsdc); if (!(x > 0)) throw Error("нет цены " + t.symbol); usd.push(x); }
+    const q = await this.ask("/pools/" + pool), usd = []; for (const t of [q.tokenA, q.tokenB]) { const x = Number((await this.ask("/tokens/" + t.address).catch(() => null))?.priceUsdc); usd.push(x > 0 ? x : null); }
+    // Sometimes one of the two has no price of its own: then the pool itself tells it.
+    if (!usd[0] && usd[1]) usd[0] = usd[1] * Number(q.price); if (!usd[1] && usd[0]) usd[1] = usd[0] / Number(q.price); if (!usd[0]) throw Error("нет цены " + q.tokenA.symbol);
     const m = read(q, usd); if (!(m.price > 0) || !(m.sqrt > 0)) throw Error("пул без цены"); this.markets.set(pool, m); return m;
   }
   have(b, m) { if (b.rule === "wide") return [...b.coins]; return inside(b, m.sqrt).map((x, k) => x / 10 ** m.dec[k]); }
   // The prices of the days gone: from the long memory of the net, and one's own for each new day.
-  async remember(price) {
-    const day = Math.floor(this.clock() / DAY); if (this.days.length < WIDE.least || day - this.days.at(-1)[0] > 1) if (this.clock() - this.read > 3600000 || !this.read) { this.read = this.clock(); const l = (await this.past().catch(() => [])).filter((x) => x[1] > 0); if (l.length > this.days.length) this.days = l.slice(-WIDE.days); }
-    if (this.days.at(-1)?.[0] !== day) { this.days.push([day, price]); this.days = this.days.slice(-WIDE.days); }
+  async remember(price = null) {
+    const day = Math.floor(this.clock() / DAY); if (this.days.length < 400 || day - this.days.at(-1)[0] > 1) if (this.clock() - this.read > 3600000 || !this.read) { this.read = this.clock(); const l = (await this.past().catch(() => [])).filter((x) => x[1] > 0); if (l.length > this.days.length) this.days = l; }
+    if (price && this.days.at(-1)?.[0] !== day) { this.days.push([day, price]); }
   }
   get usual() { return this.days.length >= WIDE.least ? middle(this.days.map((x) => x[1])) : null; }
-  /** One look of the exchanger. It takes the better of two prices: the market's, or this pool's when it has been jerked away. */
+  /** One look of the grid. It takes the better of two prices: the market's, or this pool's when it has been jerked away. */
   change(b, m, t) {
-    const usual = this.usual; if (!usual) return; const market = m.usd[0] / m.usd[1], all = b.coins[1] + b.coins[0] * market;
+    const usual = this.usual; if (!usual) return; const market = m.usd[0] / m.usd[1], all = b.coins[1] + b.coins[0] * market, was = b.level || 0;
     for (const buy of [true, false]) {
-      const about = all * WIDE.gap, best = buy ? Math.min(market / (1 - WIDE.cost), inPool(m, about, true)) : Math.max(market * (1 - WIDE.cost), inPool(m, about, false)), whole = b.coins[1] + b.coins[0] * best, now = b.coins[0] * best / whole, want = wanted(best, usual, b.shape), shift = want - now; if (buy ? shift < WIDE.gap : shift > -WIDE.gap) continue;
-      const sum = Math.abs(shift) * whole, there = inPool(m, sum, buy), price = buy ? Math.min(market / (1 - WIDE.cost), there) : Math.max(market * (1 - WIDE.cost), there), coins = sum / price; if (sum * m.usd[1] < 0.5) return;
-      b.coins = buy ? [b.coins[0] + coins, b.coins[1] - sum] : [b.coins[0] - coins, b.coins[1] + sum]; b.moves += 1; b.spent += OPERATION; b.deals = [...(b.deals || []), { t, buy, price, coins, sum, jerk: price === there }].slice(-30); return;
+      const about = all * 0.03, best = buy ? Math.min(market, inPool(m, about, true)) : Math.max(market, inPool(m, about, false)), level = levelAt(best, usual, was, b.step); if (buy ? level >= was : level <= was) continue;
+      const whole = b.coins[1] + b.coins[0] * best, shift = shareAt(level, b.step, b.shape) - b.coins[0] * best / whole, sum = Math.min(Math.abs(shift) * whole, buy ? b.coins[1] : b.coins[0] * best); if ((shift > 0) !== buy || sum * m.usd[1] < 0.02) { b.level = level; return; }
+      const there = inPool(m, sum, buy), price = buy ? Math.min(market / (1 - WIDE.cost), there) : Math.max(market * (1 - WIDE.cost), there), coins = sum / price;
+      b.coins = buy ? [b.coins[0] + coins, b.coins[1] - sum] : [Math.max(0, b.coins[0] - coins), b.coins[1] + sum]; b.level = level; b.moves += 1; b.spent += OPERATION; b.deals = [...(b.deals || []), { t, buy, price, coins, sum, level, jerk: price === there }].slice(-30); return;
     }
   }
-  async start({ pool, width, rule, money, shape = "edge" }) {
+  async start({ pool, width, rule, money, shape = "edge", step = 0.05 }) {
     if (!POOLS[pool] || !WIDTHS.includes(width) || !["wide", "stay", "follow"].includes(rule) || !(money >= 1 && money <= 10000)) throw Error("Сумма от 1 до 10000, пул и диапазон из списка"); if (this.bots.length >= 8) throw Error("Не больше восьми сборщиков");
     const m = await this.market(pool), t = this.clock(), b = { id: this.next++, pool, width, rule, money, t, ...put(money, raw(m), width, m.usd[1], m.dec[1]), fee: [0, 0], got: [0, 0], moves: 0, spent: OPERATION, out: null, price: m.price, last: { t, grown: m.grown.map(String), works: true } };
-    if (rule === "wide") b.shape = WIDE.shapes[shape] ? shape : "edge"; if (rule === "wide") b.coins = [money / 2 / m.usd[0], money / 2 / m.usd[1]]; b.first = this.have(b, m); this.bots.push(b); if (rule === "wide") await this.remember(m.usd[0] / m.usd[1]); this.save();
+    if (rule === "wide") Object.assign(b, { shape: shape in WIDE.shapes ? shape : "edge", step: WIDE.steps.includes(step) ? step : 0.05, level: 0 }); if (rule === "wide") b.coins = [money / 2 / m.usd[0], money / 2 / m.usd[1]]; b.first = this.have(b, m); this.bots.push(b); if (rule === "wide") await this.remember(m.usd[0] / m.usd[1]); this.save();
   }
   stop(id) { const n = this.bots.length; this.bots = this.bots.filter((b) => b.id !== id); if (n !== this.bots.length) this.save(); }
   /** What has happened in the pool since the last look. Ours was not there, so the others' fee is divided anew with us in. */
@@ -65,7 +67,7 @@ export class Collector {
     return { usual: this.usual, pools: POOLS, widths: WIDTHS, error: this.error, bots: this.bots.map((b) => {
       const m = this.markets.get(b.pool), base = { id: b.id, rate: POOLS[b.pool], width: b.width, rule: b.rule, money: b.money, t: b.t, moves: b.moves }; if (!m) return base;
       const have = this.have(b, m).map((x, k) => x + b.fee[k]), hold = worth(b.first, m.usd), dec = 10 ** (m.dec[0] - m.dec[1]);
-      if (b.rule === "wide") { const price = m.usd[0] / m.usd[1], u = this.usual; return { ...base, names: m.names, price, shape: b.shape, usual: u, lo: u && u / WIDE.shapes[b.shape || "edge"][0], hi: u && u * WIDE.shapes[b.shape || "edge"][0], works: true, have, first: b.first, got: have.map((x, k) => x - b.first[k]), worth: worth(have, m.usd), hold, more: worth(have, m.usd) / hold - 1, deals: (b.deals || []).slice(-4).reverse() }; }
+      if (b.rule === "wide") { const price = m.usd[0] / m.usd[1], u = this.usual; return { ...base, names: m.names, price, shape: b.shape, step: b.step || 0.05, usual: u, lo: u && u / WIDE.edge, hi: u && u * WIDE.edge, ladder: u && ladderOf(u, b.level || 0, b.step, b.shape), works: true, have, first: b.first, got: have.map((x, k) => x - b.first[k]), worth: worth(have, m.usd), hold, more: worth(have, m.usd) / hold - 1, deals: (b.deals || []).slice(-4).reverse() }; }
       return { ...base, names: m.names, price: m.price, lo: 1.0001 ** b.lo * dec, hi: 1.0001 ** b.hi * dec, works: b.last.works, have, first: b.first, got: b.got, gotWorth: worth(b.got, m.usd), worth: worth(have, m.usd), hold, more: worth(have, m.usd) / hold - 1 };
     }) };
   }

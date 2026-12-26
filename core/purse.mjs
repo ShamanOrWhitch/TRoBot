@@ -40,7 +40,8 @@ export class Purse {
   level() {
     this.peak = Math.max(this.peak, this.closed);
     const now = this.closed - this.box; this.top ||= now;
-    if (this.c.grow && now > this.top) { const x = (now - this.top) * this.c.save; this.box += x; this.top = now - x; }
+    // The grid needs all it has: nothing is put aside from it.
+    if (this.c.grow && now > this.top && this.c.mode !== "wide" && !isPair(this.c.symbol)) { const x = (now - this.top) * this.c.save; this.box += x; this.top = now - x; }
     const active = this.active, part = Math.max(5, this.money / this.parts);
     for (const s of active) { const e = this.engines.get(s), b = e.broker; if (b.qty || b.busy || Math.abs(part - b.funds) < b.funds * 0.03 && Math.abs(b.cash) < b.funds * 0.03) continue;   // what it has lost or earned is counted in: only the money of now matters
       this.done += b.cash; b.cash = 0; e.configure({ funds: part }); }

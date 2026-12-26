@@ -16,12 +16,18 @@ export class PaperBroker {
   last_resort(maxLoss, tick) { return roundTo(this.avg * (1 - Math.sign(this.qty) * this.far(maxLoss, Math.abs(this.qty) * this.avg)), tick); }
   // The stop that lies at the exchange with every position; here it is only a price.
   guard(at, low, high, now) {
+    if (this.qty && this.iso) {
+      // An isolated deal: the exchange takes it away a little before its own money is over, and all of that money is gone.
+      // What was paid for holding was paid out of the stake, so the end is nearer.
+      const up = this.qty > 0, own = 1 / this.iso.lever - (this.iso.paid || 0) / (Math.abs(this.qty) * this.avg), p = this.avg * (1 - Math.sign(this.qty) * Math.max(0.0005, own - 0.005)); if (up ? low > p : high < p) return false;
+      this.fill({ side: up ? "Sell" : "Buy", reduce: true, role: "ЛИКВИД", type: "market" }, this.avg * (1 - Math.sign(this.qty) * Math.max(0, own)), Math.abs(this.qty), false, now); this.cancel((x) => x.reduce); return true;
+    }
     if (!this.qty || !this.limit) return false;
     const p = this.last_resort(this.limit, 1e-9), up = this.qty > 0; if (up ? low > p : high < p) return false;
     const o = { side: up ? "Sell" : "Buy", reduce: true, role: "СТОП", type: "market" }; this.fill(o, (up ? Math.min(p, at) : Math.max(p, at)) * (up ? 1 - FEES.slip : 1 + FEES.slip), Math.abs(this.qty), true, now); this.cancel((x) => x.reduce); return true;
   }
   // Every 8 hours the side with more money in it pays the other one.
-  funding(rate, price) { const x = this.qty * price * rate; this.cash -= x; this.paid += x; }
+  funding(rate, price) { const x = this.qty * price * rate; this.cash -= x; this.paid += x; if (this.iso && this.qty) this.iso.paid = (this.iso.paid || 0) + x; }
   fill(o, price, qty, taker, now) {
     const sign = o.side === "Buy" ? 1 : -1;
     if (o.reduce) qty = Math.min(qty, this.qty * sign < 0 ? Math.abs(this.qty) : 0);
@@ -33,6 +39,7 @@ export class PaperBroker {
     if (open > 0) { if (!before) { this.atr = 0; this.calm = 0; this.best = 0; this.since = now; this.aim = o.aim || null; } this.avg = (before * this.avg + open * price) / (before + open); if (!(before && o.hand)) this.tag = o.tag || null; this.last = price; }
     this.qty = Number((this.qty + sign * qty).toFixed(9));
     if (!this.qty) { this.avg = this.last = this.atr = this.best = 0; this.tag = null; this.aim = null; }
+    if (o.level !== undefined) this.level = o.level;
     this.fills.push({ time: now, side: o.side, price, qty, fee, profit: close ? profit : null, role: o.role, type: o.type });
     if (this.fills.length > this.keep) this.fills.shift();
   }
@@ -82,5 +89,5 @@ export class PaperBroker {
     }
     this.price = k.c;
   }
-  save() { const { born, since, calm, funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next, limit, aim, took } = this; return { born, since, calm, limit, aim, took, funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next }; }
+  save() { const { level, iso, born, since, calm, funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next, limit, aim, took } = this; return { level, iso, born, since, calm, limit, aim, took, funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next }; }
 }

@@ -84,7 +84,7 @@ export class Real extends Online {
   constructor(api, account, saved, log, save) {
     super(api, null, log, save); this.account = account; this.log = log; this.since = Number(saved?.since) || Date.now(); this.done = saved?.ids || []; this.odd = new Map(); this.balance = null;
     this.purse = new Purse(saved || { coins: ["XRPUSDT", "ADAUSDT"], config: { funds: 20, mode: "auto" } }, log, {}, (funds, was) => new LiveBroker(funds, was));
-    this.purse.strict = true;   // real money: the limit of loss of the owner stops the bot, and only he starts it again
+    this.purse.strict = true; this.purse.fixed = { ...this.purse.fixed, iso: false }; this.purse.c.iso = false;   // real money: the limit of loss of the owner stops the bot, and only he starts it again
     for (const e of this.purse.engines.values()) e.broker.price ||= e.broker.avg;
   }
   state() { return { ...this.purse.save(), since: this.since, ids: this.done }; }
