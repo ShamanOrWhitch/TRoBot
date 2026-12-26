@@ -1,7 +1,7 @@
 import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { constants, createGzip, gunzipSync } from "node:zlib";
-/* The recorded order book. Bybit gives no old one, so walls and icebergs can be examined only on what is written here.
+/* The recorded order book: our own, second by second, or an old day of Bybit put into the same form by tools/old.mjs.
    One line a second: the levels that have changed and every trade. The first line of a file has the whole book, so each
    file is read by itself. {t, b, a, s: 1 when the book is whole, x: [[id, time, price, size, 1 = Buy], ...],
    m: {b, a}: at the prices traded in this second, the most that stood there, when it is more than what is left} */
@@ -35,6 +35,18 @@ export class Tape {
     gz.on("data", (d) => { try { writeSync(fd, d); this.bytes += d.length; } catch (e) { this.failed = e.message; } }); this.ended = new Promise((ok) => gz.on("end", () => { closeSync(fd); ok(); }));
   }
   close() { this.gz?.end(); this.gz = null; return this.ended; }
+}
+
+/** The book changes ten times a second and is written once: the most that stood at a price in between is kept here. */
+export class Peaks {
+  most = { b: new Map(), a: new Map() };
+  rise(piece) { for (const side of ["b", "a"]) for (const [p, s] of piece[side] || []) { const price = Number(p), size = Number(s), m = this.most[side]; if (size > (m.get(price) || 0)) m.set(price, size); } }
+  /** Only for the prices traded in this second, and only what is more than what is left there. */
+  take(sides, trades) {
+    const out = { b: [], a: [] };
+    for (const side of ["b", "a"]) { const m = this.most[side]; for (const p of new Set(trades.filter((t) => (t.side === "Sell") === (side === "b")).map((t) => t.price))) if (m.get(p) > (sides[side].get(p) || 0)) out[side].push([p, m.get(p)]); m.clear(); }
+    return out;
+  }
 }
 
 /** The recorded seconds, one by one: {t, book: {b, a}, trades, whole, peak}. A file cut by the power is read up to the cut. */

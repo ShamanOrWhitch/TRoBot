@@ -13,9 +13,10 @@ export class IceEye {
     for (const x of trades) l.at(-1).sum += x.price * x.size;
     return l.length > this.warm ? l.slice(0, -1).reduce((a, x) => a + x.sum, 0) / (l.length - 1) : null;
   }
-  second(t, book, trades, peak) {
+  // seen: what a watch shared by several eyes has found; each takes from it what is big enough for itself.
+  second(t, book, trades, peak, seen) {
     if (!book.b.length || !book.a.length) return;
-    const mid = (book.b[0][0] + book.a[0][0]) / 2, now = this.watch.update(book, trades, t, peak), usual = this.usual(t, trades), live = new Set();
+    const mid = (book.b[0][0] + book.a[0][0]) / 2, now = seen ? { b: seen.b.filter((x) => x.times >= this.watch.times), a: seen.a.filter((x) => x.times >= this.watch.times) } : this.watch.update(book, trades, t, peak), usual = this.usual(t, trades), live = new Set();
     for (const side of ["b", "a"]) for (const x of now[side]) {
       const key = side + x.price; live.add(key); let e = this.open.get(key);
       if (!e) {
@@ -34,6 +35,13 @@ export class IceEye {
       const done = LATER.every((m) => m in e.after); if (done) this.on("done", e); return !done;
     });
   }
+}
+/** The mean move after `m` minutes in per cent and its t: the mean against its own error. One hour of one coin is one
+    case, for they come in flocks. Below 2 it may be luck. */
+export function byHour(list, m) {
+  const hours = new Map(); for (const e of list) if (Number.isFinite(e.after[m])) { const h = e.symbol + Math.floor(e.t / 36e5); if (!hours.has(h)) hours.set(h, []); hours.get(h).push(e.after[m] * 100); }
+  const xs = [...hours.values()].map((l) => l.reduce((a, x) => a + x, 0) / l.length), n = xs.length; if (n < 3) return { n, mean: null, t: null };
+  const mean = xs.reduce((a, x) => a + x, 0) / n, sd = Math.sqrt(xs.reduce((a, x) => a + (x - mean) ** 2, 0) / (n - 1)); return { n, mean, t: mean / (sd / Math.sqrt(n) || 1) };
 }
 /** How often the price went the way of the icebergs after `m` minutes, and how far on the average. */
 export function score(list, m) {

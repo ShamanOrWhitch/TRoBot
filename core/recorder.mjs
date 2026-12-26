@@ -2,7 +2,7 @@ import { appendFileSync, readFileSync, statfsSync } from "node:fs";
 import { readSafe, writeSafe } from "./disk.mjs";
 import { IceEye, score } from "./ice.mjs";
 import { Stream } from "./stream.mjs";
-import { Tape, sizeOf } from "./tape.mjs";
+import { Peaks, Tape, sizeOf } from "./tape.mjs";
 /* The recording that goes on as long as the bot is on: the order book and the trades of several coins go to the disk, and
    the eye looks for icebergs in them at once. It needs no key and places no order. Whatever happens to it, the bot goes
    on: a full disk or a lost line stops the recording and says so, nothing more. */
@@ -24,26 +24,19 @@ export class Recorder {
     if (!this.socket) { this.error = "Для записи нужен Node.js 22 или новее"; return; }
     try {
       this.before = sizeOf(this.dir); this.tapes = new Map(this.coins.map((s) => [s, new Tape(this.dir, s)])); if (this.full()) return;
-      this.eyes = new Map(this.coins.map((s) => [s, new IceEye(s, { ...this.eye, on: (what, e) => this.note(what, e) })])); this.heard = new Map(this.coins.map((s) => [s, []])); this.most = new Map(this.coins.map((s) => [s, { b: new Map(), a: new Map() }]));
-      this.stream = new Stream(this.coins, { book: (s, b, t, fresh, piece) => this.rise(s, piece), trades: (s, l) => { this.tapes.get(s).trade(l); this.heard.get(s).push(...l); }, state: () => { for (const t of this.tapes.values()) t.hole(); } }, { socket: this.socket, ...(this.url ? { url: this.url } : {}) });
+      this.eyes = new Map(this.coins.map((s) => [s, new IceEye(s, { ...this.eye, on: (what, e) => this.note(what, e) })])); this.heard = new Map(this.coins.map((s) => [s, []])); this.most = new Map(this.coins.map((s) => [s, new Peaks()]));
+      this.stream = new Stream(this.coins, { book: (s, b, t, fresh, piece) => this.most.get(s).rise(piece), trades: (s, l) => { this.tapes.get(s).trade(l); this.heard.get(s).push(...l); }, state: () => { for (const t of this.tapes.values()) t.hole(); } }, { socket: this.socket, ...(this.url ? { url: this.url } : {}) });
       this.stream.start(); this.since = Date.now(); this.clock = setInterval(() => this.second(), 1000);
     } catch (e) { this.fail("Запись не началась: " + e.message); }
   }
   second(now = Date.now()) {
     try {
       let any = false;
-      for (const [s, b] of this.stream.books) if (b.ready) { any = true; const l = this.heard.get(s).splice(0), peak = this.peak(s, b, l); this.tapes.get(s).second(b, now, peak); this.eyes.get(s).second(now, b.view(), l, peak); }
+      for (const [s, b] of this.stream.books) if (b.ready) { any = true; const l = this.heard.get(s).splice(0), peak = this.most.get(s).take(b.sides, l); this.tapes.get(s).second(b, now, peak); this.eyes.get(s).second(now, b.view(), l, peak); }
       if (any) { this.seconds += 1; this.last = now; }
       const bad = [...this.tapes.values()].find((t) => t.failed); if (bad) throw Error(bad.failed);
       if (++this.n % 60 === 0) { this.save(); this.full(); }
     } catch (e) { this.fail("Запись остановилась: " + e.message); }
-  }
-  // The book changes ten times a second and is written once: what stood at a price in between is kept here.
-  rise(symbol, piece) { const m = this.most.get(symbol); for (const side of ["b", "a"]) for (const [p, s] of piece[side] || []) { const price = Number(p), size = Number(s); if (size > (m[side].get(price) || 0)) m[side].set(price, size); } }
-  peak(symbol, book, trades) {
-    const m = this.most.get(symbol), out = { b: [], a: [] };
-    for (const side of ["b", "a"]) { for (const p of new Set(trades.filter((t) => (t.side === "Sell") === (side === "b")).map((t) => t.price))) if (m[side].get(p) > (book.sides[side].get(p) || 0)) out[side].push([p, m[side].get(p)]); m[side].clear(); }
-    return out;
   }
   n = 0;
   get bytes() { return this.before + [...this.tapes.values()].reduce((n, t) => n + t.bytes, 0); }
