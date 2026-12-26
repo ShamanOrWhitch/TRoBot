@@ -29,7 +29,7 @@ export class PaperBroker {
     const profit = close * (price - this.avg) * -sign;
     this.cash += profit - fee; this.fees += fee;
     const open = qty - close, before = Math.abs(this.qty) - close;
-    if (open > 0) { if (!before) { this.atr = 0; this.best = 0; this.aim = o.aim || null; } this.avg = (before * this.avg + open * price) / (before + open); this.tag = o.tag || null; this.last = price; }
+    if (open > 0) { if (!before) { this.atr = 0; this.best = 0; this.aim = o.aim || null; } this.avg = (before * this.avg + open * price) / (before + open); if (!(before && o.hand)) this.tag = o.tag || null; this.last = price; }
     this.qty = Number((this.qty + sign * qty).toFixed(9));
     if (!this.qty) { this.avg = this.last = this.atr = this.best = 0; this.tag = null; this.aim = null; }
     this.fills.push({ time: now, side: o.side, price, qty, fee, profit: close ? profit : null, role: o.role, type: o.type });

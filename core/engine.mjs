@@ -88,7 +88,9 @@ export function may(mode, s, price, side) {
 export function plan(c, mode, s, pos, m) {
   const out = [], from = c.min ?? m.price - c.reach * s.atr, to = c.max ?? m.price + c.reach * s.atr;
   if (!s.atr) return out;
-  const used = Math.abs(pos.qty) * pos.avg, held = Math.sign(pos.qty), against = held && (mode === "up" && held < 0 || mode === "down" && held > 0), was = pos.tag === "auto" && c.mode !== "auto" ? c.mode : pos.tag || mode;
+  // What the owner has bought with his own hand he also sells himself; only his own goal and stop are put to it.
+  const hand = pos.tag === "hand"; if (pos.qty && hand && !c.own) return out;
+  const used = Math.abs(pos.qty) * pos.avg, held = Math.sign(pos.qty), against = held && !hand && (mode === "up" && held < 0 || mode === "down" && held > 0), was = pos.tag === "auto" && c.mode !== "auto" ? c.mode : pos.tag || mode;
   const qtyFor = (worth, price) => roundTo(worth / price, m.qtyStep, Math.floor);
   // The autopilot goes in and out with one order, its money measured by the coin.
   if (c.mode === "auto" && !held) {
@@ -151,6 +153,7 @@ export function plan(c, mode, s, pos, m) {
 // What stands becomes what should stand. Only what has really moved is moved: every new place in the queue costs time.
 export function settle(broker, want, tick, now, rest = 5000) {
   for (const o of [...broker.orders]) {
+    if (o.hand) continue;   // the owner's own order: only he moves it
     const w = want.find((x) => x.role === o.role), moved = !w || w.type !== o.type || w.side !== o.side || Math.abs(w.qty - o.qty) > o.qty * 0.02;
     const far = w && Math.abs(w.price - o.price) > tick * 1.5 && now - o.at >= rest;
     if (moved || far) broker.cancel((x) => x === o);
@@ -168,7 +171,7 @@ export class Engine {
     this.c = c;
     if (c.funds !== old.funds) this.broker.funds = c.funds;
     // The owner's rule of 2023: another kind of orders takes the old ones off.
-    if (c.symbol !== old.symbol || c.order !== old.order || c.mode !== old.mode || c.tf !== old.tf) this.pull("смена режима");
+    if (c.symbol !== old.symbol || c.order !== old.order || c.mode !== old.mode || c.tf !== old.tf) this.pull("смена режима", (o) => !o.hand);
     // On pause nothing new is opened, but the stop of an open position stays.
     if (!c.running && old.running) this.pull("пауза", (o) => !o.reduce);
     if (c.symbol !== old.symbol) this.reset();
@@ -183,6 +186,28 @@ export class Engine {
     for (const o of gone) this.quiet.set(o.role, (this.now || 0) + 60000);
     return this.pull("рычаг", (o) => gone.includes(o));
   }
+  /* An order by the owner's hand, from a click in the book. share: the part of this coin's money. Against an open position
+     it only closes, so a click never turns it over. */
+  get purse() { const b = this.broker, total = Math.min(b.funds, b.funds + b.cash) * this.c.lever, used = Math.abs(b.qty) * (this.view?.price || b.price) + b.orders.reduce((x, o) => x + (o.hand && !o.reduce ? o.qty * o.price : 0), 0); return { total, free: Math.max(0, total - used), min: this.rules?.minWorth || 5 }; }
+  hand(side, price, share) {
+    const b = this.broker, now = this.view?.price, up = side === "Buy" ? 1 : -1, r = this.rules;
+    if (!now || !r) throw Error("Жду рынок");
+    if (this.leaving || b.orders.some((o) => o.role === "FLAT")) throw Error("Позиция закрывается, подожди");
+    if (!["Buy", "Sell"].includes(side) || !(share > 0 && share <= 1) || !(price > 0) || Math.abs(price / now - 1) > 0.2) throw Error("Такой ордер не поставить");
+    price = roundTo(price, r.tick);
+    if ((now - price) * up <= 0) throw Error("Цена уже ушла, щёлкни ещё раз");
+    if (b.equity(now) <= b.funds * (1 - this.c.maxLoss)) throw Error("Достигнут предел убытка");
+    const order = { role: "РУКА", hand: true, tag: "hand", type: "limit", side, price, at: this.now }, { total, free, min } = this.purse;
+    if (b.qty * up < 0) {
+      const left = Math.abs(b.qty) - b.orders.reduce((x, o) => x + (o.hand && o.reduce ? o.qty : 0), 0), qty = roundTo(share === 1 ? left : Math.min(left, Math.max(min, total * share) / price), r.qtyStep, share === 1 ? Math.round : Math.floor);
+      if (!(qty > 0)) throw Error("На всю позицию ордера уже стоят"); this.halted = null; return b.place({ ...order, qty, reduce: true });
+    }
+    const worth = Math.min(free, Math.max(min * 1.02, total * share)); let qty = roundTo(worth / price, r.qtyStep, Math.floor); if (qty * price < min) qty = roundTo(min / price, r.qtyStep, Math.ceil);
+    if (qty * price > free) throw Error(total < min ? "На эту монету отдано меньше наименьшего ордера" : "Деньги этой монеты уже в деле");
+    // The bot steps aside on this coin, or both would spend the same money.
+    this.halted = null; this.pull("ручной ордер", (o) => !o.reduce && !o.hand); return b.place({ ...order, qty });
+  }
+  unhand(id) { return this.pull("снят рукой", (o) => o.hand && o.id === id); }
   flat(why) {
     this.c = { ...this.c, running: false }; this.halted = why; this.broker.cancel();
     if (this.broker.qty) this.broker.place({ role: "FLAT", type: "market", reduce: true, side: this.broker.qty > 0 ? "Sell" : "Buy", qty: Math.abs(this.broker.qty) });
@@ -211,13 +236,15 @@ export class Engine {
       if (up && this.leaving === "close") want = [{ ...base, role: "TURN", type: "market" }];
       if (up && this.leaving === "even" && !want.some((w) => w.role === "TURN")) want = [...want.filter((w) => w.role !== "TP"), { ...base, role: "TP", type: "limit", price: roundTo(b.avg * (1 + up * 0.0015), rules.tick, up > 0 ? Math.ceil : Math.floor) }];
     }
+    if (this.leaving) this.pull("монета уходит", (o) => o.hand && !o.reduce);
+    if (b.orders.some((o) => o.hand && !o.reduce)) want = want.filter((w) => w.reduce);
     if (!this.c.running) want = this.halted ? [] : want.filter((w) => w.reduce);
     if (!this.halted) settle(b, want, rules.tick, now, rest);
     const need = Math.max(rules.minWorth, rules.qtyStep * price), first = c.mode === "figure" ? work.funds : this.auto ? work.funds * this.auto.share : Math.max(...ladder(work.funds, { min: rules.minWorth, kind: c.kind }), 0);
     this.view = { price, s: { ...s, candles: undefined, seen: undefined }, mode, sky: this.sky, auto: this.auto, poor: first < need ? need : null, walls: all, from: c.min ?? price - c.reach * (s.atr || 0), to: c.max ?? price + c.reach * (s.atr || 0) };
   }
   tick({ book, trades, candles, rules, way, stamp }, now) {
-    this.now = now;
+    this.now = now; this.rules = rules;
     if (!book.a.length || !book.b.length) return;
     const fresh = trades.filter((t) => t.time > this.seen), first = !this.seen, before = this.broker.fills.length;
     this.seen = trades.reduce((x, t) => Math.max(x, t.time), this.seen);

@@ -23,6 +23,7 @@ function paintChart(s) {
   each("[data-tf]", (b) => { const on = Number(b.dataset.tf) === Chart.tf; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); b.disabled = s.place === "offline" && Number(b.dataset.tf) < 15; });
   each("[data-part]", (b) => { const on = Chart.parts[b.dataset.part]; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); b.hidden = s.place === "offline" && ["flow", "walls"].includes(b.dataset.part); });
   each("[data-step]", (b) => { const on = Number(b.dataset.step) === Chart.step; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  drawHand(s);
   $("side").hidden = s.place === "offline" || !Chart.parts.flow;
   const { g, W, H } = sized($("crt")), off = s.place === "offline", d = Chart.data, fits = d && d.place === s.place && d.symbol === s.config.symbol && d.tf === Chart.tf, all = fits ? d.candles : [];
   if (all.length < 2) { g.fillStyle = COLOR.up; g.fillText(Chart.error || s.error || (off ? "НЕТ ИСТОРИИ: нажми СКАЧАТЬ" : "ЖДУ РЫНОК…"), 20, 28); if (!$("side").hidden) paintFlow(); return; }
@@ -123,6 +124,7 @@ function paintFlow() {
   const stands = rows.filter(Boolean).map(([k, a]) => (a ? A : B).get(k) || 0), big = Math.max(...stands, 1), usual = [...stands].filter(Boolean).sort((a, b) => a - b)[Math.floor(stands.filter(Boolean).length / 2)] || 1, most = Math.max(1, ...rows.filter(Boolean).map(([k]) => (bought.get(k) || 0) + (sold.get(k) || 0)));
   const x1 = Math.round(W * 0.27), x2 = x1 + Math.max(58, g.measureText((mid).toFixed(n)).width + 12), short = (x) => x >= 1e6 ? num(x / 1e6, 1) + "м" : x >= 1e3 ? num(x / 1e3, x < 1e4 ? 1 : 0) + "т" : num(x, 0);
   g.fillStyle = COLOR.text; g.font = "700 11px Consolas,monospace"; g.fillText("сделки", 4, 9); g.fillText("цена", x1 + 6, 9); g.fillText("стоит, $", x2 + 4, 9);
+  Chart.rows = [];
   rows.forEach((r, i) => {
     const y = 20 + i * row, m = y + row / 2;
     if (!r) { g.fillStyle = "#1c4a47"; g.fillRect(0, y, W, row); g.fillStyle = COLOR.bright; g.fillText("разница " + num((f.a[0][0] / f.b[0][0] - 1) * 100, 3) + "%", 6, m); return; }
@@ -130,7 +132,8 @@ function paintFlow() {
     if (u + d) { g.fillStyle = "#1f9e52"; g.fillRect(x1 - 2 - wide, y + 1, wide * u / (u + d), row - 2); g.fillStyle = "#b8442c"; g.fillRect(x1 - 2 - wide + wide * u / (u + d), y + 1, wide * d / (u + d), row - 2); if (x1 > 60) { g.fillStyle = "#dfe8d3"; g.fillText(short(u + d), 3, m); } }
     g.fillStyle = ask ? wall ? "#d8401f" : "#6a2618" : wall ? "#1fbf5c" : "#145a32"; g.fillRect(x2, y + 1, Math.sqrt(q / big) * (W - x2 - 2), row - 2);
     g.fillStyle = ask ? "#ff9a80" : "#8dffb4"; g.fillText((k * step).toFixed(n), x1 + 6, m); if (q) { g.fillStyle = wall ? "#fff" : "#c8d8c8"; g.fillText(short(q), x2 + 4, m); }
-    const mine = s.orders.filter((o) => o.price && (ask ? Math.ceil(o.price / step - 1e-6) : Math.floor(o.price / step + 1e-6)) === k); if (mine.length) { g.textAlign = "right"; g.fillStyle = COLOR.ma; g.fillText("◄ " + mine.map((o) => ({ TP: "цель", SL: "стоп" }[o.role] || o.role)).join(" "), W - 3, m); g.textAlign = "left"; }
+    const over = Chart.share && Chart.hover && Chart.hover >= y && Chart.hover < y + row; if (over) { g.strokeStyle = COLOR.bright; g.strokeRect(0.5, y + 0.5, W - 1, row - 1); }
+    const mine = s.orders.filter((o) => o.price && (ask ? Math.ceil(o.price / step - 1e-6) : Math.floor(o.price / step + 1e-6)) === k); Chart.rows.push({ y, row, ask, price: Number((k * step).toFixed(n)), hand: mine.filter((o) => o.hand) }); if (mine.length) { g.textAlign = "right"; g.fillStyle = COLOR.ma; g.fillText("◄ " + mine.map((o) => ({ TP: "цель", SL: "стоп" }[o.role] || o.role)).join(" "), W - 3, m); g.textAlign = "left"; }
   });
   let y = 20 + rows.length * row + 8; g.fillStyle = COLOR.text; g.fillText("ЛЕНТА", 4, y); let up = 0, down = 0; for (const [, p, q, b] of f.trades) if (b) up += p * q; else down += p * q;
   g.fillStyle = "#b8442c"; g.fillRect(52, y - 4, W - 58, 8); g.fillStyle = "#1f9e52"; g.fillRect(52, y - 4, (W - 58) * up / (up + down || 1), 8); y += 15;
@@ -138,6 +141,19 @@ function paintFlow() {
   const tape = []; for (const [t, p, q, b] of [...f.trades].sort((a, c) => c[0] - a[0])) { const l = tape.at(-1); if (l && l.t === t && l.b === b && l.p === p) l.v += p * q; else tape.push({ t, p, b, v: p * q }); }
   const heavy = [...tape].sort((a, b) => b.v - a.v)[Math.floor(tape.length * 0.05)]?.v || Infinity;
   for (const x of tape) { if (y > H - 6) break; if (x.v >= heavy) { g.fillStyle = x.b ? "#0e3b22" : "#3f160d"; g.fillRect(0, y - 7, W, 14); } g.fillStyle = COLOR.text; g.fillText(new Date(x.t).toLocaleTimeString("ru-RU"), 4, y); g.fillStyle = x.b ? COLOR.up : COLOR.down; g.fillText(x.p.toFixed(n), 68, y); g.textAlign = "right"; g.fillText(short(x.v) + " $", W - 4, y); g.textAlign = "left"; y += 14; }
+}
+
+/* An order by hand: the sum is chosen first, then a price in the book is pressed. Without a sum a press does nothing. */
+function drawHand(s) {
+  const h = s.hand; $("hand").hidden = !h; if (!h) { Chart.share = null; return; } if (h.total < h.min) Chart.share = null;
+  each("[data-share]", (b) => { const x = Number(b.dataset.share), on = Chart.share === x; b.textContent = x === 1 ? "ВСЁ" : num(Math.max(h.min, h.total * x), 0) + "$"; b.disabled = h.total < h.min; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  $("ladder").style.cursor = Chart.share ? "pointer" : ""; const left = s.orders.filter((o) => o.hand).length;
+  $("handText").textContent = h.total < h.min ? `На монету отдано ${num(h.total)} USDT, а наименьший ордер ${num(h.min, 0)}.` : Chart.share ? "Щёлкни цену: ниже рынка покупка, выше продажа. По своему ордеру: снять." : left ? "Чтобы снять ручной ордер, щёлкни по нему в стакане." : `Ордер рукой: выбери сумму. Свободно ${num(h.free)} USDT.`;
+}
+async function pressLadder(e) {
+  const el = $("ladder"), at = e.clientY - el.getBoundingClientRect().top - el.clientTop, r = Chart.rows?.find((x) => at >= x.y && at < x.y + x.row), h = last?.hand; if (!r || !h || Chart.flow?.symbol !== last.config.symbol) return;
+  if (r.hand.length) { for (const o of r.hand) await act({ do: "unhand", id: o.id }); return; }
+  if (Chart.share) await act({ do: "hand", side: r.ask ? "Sell" : "Buy", price: r.price, share: Chart.share });
 }
 
 const again = () => { if (Chart.state && last && !last.closed && Chart.state.place === place) paintChart(last); };
@@ -152,6 +168,8 @@ addEventListener("DOMContentLoaded", () => {
   each("[data-tf]", (b) => { b.onclick = () => { Chart.tf = Number(b.dataset.tf); Chart.off = 0; remember(); again(); fetchChart(); }; });
   each("[data-part]", (b) => { b.onclick = () => { Chart.parts[b.dataset.part] = !Chart.parts[b.dataset.part]; remember(); again(); }; });
   each("[data-step]", (b) => { b.onclick = () => { Chart.step = Number(b.dataset.step); remember(); again(); }; });
+  each("[data-share]", (b) => { b.onclick = () => { const x = Number(b.dataset.share); Chart.share = Chart.share === x ? null : x; again(); }; });
+  $("ladder").addEventListener("click", pressLadder); $("ladder").addEventListener("pointermove", (e) => { if (e.pointerType !== "mouse") return; Chart.hover = e.clientY - $("ladder").getBoundingClientRect().top - $("ladder").clientTop; if (Chart.share) paintFlow(); }); $("ladder").addEventListener("pointerleave", () => { Chart.hover = null; });
   const el = $("crt"); let drag = null; const spot = (e) => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left - el.clientLeft, y: e.clientY - r.top - el.clientTop }; };
   el.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, off: Chart.off }; el.setPointerCapture(e.pointerId); });
   el.addEventListener("pointermove", (e) => { Chart.at = spot(e); if (drag) Chart.off = Math.max(0, drag.off + (e.clientX - drag.x) / ((el.clientWidth - 74) / Chart.count)); again(); });

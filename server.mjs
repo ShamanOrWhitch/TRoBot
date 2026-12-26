@@ -64,16 +64,18 @@ function state(place) {
   return { place, config: p.c, coins: p.coins, error: w.error, loading: loading.text, age: place === "offline" ? null : w.at ? Date.now() - w.at : null, net: w.net || null, wealth: w.balance?.equity ?? null, now: place === "offline" ? w.now : null, speed: w.speed, price,
     view: v && { ...v, s: { ...v.s, levels: undefined } }, levels: v?.s.levels || [], depth: v && pic.book ? { b: near(pic.book.b, -1), a: near(pic.book.a, 1) } : null,
     account: { funds: p.c.funds, equity: p.equity(), fees: [...p.engines.values()].reduce((x, y) => x + y.broker.fees, 0), box: p.box, worth: [...p.engines.values()].reduce((x, y) => x + Math.abs(y.broker.qty * y.broker.price), 0) }, odds: ODDS, tape: place === "offline" || w.net === "testnet" ? null : tape.view(symbol),
-    position: b?.qty ? { qty: b.qty, avg: b.avg } : null, orders: b?.orders || [],
+    hand: place === "online" && e?.rules ? e.purse : null, position: b?.qty ? { qty: b.qty, avg: b.avg } : null, orders: b?.orders || [],
     basket: [...p.engines].map(([s, x]) => ({ symbol: s, price: x.view?.price || x.broker.price, qty: x.broker.qty, avg: x.broker.avg, open: x.broker.qty * (x.broker.price - x.broker.avg), auto: x.auto, mode: x.view?.mode, poor: x.view?.poor || null, halted: x.halted || null, leaving: x.leaving || null })),
     fills: [...p.engines].flatMap(([s, x]) => x.broker.fills.slice(-12).map((o) => ({ symbol: s, ...o }))).sort((x, y) => y.time - x.time).slice(0, 14),
     scan: { coins: (place === "real" ? worlds.online : w).coins, leaders: (place === "real" ? worlds.online : w).leaders, busy: !!w.scanning, history: place === "offline" ? p.active.filter((s) => !history.has(s)) : [] } };
 }
-function command(place, { do: what, patch, side, all, day, speed, sure, funds }) {
+function command(place, { do: what, patch, side, all, day, speed, sure, funds, price, share, id }) {
   if (!worlds[place]) throw Error("Сначала войди и введи ключ биржи");
   const w = worlds[place], p = w.purse;
   if (what === "set") { if (place === "real" && patch?.running === true && !p.c.running) { if (sure !== true) throw Error("Нужно подтверждение"); w.start(); } p.set(patch || {}); }
   else if (what === "lever" && (side === "Buy" || side === "Sell")) p.engines.get(p.c.symbol)?.lever(side, all === true);
+  // By hand only with play money, until the real exchange has been tried on Demo.
+  else if ((what === "hand" || what === "unhand") && place === "online") { const e = p.engines.get(p.c.symbol); if (!e) throw Error("Этой монеты нет у бота: добавь её в корзину"); if (what === "hand") e.hand(side, Number(price), Number(share)); else e.unhand(id); }
   else if (what === "flat") p.flat("Стоп-кран");
   else if (what === "scan" && place === "online") w.scan();
   else if (what === "tape" && place !== "offline") { tape.set(all === true); return; }
