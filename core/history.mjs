@@ -31,9 +31,9 @@ export class History {
 }
 async function again(f, n = 5) { for (let i = 1; ; i += 1) try { return await f(); } catch (e) { if (i >= n) throw e; await new Promise((r) => setTimeout(r, 700 * i)); } }
 // Bigger candles out of small ones; an unfinished one at the end is left out.
-export function gather(candles, ms) {
+export function gather(candles, ms, unfinished = false) {
   const out = []; let k = null;
   for (const c of candles) { const t = Math.floor(c.t / ms) * ms; if (!k || k.t !== t) { k = { t, o: c.o, h: c.h, l: c.l, c: c.c, v: c.v, end: c.t }; out.push(k); } else { k.h = Math.max(k.h, c.h); k.l = Math.min(k.l, c.l); k.c = c.c; k.v += c.v; k.end = c.t; } }
-  if (out.length && out.at(-1).end + BASE < out.at(-1).t + ms) out.pop();
+  if (!unfinished && out.length && out.at(-1).end + BASE < out.at(-1).t + ms) out.pop();
   return out;
 }

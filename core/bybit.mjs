@@ -1,14 +1,14 @@
 import { createHmac } from "node:crypto";
 /* Bybit API v5. Reading the market needs no key. Orders are written and tested without the network; the desk asks
-   only the test exchange about the key and the account: this version still trades with play money. */
-export const HOSTS = { live: "https://api.bybit.com", testnet: "https://api-testnet.bybit.com" };
+   the rest of the signed questions and live.mjs sends the orders. */
+export const HOSTS = { live: "https://api.bybit.com", demo: "https://api-demo.bybit.com", testnet: "https://api-testnet.bybit.com" };
 export class Bybit {
   constructor({ net = "live", key, secret, fetch: f = fetch, now = Date.now } = {}) { Object.assign(this, { host: HOSTS[net], key, secret, f, now }); if (!this.host) throw Error("net: " + net); }
   async read(path, params) {
     const r = await this.f(this.host + path + "?" + new URLSearchParams(params), { signal: AbortSignal.timeout(8000) });
     return Bybit.open(r);
   }
-  static async open(r) { if (!r.ok) throw Error("Bybit HTTP " + r.status); const j = await r.json(); if (j.retCode !== 0) throw Error("Bybit " + j.retCode + ": " + j.retMsg); return j.result; }
+  static async open(r) { if (!r.ok) throw Error("Bybit HTTP " + r.status); const j = await r.json(); if (j.retCode !== 0) throw Object.assign(Error("Bybit " + j.retCode + ": " + j.retMsg), { code: j.retCode }); return j.result; }
   async book(symbol) { const r = await this.read("/v5/market/orderbook", { category: "linear", symbol, limit: 500 }), n = (l) => l.map((x) => x.map(Number)); return { b: n(r.b), a: n(r.a), ts: r.ts }; }
   async trades(symbol) { const r = await this.read("/v5/market/recent-trade", { category: "linear", symbol, limit: 1000 }); return r.list.map((t) => ({ id: t.execId, price: +t.price, size: +t.size, side: t.side, time: +t.time })); }
   async klines(symbol, interval, start, end) { const r = await this.read("/v5/market/kline", { category: "linear", symbol, interval, start, end, limit: 1000 }); return r.list.map((k) => ({ t: +k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] })).reverse(); }
@@ -38,11 +38,13 @@ export class Bybit {
   }
   async balance() { const a = (await this.ask("/v5/account/wallet-balance", { accountType: "UNIFIED" })).list?.[0]; return { equity: Number(a?.totalEquity) || 0, coins: (a?.coin || []).map((c) => ({ coin: c.coin, amount: Number(c.walletBalance) || 0 })).filter((c) => c.amount) }; }
   // The three kinds of the owner: market, limit (only as a maker) and conditional (waits for its price at the exchange).
+  // A number as the exchange wants it: never 1e-7.
+  static text(x) { return Number(x).toFixed(10).replace(/\.?0+$/, ""); }
   static order(symbol, o, link) {
-    const base = { category: "linear", symbol, side: o.side, qty: String(o.qty), orderLinkId: link, positionIdx: 0, ...(o.reduce ? { reduceOnly: true } : {}) };
+    const base = { category: "linear", symbol, side: o.side, qty: Bybit.text(o.qty), orderLinkId: link, positionIdx: 0, ...(o.reduce ? { reduceOnly: true } : {}) };
     if (o.type === "market") return { ...base, orderType: "Market" };
-    if (o.type === "limit") return { ...base, orderType: "Limit", price: String(o.price), timeInForce: "PostOnly" };
-    if (o.type === "conditional") return { ...base, orderType: "Market", triggerPrice: String(o.price), triggerDirection: o.above ? 1 : 2, triggerBy: "LastPrice" };
+    if (o.type === "limit") return { ...base, orderType: "Limit", price: Bybit.text(o.price), timeInForce: o.reduce ? "GTC" : "PostOnly" };
+    if (o.type === "conditional") return { ...base, orderType: "Market", triggerPrice: Bybit.text(o.price), triggerDirection: o.above ? 1 : 2, triggerBy: "LastPrice" };
     throw Error("order type " + o.type);
   }
   place(symbol, o, link) { return this.send("/v5/order/create", Bybit.order(symbol, o, link)); }

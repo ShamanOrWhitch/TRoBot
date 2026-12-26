@@ -96,8 +96,9 @@ export function plan(c, mode, s, pos, m) {
     const spots = stands((side > 0 ? m.bids : m.asks).filter((w) => w.price >= from && w.price <= to && (m.price - w.price) * side > 0 && (!held || (last - w.price) * side > last * gap)), side, { tick: m.tick, before: c.before, gap, count: rungs.length - skip });
     spots.forEach((p, i) => {
       if ((m.price - p.price) * side <= 0) return;
-      const qty = qtyFor(rungs[skip + i], p.price);
-      if (qty * p.price >= m.minWorth * 0.98) out.push({ role: (side > 0 ? "L" : "S") + (skip + i + 1), side: side > 0 ? "Buy" : "Sell", price: p.price, qty, type: c.order === "limit" ? "limit" : "conditional", above: side < 0, wall: p.wall.price, tag: mode });
+      // Rounded down, the smallest rung falls under what the exchange takes: then it is rounded up.
+      let qty = qtyFor(rungs[skip + i], p.price); if (qty * p.price < m.minWorth) qty = roundTo(m.minWorth / p.price, m.qtyStep, Math.ceil);
+      if (qty * p.price <= Math.max(rungs[skip + i], m.minWorth) * 1.15) out.push({ role: (side > 0 ? "L" : "S") + (skip + i + 1), side: side > 0 ? "Buy" : "Sell", price: p.price, qty, type: c.order === "limit" ? "limit" : "conditional", above: side < 0, wall: p.wall.price, tag: mode });
     });
   }
   if (held) {

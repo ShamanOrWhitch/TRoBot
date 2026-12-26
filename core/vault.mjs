@@ -36,7 +36,7 @@ export class Vault {
     const data = Buffer.concat([c.update(JSON.stringify(this.data), "utf8"), c.final()]);
     this.box = { ...this.box, iv: b64(iv), tag: b64(c.getAuthTag()), data: b64(data) }; writeSafe(this.file, JSON.stringify(this.box));
   }
-  static clean({ key, secret }) { return { net: "testnet", key: plain(key, "API Key", 10, 80), secret: plain(secret, "API Secret", 16, 120) }; }
+  static clean({ key, secret, net = "testnet" }) { return { net, key: plain(key, "API Key", 10, 80), secret: plain(secret, "API Secret", 16, 120) }; }
   keep(key) { if (!this.open) throw Error("Сначала войди"); this.data = { ...this.data, key }; this.save(); }
   drop() { this.keep(null); }
   /** The password is lost: the login and the locked key go, the play accounts stay. */

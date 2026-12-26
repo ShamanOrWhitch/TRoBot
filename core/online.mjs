@@ -32,6 +32,7 @@ export class Online {
     await this.wake();
     const p = this.purse, now = Date.now(), all = new Map((await this.api.tickers()).map((t) => [t.symbol, t])), view = p.c.symbol, bad = [];
     if (turn !== this.turn) return;   // given up by the watchdog: a new round is on
+    await this.before?.(turn); if (turn !== this.turn) return;
     this.tickers = all; const paid = this.eight !== undefined && Math.floor(now / EIGHT) !== this.eight; this.eight = Math.floor(now / EIGHT);
     for (const symbol of new Set([view, ...p.engines.keys()])) try {
       const e = p.engines.get(symbol), t = all.get(symbol); if (!t) { bad.push(symbol + " нет на бирже"); continue; }
@@ -44,6 +45,7 @@ export class Online {
       e.tick({ book, trades, candles: d.done, rules: d.rules, way: d.days, stamp: d.done.at(-1)?.t }, Date.now());
     } catch (e) { bad.push(symbol + ": " + e.message); }
     if (turn !== this.turn) return;
+    bad.push(...await this.after?.(turn) || []); if (turn !== this.turn) return;
     p.sweep(); this.at = Date.now(); this.error = bad.length ? bad.join("; ") : null; this.save();
   }
   /* An answer that broke off half way once held the bot for five hours while the desk said "works" (26.12.2026). */
@@ -51,7 +53,7 @@ export class Online {
     let t; const stop = new Promise((_, no) => { t = setTimeout(() => { this.turn += 1; no(Error("Биржа замолчала, спрашиваю заново")); }, limit); });
     try { await Promise.race([this.round(), stop]); } finally { clearTimeout(t); }
   }
-  async run() { for (;;) { const t = Date.now(); try { await this.guarded(); } catch (e) { this.error = e.message; } await sleep(Math.max(400, 2000 - (Date.now() - t))); } }
+  async run() { while (!this.over) { const t = Date.now(); try { await this.guarded(); } catch (e) { this.error = e.message; } await sleep(Math.max(400, 2000 - (Date.now() - t))); } }
   async scan() {
     if (this.scanning) return; this.scanning = true;
     try {

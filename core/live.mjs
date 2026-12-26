@@ -1,0 +1,175 @@
+import { randomBytes } from "node:crypto";
+import { Bybit } from "./bybit.mjs";
+import { roundTo } from "./density.mjs";
+import { Online } from "./online.mjs";
+import { PaperBroker } from "./paper.mjs";
+import { Purse } from "./purse.mjs";
+/* The real exchange. The engine only says which orders should stand; here they are made to stand there. What the exchange
+   says is the truth: every round first asks it for orders, fills and positions, and only then acts.
+   The rules that never bend:
+   - all positions and opening orders together are not worth more than the money given to the bot, so there is no leverage;
+   - every opening order carries its stop with it and every position has one at the exchange: this computer loses its
+     power without a warning, and nobody would be there to cut the loss;
+   - an order is named before it is sent and the name is on the disk, so an answer that was lost never makes a second one;
+   - a position that is not the bot's own stops the bot on that coin. */
+const ours = (link) => /^tb[0-9a-z]+$/.test(link || ""), name = () => "tb" + Date.now().toString(36) + randomBytes(4).toString("hex");
+const OVER = new Set(["Filled", "Cancelled", "Rejected", "PartiallyFilledCanceled", "Deactivated"]), LEVERAGE = "2", SOFT = [110025, 110043, 34040];
+
+export class LiveBroker extends PaperBroker {
+  // lq, lavg: the position as our fills make it; qty, avg: as the exchange says. gone: orders to be taken off there.
+  // due: orders that are filled but whose fills have not come yet; until then nothing new is bought.
+  constructor(funds, saved) { super(funds); Object.assign(this, { lq: 0, lavg: 0, gone: [], links: {}, due: {}, stop: 0, wait: null, ready: false, hold: false }, saved); }
+  place(o) { const order = { id: this.next++, type: "limit", reduce: false, link: name(), ...o }; this.orders.push(order); this.links[order.link] = { role: order.role, tag: order.tag || null, type: order.type }; const all = Object.keys(this.links); if (all.length > 300) for (const k of all.slice(0, all.length - 200)) if (!this.orders.some((x) => x.link === k)) delete this.links[k]; return order; }
+  cancel(filter = () => true) { const out = this.orders.filter(filter); for (const o of out) if (o.asked) this.gone.push(o); this.orders = this.orders.filter((o) => !out.includes(o)); return out.length; }
+  get busy() { return this.gone.length > 0 || this.orders.some((o) => o.asked); }
+  onMarket(book) { this.price = (book.a[0][0] + book.b[0][0]) / 2; }
+  funding() { /* it comes with the fills */ }
+  waits(now) { for (const k in this.due) if (now - this.due[k] > 30000) delete this.due[k]; return Object.keys(this.due).length > 0; }
+  drop(o) { this.orders = this.orders.filter((x) => x !== o); }
+  book({ side, price, qty, fee, time, role, type, link }) {
+    const sign = side === "Buy" ? 1 : -1, close = this.lq * sign < 0 ? Math.min(qty, Math.abs(this.lq)) : 0, open = qty - close, before = Math.abs(this.lq) - close, profit = close * (price - this.lavg) * -sign;
+    this.cash += profit - fee; this.fees += fee;
+    if (open > 1e-12) { this.lavg = (before * this.lavg + open * price) / (before + open); this.last = price; }
+    this.lq = Number((this.lq + sign * qty).toFixed(9)); if (!this.lq) this.lavg = 0;
+    const f = { time, side, price, qty, fee, profit: close ? profit : null, role, type, link }; this.fills.push(f); if (this.fills.length > this.keep) this.fills.shift(); return f;
+  }
+  // The position the exchange names. tag: how it was opened.
+  see(p) {
+    const old = this.qty, qty = p ? (p.side === "Sell" ? -1 : 1) * p.size : 0;
+    if (qty && Math.sign(qty) !== Math.sign(old)) { this.atr = 0; this.best = 0; const o = [...this.orders, ...this.gone].find((x) => !x.reduce && (x.side === "Buy") === qty > 0); this.tag = o?.tag || this.links[this.lastLink]?.tag || null; this.last ||= p.avg; }
+    this.qty = qty; this.avg = qty ? p.avg : 0; this.stop = p?.stop || 0; this.liq = p?.liq || 0;
+    if (!qty) { this.last = this.atr = this.best = 0; this.tag = null; }
+  }
+  // The price where the owner's limit of loss is reached: it lies at the exchange.
+  last_resort(maxLoss, tick) { const side = Math.sign(this.qty), far = Math.max(0.01, Math.min(maxLoss, (this.funds * maxLoss + this.cash) / (Math.abs(this.qty) * this.avg))); return roundTo(this.avg * (1 - side * far), tick); }
+  save() { const { lq, lavg, gone, links, due, wait, lastLink } = this; return { ...super.save(), lq, lavg, gone, links, due, wait, lastLink }; }
+}
+
+/* The signed side of the exchange, one method for one question. */
+export class Account {
+  constructor(key, options = {}) { this.net = key.net; this.skew = 0; this.api = new Bybit({ ...key, ...options, now: () => (options.now || Date.now)() + this.skew }); }
+  async clock() { const t = Date.now(), r = await this.api.read("/v5/market/time", {}); this.skew = Math.round(Number(r.timeNano) / 1e6 - (t + Date.now()) / 2) || 0; }
+  async pages(path, params) { const out = []; let cursor; for (let i = 0; i < 20; i += 1) { const r = await this.api.ask(path, { ...params, ...(cursor ? { cursor } : {}) }); out.push(...r.list); cursor = r.nextPageCursor; if (!cursor || !r.list.length) break; } return out; }
+  orders() { return this.pages("/v5/order/realtime", { category: "linear", settleCoin: "USDT", openOnly: 0, limit: 50 }); }
+  async order(symbol, link) { return (await this.api.ask("/v5/order/realtime", { category: "linear", symbol, orderLinkId: link })).list[0] || null; }
+  async fills(from, to) {
+    const out = []; for (let t = from; t <= to; t += 6048e5) out.push(...await this.pages("/v5/execution/list", { category: "linear", startTime: t, endTime: Math.min(to, t + 6048e5 - 1), limit: 100 }));
+    return out.sort((x, y) => x.execTime - y.execTime || (x.seq || 0) - (y.seq || 0));
+  }
+  async positions() { return new Map((await this.pages("/v5/position/list", { category: "linear", settleCoin: "USDT", limit: 200 })).filter((p) => Number(p.size) > 0).map((p) => [p.symbol, { side: p.side, size: Number(p.size), avg: Number(p.avgPrice), stop: Number(p.stopLoss) || 0, liq: Number(p.liqPrice) || 0 }])); }
+  // Errors that only say "it is so already" are no errors.
+  async soft(path, body) { try { await this.api.send(path, body); } catch (e) { if (!SOFT.includes(e.code)) throw e; } }
+  async prepare(symbol) { await this.soft("/v5/position/switch-mode", { category: "linear", symbol, mode: 0 }).catch((e) => { if (!e.code) throw e; }); await this.soft("/v5/position/set-leverage", { category: "linear", symbol, buyLeverage: LEVERAGE, sellLeverage: LEVERAGE }); }
+  create(symbol, o, stop) { return this.api.send("/v5/order/create", { ...Bybit.order(symbol, o, o.link), ...(stop ? { stopLoss: Bybit.text(stop), slTriggerBy: "LastPrice", tpslMode: "Full" } : {}) }); }
+  cancel(symbol, link) { return this.api.send("/v5/order/cancel", { category: "linear", symbol, orderLinkId: link }); }
+  stop(symbol, price) { return this.soft("/v5/position/trading-stop", { category: "linear", symbol, positionIdx: 0, tpslMode: "Full", stopLoss: Bybit.text(price), slTriggerBy: "LastPrice" }); }
+}
+
+const WHY = { 10003: "Биржа не знает такого ключа", 10004: "API Secret не подходит к этому ключу", 10005: "У ключа нет права торговать деривативами", 10010: "Ключ привязан к другому IP-адресу", 33004: "Срок ключа истёк", 110007: "На счёте не хватает свободных денег", 110012: "На счёте не хватает свободных денег", 110094: "Ордер меньше наименьшего", 110074: "Монета сейчас не торгуется" };
+export const why = (e) => WHY[e.code] || e.message;
+
+/* Which exchange is this key from? The owner need not know: the real one is asked first, then the demo account with
+   the real prices, then the test exchange. */
+export async function recognise({ key, secret }, options = {}) {
+  let first = null;
+  for (const net of ["live", "demo", "testnet"]) {
+    const a = new Account({ net, key, secret }, options);
+    try { await a.clock().catch(() => {}); const rights = net === "demo" ? { trade: true, until: null } : await a.api.rights(); return { net, rights, balance: await a.api.balance() }; }
+    catch (e) { if (e.code !== 10003 && e.code !== 33004) throw Error(why(e)); first ||= e; }
+  }
+  throw Error(why(first));
+}
+
+export class Real extends Online {
+  constructor(api, account, saved, log, save) {
+    super(api, null, log, save); this.account = account; this.log = log; this.since = Number(saved?.since) || Date.now(); this.done = saved?.ids || []; this.odd = new Map(); this.balance = null;
+    this.purse = new Purse(saved || { coins: ["XRPUSDT", "SOLUSDT"], config: { funds: 20, mode: "auto" } }, log, {}, (funds, was) => new LiveBroker(funds, was));
+    for (const e of this.purse.engines.values()) e.broker.price ||= e.broker.avg;
+  }
+  state() { return { ...this.purse.save(), since: this.since, ids: this.done }; }
+  async wake() { /* the exchange was not asleep */ }
+  get brokers() { return [...this.purse.engines].map(([symbol, e]) => ({ symbol, e, b: e.broker })); }
+  start() { const c = this.purse.c; if (!this.balance) throw Error("Биржа ещё не ответила"); if (!this.purse.held && this.balance.equity < c.funds) throw Error(`На счёте ${this.balance.equity.toFixed(2)}, а сумма бота ${c.funds}. Уменьши сумму`); if (this.rights && !this.rights.trade) throw Error("Ключ только для чтения: у него нет права на ордера"); }
+  // What has happened since the last round.
+  async before(turn) {
+    const now = Date.now(), a = this.account, open = new Map((await a.orders()).map((o) => [o.orderLinkId, o]));
+    if (turn !== this.turn) return;
+    for (const { symbol, b } of this.brokers) for (const o of [...b.orders]) if (o.asked) {
+      if (open.has(o.link)) { o.sent = true; continue; }
+      const x = await a.order(symbol, o.link); if (turn !== this.turn) return;
+      if (x && !OVER.has(x.orderStatus)) o.sent = true;
+      else if (x) { b.drop(o); if (Number(x.cumExecQty) > 0 && !b.fills.some((f) => f.link === o.link)) b.due[o.link] = now; if (x.orderStatus === "Rejected") this.log({ symbol, event: "rejected", role: o.role, why: x.rejectReason }); }
+      else if (!o.sent) o.asked = false;   // the question never arrived: ask again under the same name
+      else if (now - o.sentAt > 15000) b.drop(o);
+    }
+    // Orders of ours that nobody remembers, for example after the disk went back in time.
+    for (const [link, x] of open) if (ours(link)) { const w = this.brokers.find((q) => q.symbol === x.symbol)?.b; if (!w || ![...w.orders, ...w.gone].some((o) => o.link === link)) await a.cancel(x.symbol, link).catch((e) => { if (e.code !== 110001) throw e; }); }
+    const fills = await a.fills(Math.max(0, this.since - 5000), now + 60000), at = await a.positions();
+    this.balance = await a.api.balance(); if (turn !== this.turn) return;
+    for (const x of fills) {
+      if (this.done.includes(x.execId)) continue;
+      this.done.push(x.execId); this.since = Math.max(this.since, Number(x.execTime));
+      const w = this.brokers.find((q) => q.symbol === x.symbol); if (!w) continue; const { b, symbol } = w;
+      if (x.execType === "Funding") { b.cash -= Number(x.execFee); b.paid += Number(x.execFee); continue; }
+      const link = ours(x.orderLinkId) ? x.orderLinkId : null, qty = Number(x.execQty), less = b.lq * (x.side === "Buy" ? 1 : -1) < 0;
+      if (link) { b.lastLink = link; delete b.due[link]; } else if (!less) b.wait = "чужая сделка";
+      const f = b.book({ link, side: x.side, price: Number(x.execPrice), qty, fee: Number(x.execFee), time: Number(x.execTime), role: link ? b.links[link]?.role || "бот" : x.execType === "BustTrade" ? "ЛИКВИД" : /stop/i.test(x.stopOrderType || "") ? "СТОП" : "рукой", type: x.isMaker ? "limit" : "market" });
+      this.log({ symbol, event: "fill", real: this.account.net, ...f });
+    }
+    if (this.done.length > 1000) this.done = this.done.slice(-600);
+    for (const { symbol, b, e } of this.brokers) {
+      b.see(at.get(symbol)); const late = b.waits(now), odd = Math.abs(b.qty - b.lq) > 1e-9; b.hold = odd || late;
+      if (!odd) { this.odd.delete(symbol); if (b.wait && !b.qty) b.wait = null; continue; }
+      // Fills may come a little later than the position. If they do not come at all, the exchange is right.
+      if (!this.odd.has(symbol)) this.odd.set(symbol, now);
+      if (now - this.odd.get(symbol) < (b.lq || b.busy || late ? 20000 : 0)) continue;
+      if (b.lq * b.qty >= 0 && Math.abs(b.qty) < Math.abs(b.lq)) { this.log({ symbol, event: "adopted", was: b.lq, now: b.qty }); b.lq = b.qty; b.lavg = b.avg; this.odd.delete(symbol); }
+      else { b.wait = "на бирже есть позиция не от бота"; }
+    }
+    for (const { b, e } of this.brokers) if (b.wait && !e.halted) { e.halted = "Стоит: " + b.wait; b.cancel((o) => !o.reduce); }
+  }
+  // Now the orders that should stand are made to stand.
+  async after(turn) {
+    const now = Date.now(), a = this.account, all = this.brokers, bad = [], c = this.purse.c;
+    // One old round may still be on its way when the new one begins; it must not send anything.
+    const mine = () => turn === this.turn;
+    for (const { symbol, b, e } of all) {
+      for (const o of [...b.gone]) { if (!mine()) return bad; try { await a.cancel(symbol, o.link); } catch (x) { if (x.code !== 110001) { bad.push(symbol + ": " + why(x)); b.hold = true; continue; } b.hold = true; const was = await a.order(symbol, o.link); if (Number(was?.cumExecQty) > 0 && !b.fills.some((f) => f.link === o.link)) b.due[o.link] = now; } b.gone = b.gone.filter((q) => q !== o); }
+      if (e.halted && !b.wait && b.qty && !b.orders.some((o) => o.role === "FLAT")) b.place({ role: "FLAT", type: "market", reduce: true, side: b.qty > 0 ? "Sell" : "Buy", qty: Math.abs(b.qty) });
+    }
+    const worth = (b) => Math.abs(b.qty) * b.price + b.orders.filter((o) => !o.reduce && o.asked).reduce((x, o) => x + o.qty * (o.type === "market" ? b.price : o.price), 0);
+    let used = all.reduce((x, { b }) => x + worth(b), 0); const send = [];
+    for (const { symbol, b, e } of all) for (const o of [...b.orders]) {
+      if (o.asked || o.tryAt > now) continue;
+      if (!o.reduce) {
+        const more = o.qty * (o.type === "market" ? b.price : o.price);
+        if (!c.running || e.halted || b.hold || used + more > c.funds * 1.02) { if (used + more > c.funds * 1.02) o.poor = true; continue; }
+        used += more;
+      }
+      o.asked = true; o.sentAt = now; send.push([symbol, b, o]);
+    }
+    if (send.length) this.save(true);
+    // The way out first: a stop never waits for a new purchase.
+    for (const [symbol, b, o] of send.sort((x, y) => y[2].reduce - x[2].reduce)) {
+      if (!mine()) return bad;
+      const tick = this.data.get(symbol).rules.tick, from = o.type === "market" ? b.price : o.price, side = o.side === "Buy" ? 1 : -1;
+      try {
+        if (!o.reduce && !b.ready) { await a.prepare(symbol); b.ready = true; }
+        await a.create(symbol, o, o.reduce ? 0 : roundTo(from * (1 - side * c.maxLoss), tick)); o.sent = true;
+      } catch (x) {
+        if (x.code === 110072) { o.sent = true; continue; }
+        bad.push(`${symbol} ${o.role}: ${why(x)}`); if (!x.code) continue;   // no answer: the next round looks it up by its name
+        o.asked = false; o.tryAt = now + 20000; this.log({ symbol, event: "refused", role: o.role, code: x.code, why: x.message });
+        // The price is behind the stop already: out at once.
+        if (o.role === "SL" && [110092, 110093].includes(x.code)) { b.drop(o); b.place({ role: "SL", type: "market", reduce: true, side: o.side, qty: o.qty }); }
+      }
+    }
+    for (const { symbol, b } of all) if (b.qty && !b.wait) {
+      const rules = this.data.get(symbol)?.rules; if (!rules) continue; if (!mine()) return bad;
+      const at = b.last_resort(c.maxLoss, rules.tick); if (at > 0 && Math.abs(at - b.stop) > Math.max(rules.tick * 1.5, at * 0.002)) try { await a.stop(symbol, at); b.stop = at; } catch (x) { bad.push(`${symbol}, стоп на бирже: ${why(x)}`); }
+    }
+    return bad;
+  }
+  /** Leaving: nothing new may open behind our back. The stops stay at the exchange. */
+  async leave() { this.over = true; this.purse.set({ running: false }); this.turn = (this.turn || 0) + 1; for (const { b } of this.brokers) b.cancel((o) => !o.reduce); for (const { symbol, b } of this.brokers) for (const o of [...b.gone]) { await this.account.cancel(symbol, o.link).catch(() => {}); b.gone = b.gone.filter((q) => q !== o); } this.save(true); }
+}

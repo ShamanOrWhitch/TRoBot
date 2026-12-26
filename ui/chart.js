@@ -1,0 +1,144 @@
+"use strict";
+/* The picture: candles with prices and time, the indicators under them, and the order book with the tape beside them.
+   The scale of the picture is the owner's; the candles the bot decides by are set apart, in the fine settings. */
+const Chart = { tf: 60, parts: { ma: true, vol: true, rsi: true, cmo: false, walls: true, flow: true }, step: 1, count: 120, off: 0, data: null, flow: null, state: null, at: null, busy: false, error: "" };
+try { const k = JSON.parse(localStorage.getItem("trobot-chart")); if (k) { if ([1, 5, 15, 60, 240, 1440].includes(k.tf)) Chart.tf = k.tf; if ([1, 5, 10, 50].includes(k.step)) Chart.step = k.step; for (const p in Chart.parts) if (typeof k.parts?.[p] === "boolean") Chart.parts[p] = k.parts[p]; } } catch { /* the first time */ }
+const COLOR = { up: "#3dff7c", down: "#ff5a36", grid: "#12302f", text: "#8fb8a8", bright: "#e8dfae", ma: "#ffc14a", slow: "#5cc8ff", back: "#061014" };
+const MONTH = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+
+// A round step for the axis: 1, 2 or 5 of some power of ten.
+function niceStep(span, count) { const raw = span / Math.max(1, count), ten = 10 ** Math.floor(Math.log10(raw)); return ten * ([1, 2, 5].find((x) => x * ten >= raw) || 10); }
+const places = (step) => Math.max(0, Math.min(8, -Math.floor(Math.log10(step) + 1e-9)));
+function smaLine(c, n) { const out = []; let sum = 0; for (let i = 0; i < c.length; i += 1) { sum += c[i]; if (i >= n) sum -= c[i - n]; out.push(i >= n - 1 ? sum / n : null); } return out; }
+function rsiLine(c, n = 14) { const out = [null]; let up = 0, down = 0; for (let i = 1; i < c.length; i += 1) { const d = c[i] - c[i - 1], u = Math.max(d, 0), w = Math.max(-d, 0); if (i <= n) { up += u / n; down += w / n; } else { up = (up * (n - 1) + u) / n; down = (down * (n - 1) + w) / n; } out.push(i < n ? null : down ? 100 - 100 / (1 + up / down) : up ? 100 : 50); } return out; }
+function cmoLine(c, n = 9) { return c.map((_, i) => { if (i < n) return null; let u = 0, w = 0; for (let j = i - n + 1; j <= i; j += 1) { const d = c[j] - c[j - 1]; if (d > 0) u += d; else w -= d; } return u + w ? 100 * (u - w) / (u + w) : 0; }); }
+// The history is told in the time of the exchange, the live market in the owner's.
+function clockOf(t, off) { const d = new Date(t), g = off ? "getUTC" : "get"; return { y: d[g + "FullYear"](), m: d[g + "Month"](), d: d[g + "Date"](), hm: String(d[g + "Hours"]()).padStart(2, "0") + ":" + String(d[g + "Minutes"]()).padStart(2, "0") }; }
+
+function sized(el) { const k = Math.min(2, devicePixelRatio || 1), W = Math.max(200, Math.round(el.clientWidth)), H = Math.max(200, Math.round(el.clientHeight)); if (el.width !== W * k || el.height !== H * k) { el.width = W * k; el.height = H * k; } const g = el.getContext("2d"); g.setTransform(k, 0, 0, k, 0, 0); g.fillStyle = COLOR.back; g.fillRect(0, 0, W, H); g.font = "700 12px Consolas,monospace"; g.textBaseline = "middle"; g.textAlign = "left"; return { g, W, H }; }
+function closedChart(text) { Chart.data = Chart.flow = null; $("side").hidden = true; const { g } = sized($("crt")); g.fillStyle = COLOR.up; g.fillText(text, 20, 28); }
+
+function paintChart(s) {
+  Chart.state = s;
+  each("[data-tf]", (b) => { const on = Number(b.dataset.tf) === Chart.tf; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); b.disabled = s.place === "offline" && Number(b.dataset.tf) < 15; });
+  each("[data-part]", (b) => { const on = Chart.parts[b.dataset.part]; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); b.hidden = s.place === "offline" && ["flow", "walls"].includes(b.dataset.part); });
+  each("[data-step]", (b) => { const on = Number(b.dataset.step) === Chart.step; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  $("side").hidden = s.place === "offline" || !Chart.parts.flow;
+  const { g, W, H } = sized($("crt")), off = s.place === "offline", d = Chart.data, fits = d && d.place === s.place && d.symbol === s.config.symbol && d.tf === Chart.tf, all = fits ? d.candles : [];
+  if (all.length < 2) { g.fillStyle = COLOR.up; g.fillText(Chart.error || s.error || (off ? "НЕТ ИСТОРИИ: нажми СКАЧАТЬ" : "ЖДУ РЫНОК…"), 20, 28); if (!$("side").hidden) paintFlow(); return; }
+  Chart.count = Math.max(20, Math.min(all.length, Chart.count)); Chart.off = Math.max(0, Math.min(all.length - Chart.count, Chart.off));
+  const end = all.length - Math.round(Chart.off), start = Math.max(0, end - Math.round(Chart.count)), ks = all.slice(start, end), closes = all.map((k) => k[4]);
+  const right = W - 74, low = ["rsi", "cmo"].filter((p) => Chart.parts[p]), band = Math.min(96, Math.round(H * 0.17)), bottom = H - 22 - low.length * band, w = right / ks.length, X = (i) => i * w + w / 2;
+  // The price scale is made by the candles; the bot's own lines may widen it a little, never squeeze them.
+  let top = Math.max(...ks.map((k) => k[2])), base = Math.min(...ks.map((k) => k[3])); const tall = top - base || top * 0.001;
+  for (const p of [s.position?.avg, ...s.orders.map((o) => o.price)]) if (p && p < top + tall * 0.35 && p > base - tall * 0.35) { top = Math.max(top, p); base = Math.min(base, p); }
+  const span = top - base || top * 0.001, room = bottom - 46, y = (p) => 26 + (top - p) / span * room, value = (py) => top - (py - 26) / room * span;
+  // Prices.
+  const step = niceStep(span, room / 46), n = places(step), fix = (p) => p.toFixed(Math.max(n, 0));
+  g.lineWidth = 1; for (let p = Math.ceil(base / step) * step; p <= top + step * 0.01; p += step) { g.fillStyle = COLOR.grid; g.fillRect(0, Math.round(y(p)), right, 1); g.fillStyle = COLOR.text; g.fillText(fix(p), right + 6, y(p)); }
+  // Time: a new day is said with its date, a new month in the big scales.
+  let last = -1e9, was = start > 0 ? clockOf(all[start - 1][0], off) : null;
+  ks.forEach((k, i) => {
+    const c = clockOf(k[0], off), day = !was || c.d !== was.d || c.m !== was.m, big = Chart.tf >= 240, month = !was || c.m !== was.m; was = c;
+    const strong = big ? month : day; if (X(i) - last < (strong ? 46 : 78) || X(i) > right - 24 || (!strong && !(big ? day : Math.floor(k[0] / 6e4) % (Chart.tf * Math.max(1, Math.round(80 / w))) < Chart.tf))) return;
+    last = X(i); g.fillStyle = COLOR.grid; g.fillRect(Math.round(X(i)), 8, 1, H - 30); g.fillStyle = strong ? COLOR.bright : COLOR.text; g.textAlign = "center";
+    g.fillText(big ? month ? MONTH[c.m] + (c.m === 0 || i === 0 ? " " + c.y : "") : String(c.d) : day ? `${c.d} ${MONTH[c.m]}` : c.hm, Math.max(22, X(i)), H - 10); g.textAlign = "left";
+  });
+  // Volume is the hills; palms stand on the highest ones.
+  if (Chart.parts.vol) {
+    const most = Math.max(...ks.map((k) => k[5])) || 1, hill = (k) => Math.max(2, Math.round(k[5] / most * room * 0.17 / 3) * 3);
+    ks.forEach((k, i) => { g.fillStyle = k[4] >= k[1] ? "#7a3510" : "#5a250d"; g.fillRect(i * w, bottom - hill(k), Math.max(1, Math.ceil(w)), hill(k)); });
+    [...ks.keys()].sort((a, b) => ks[b][5] - ks[a][5]).slice(0, 3).forEach((i) => { const x = i * w, h = bottom - hill(ks[i]); g.fillStyle = "#6b2c0c"; g.fillRect(x, h - 18, 4, 18); g.fillStyle = "#1d8a45"; g.fillRect(x - 10, h - 22, 24, 4); g.fillRect(x - 6, h - 26, 16, 4); g.fillRect(x - 14, h - 18, 6, 4); g.fillRect(x + 12, h - 18, 6, 4); });
+  }
+  const path = (vals, color, Y) => { g.strokeStyle = color; g.lineWidth = 1.5; g.beginPath(); let pen = false; for (let i = start; i < end; i += 1) { const v = vals[i]; if (v === null) { pen = false; continue; } if (pen) g.lineTo(X(i - start), Y(v)); else g.moveTo(X(i - start), Y(v)); pen = true; } g.stroke(); g.lineWidth = 1; };
+  g.save(); g.beginPath(); g.rect(0, 0, right, bottom); g.clip();
+  const ma = smaLine(closes, 50), slow = smaLine(closes, 200);
+  ks.forEach((k, i) => { const up = k[4] >= k[1]; g.fillStyle = up ? COLOR.up : COLOR.down; g.fillRect(Math.round(X(i)) - (w > 6 ? 1 : 0), y(k[2]), w > 6 ? 2 : 1, Math.max(1, y(k[3]) - y(k[2]))); g.fillRect(i * w + w * 0.14, y(Math.max(k[1], k[4])), Math.max(1, w * 0.72), Math.max(1.5, Math.abs(y(k[1]) - y(k[4])))); });
+  if (Chart.parts.ma) { path(ma, COLOR.ma, y); path(slow, COLOR.slow, y); }
+  // What the bot has done: a triangle at its candle.
+  for (const f of s.fills) if (f.symbol === s.config.symbol) { const i = ks.findIndex((k, j) => f.time >= k[0] && (j === ks.length - 1 ? f.time < k[0] + Chart.tf * 6e4 : f.time < ks[j + 1][0])); if (i < 0) continue; const up = f.side === "Buy", py = y(f.price), q = up ? 1 : -1; g.fillStyle = up ? "#fff" : COLOR.ma; g.strokeStyle = "#000"; g.beginPath(); g.moveTo(X(i), py); g.lineTo(X(i) - 6, py + 11 * q); g.lineTo(X(i) + 6, py + 11 * q); g.closePath(); g.fill(); g.stroke(); }
+  g.restore();
+  // Lines of the bot. One that is out of the picture is named at its edge with an arrow.
+  const tags = [], line = (p, color, text, dash) => {
+    const at = y(p), out = at < 18 ? -1 : at > bottom - 4 ? 1 : 0; if (!out) { g.strokeStyle = color; g.setLineDash(dash); g.beginPath(); g.moveTo(0, at); g.lineTo(right, at); g.stroke(); g.setLineDash([]); }
+    if (text) tags.push({ at: out ? out < 0 ? 18 : bottom - 10 : at, color, text: text + " " + price(p) + (out ? out < 0 ? " ↑" : " ↓" : "") });
+  };
+  const v = s.view;
+  if (Chart.parts.walls && v && !off) for (const [l, color] of [[v.walls.a, "#b8442c"], [v.walls.b, "#1f9e52"]]) for (const x of [...l].filter((p) => y(p.price) > 18 && y(p.price) < bottom).sort((p, q) => !!q.iceberg - !!p.iceberg || q.times - p.times).filter((p, i, a) => !a.slice(0, i).some((q) => Math.abs(y(q.price) - y(p.price)) < 15)).slice(0, 4)) line(x.price, color, x.iceberg ? "айсберг" : "плотн ×" + Math.round(x.times), [2, 5]);
+  for (const o of s.orders) line(o.price, COLOR.ma, { TP: "цель", SL: "стоп" }[o.role] || o.role, [10, 3]);
+  if (s.position) line(s.position.avg, "#ffffff", "вход", []);
+  const now = s.price ?? closes.at(-1); g.strokeStyle = COLOR.up; g.setLineDash([1, 3]); g.beginPath(); g.moveTo(0, y(now)); g.lineTo(right, y(now)); g.stroke(); g.setLineDash([]);
+  tags.sort((a, b) => a.at - b.at).forEach((t, i) => { if (i) t.at = Math.max(t.at, tags[i - 1].at + 15); const wide = g.measureText(t.text).width + 8; g.fillStyle = "#061014dd"; g.fillRect(right - wide - 2, t.at - 8, wide, 15); g.fillStyle = t.color; g.fillText(t.text, right - wide + 2, t.at); });
+  const nowY = Math.max(10, Math.min(bottom - 8, y(now))); g.fillStyle = COLOR.up; g.fillRect(right, nowY - 9, 74, 18); g.fillStyle = COLOR.back; g.fillText(price(now), right + 6, nowY);
+  // The indicators, each in its own band.
+  const lines = { rsi: Chart.parts.rsi ? rsiLine(closes) : null, cmo: Chart.parts.cmo ? cmoLine(closes) : null };
+  low.forEach((name, i) => {
+    const t = bottom + i * band, [a, b, marks] = name === "rsi" ? [0, 100, [30, 50, 70]] : [-100, 100, [-50, 0, 50]], Y = (q) => t + 8 + (b - q) / (b - a) * (band - 14); g.fillStyle = "#1c4a47"; g.fillRect(0, t, W, 1);
+    g.fillStyle = "#0b2320"; g.fillRect(0, Y(marks[2]), right, Y(marks[0]) - Y(marks[2])); for (const m of marks) { g.fillStyle = COLOR.grid; g.fillRect(0, Math.round(Y(m)), right, 1); g.fillStyle = COLOR.text; g.fillText(String(m), right + 6, Y(m)); }
+    path(lines[name], name === "rsi" ? "#c79bff" : "#5cc8ff", Y); const q = lines[name][end - 1]; g.fillStyle = COLOR.bright; g.fillText((name === "rsi" ? "RSI 14: " : "CMO 9: ") + num(q, 1), 6, t + 12);
+  });
+  g.fillStyle = "#1c4a47"; g.fillRect(right, 0, 1, H - 20); g.fillRect(0, H - 21, W, 1);
+  // The words above: of the candle under the pointer, or of the last one.
+  const over = Chart.at && Chart.at.x < right && Chart.at.y < H - 21 ? Math.min(ks.length - 1, Math.floor(Chart.at.x / w)) : null, k = ks[over ?? ks.length - 1], j = start + (over ?? ks.length - 1), c = clockOf(k[0], off), chg = (k[4] / k[1] - 1) * 100;
+  let at = 6; const say = (text, color) => { g.fillStyle = color; if (at + g.measureText(text).width > right) return; g.fillText(text, at, 10); at += g.measureText(text).width + 10; }; g.fillStyle = "#061014cc"; g.fillRect(0, 0, right, 20);
+  say(`${c.d} ${MONTH[c.m]}${Chart.tf < 1440 ? " " + c.hm : " " + c.y}`, COLOR.bright); say(`${chg >= 0 ? "+" : ""}${num(chg)}%`, chg >= 0 ? COLOR.up : COLOR.down); for (const [name, q] of [["откр", k[1]], ["макс", k[2]], ["мин", k[3]], ["закр", k[4]]]) say(name + " " + price(q), COLOR.text); if (Chart.parts.vol) say("объём " + money(k[5] * k[4]), COLOR.text); if (Chart.parts.ma) { if (ma[j]) say("ср50 " + price(ma[j]), COLOR.ma); if (slow[j]) say("ср200 " + price(slow[j]), COLOR.slow); }
+  if (over !== null) {
+    g.strokeStyle = "#7d8a70"; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(X(over), 20); g.lineTo(X(over), H - 21); g.moveTo(0, Chart.at.y); g.lineTo(right, Chart.at.y); g.stroke(); g.setLineDash([]);
+    if (Chart.at.y < bottom) { g.fillStyle = COLOR.bright; g.fillRect(right, Chart.at.y - 9, 74, 18); g.fillStyle = COLOR.back; g.fillText(fix(value(Chart.at.y)), right + 6, Chart.at.y); }
+    const t = `${c.d} ${MONTH[c.m]}${Chart.tf < 1440 ? " " + c.hm : ""}`, wide = g.measureText(t).width + 12, x = Math.max(0, Math.min(right - wide, X(over) - wide / 2)); g.fillStyle = COLOR.bright; g.fillRect(x, H - 20, wide, 19); g.fillStyle = COLOR.back; g.fillText(t, x + 6, H - 10);
+  }
+  if (!$("side").hidden) paintFlow();
+}
+
+/* The order book as a ladder of prices. Left of a price: what was bought and sold there by the last trades (the cluster);
+   right: what stands there. Below, the tape: the newest trade on top. */
+function paintFlow() {
+  const { g, W, H } = sized($("ladder")), f = Chart.flow, s = Chart.state;
+  if (!f || !f.b.length || !f.a.length || f.symbol !== s.config.symbol) { g.fillStyle = COLOR.up; g.fillText("ЖДУ СТАКАН…", 12, 20); return; }
+  const tick = f.tick || f.a[1]?.[0] - f.a[0][0] || f.a[0][0] * 1e-4, step = tick * Chart.step, row = 15, mid = (f.b[0][0] + f.a[0][0]) / 2, half = Math.max(5, Math.floor((H * 0.62 - 44) / 2 / row)), n = places(tick);
+  // Buyers are put down to the step under them, sellers up to the one above: the gap between them stays seen.
+  const sum = (list, how) => { const m = new Map(); for (const [p, q] of list) { const k = how(p / step + (how === Math.floor ? 1e-6 : -1e-6)); m.set(k, (m.get(k) || 0) + p * q); } return m; };
+  const B = sum(f.b, Math.floor), A = sum(f.a, Math.ceil), bought = new Map(), sold = new Map();
+  for (const [, p, q, up] of f.trades) { const m = up ? bought : sold, k = up ? Math.ceil(p / step - 1e-6) : Math.floor(p / step + 1e-6); m.set(k, (m.get(k) || 0) + p * q); }
+  const topA = Math.ceil(f.a[0][0] / step - 1e-6), topB = Math.floor(f.b[0][0] / step + 1e-6), rows = [...Array.from({ length: half }, (_, i) => [topA + half - 1 - i, 1]), null, ...Array.from({ length: half }, (_, i) => [topB - i, 0])];
+  const stands = rows.filter(Boolean).map(([k, a]) => (a ? A : B).get(k) || 0), big = Math.max(...stands, 1), usual = [...stands].filter(Boolean).sort((a, b) => a - b)[Math.floor(stands.filter(Boolean).length / 2)] || 1, most = Math.max(1, ...rows.filter(Boolean).map(([k]) => (bought.get(k) || 0) + (sold.get(k) || 0)));
+  const x1 = Math.round(W * 0.27), x2 = x1 + Math.max(58, g.measureText((mid).toFixed(n)).width + 12), short = (x) => x >= 1e6 ? num(x / 1e6, 1) + "м" : x >= 1e3 ? num(x / 1e3, x < 1e4 ? 1 : 0) + "т" : num(x, 0);
+  g.fillStyle = COLOR.text; g.font = "700 11px Consolas,monospace"; g.fillText("сделки", 4, 9); g.fillText("цена", x1 + 6, 9); g.fillText("стоит, $", x2 + 4, 9);
+  rows.forEach((r, i) => {
+    const y = 20 + i * row, m = y + row / 2;
+    if (!r) { g.fillStyle = "#1c4a47"; g.fillRect(0, y, W, row); g.fillStyle = COLOR.bright; g.fillText("разница " + num((f.a[0][0] / f.b[0][0] - 1) * 100, 3) + "%", 6, m); return; }
+    const [k, ask] = r, q = (ask ? A : B).get(k) || 0, wall = q > usual * 5, u = bought.get(k) || 0, d = sold.get(k) || 0, wide = (u + d) / most * (x1 - 4);
+    if (u + d) { g.fillStyle = "#1f9e52"; g.fillRect(x1 - 2 - wide, y + 1, wide * u / (u + d), row - 2); g.fillStyle = "#b8442c"; g.fillRect(x1 - 2 - wide + wide * u / (u + d), y + 1, wide * d / (u + d), row - 2); if (x1 > 60) { g.fillStyle = "#dfe8d3"; g.fillText(short(u + d), 3, m); } }
+    g.fillStyle = ask ? wall ? "#d8401f" : "#6a2618" : wall ? "#1fbf5c" : "#145a32"; g.fillRect(x2, y + 1, Math.sqrt(q / big) * (W - x2 - 2), row - 2);
+    g.fillStyle = ask ? "#ff9a80" : "#8dffb4"; g.fillText((k * step).toFixed(n), x1 + 6, m); if (q) { g.fillStyle = wall ? "#fff" : "#c8d8c8"; g.fillText(short(q), x2 + 4, m); }
+    const mine = s.orders.filter((o) => o.price && (ask ? Math.ceil(o.price / step - 1e-6) : Math.floor(o.price / step + 1e-6)) === k); if (mine.length) { g.textAlign = "right"; g.fillStyle = COLOR.ma; g.fillText("◄ " + mine.map((o) => ({ TP: "цель", SL: "стоп" }[o.role] || o.role)).join(" "), W - 3, m); g.textAlign = "left"; }
+  });
+  let y = 20 + rows.length * row + 8; g.fillStyle = COLOR.text; g.fillText("ЛЕНТА", 4, y); let up = 0, down = 0; for (const [, p, q, b] of f.trades) if (b) up += p * q; else down += p * q;
+  g.fillStyle = "#b8442c"; g.fillRect(52, y - 4, W - 58, 8); g.fillStyle = "#1f9e52"; g.fillRect(52, y - 4, (W - 58) * up / (up + down || 1), 8); y += 15;
+  // One big order comes as many small trades: the same moment, side and price are put together.
+  const tape = []; for (const [t, p, q, b] of [...f.trades].sort((a, c) => c[0] - a[0])) { const l = tape.at(-1); if (l && l.t === t && l.b === b && l.p === p) l.v += p * q; else tape.push({ t, p, b, v: p * q }); }
+  const heavy = [...tape].sort((a, b) => b.v - a.v)[Math.floor(tape.length * 0.05)]?.v || Infinity;
+  for (const x of tape) { if (y > H - 6) break; if (x.v >= heavy) { g.fillStyle = x.b ? "#0e3b22" : "#3f160d"; g.fillRect(0, y - 7, W, 14); } g.fillStyle = COLOR.text; g.fillText(new Date(x.t).toLocaleTimeString("ru-RU"), 4, y); g.fillStyle = x.b ? COLOR.up : COLOR.down; g.fillText(x.p.toFixed(n), 68, y); g.textAlign = "right"; g.fillText(short(x.v) + " $", W - 4, y); g.textAlign = "left"; y += 14; }
+}
+
+const again = () => { if (Chart.state && last && !last.closed && Chart.state.place === place) paintChart(last); };
+const remember = () => { try { localStorage.setItem("trobot-chart", JSON.stringify({ tf: Chart.tf, step: Chart.step, parts: Chart.parts })); } catch { /* no memory, no matter */ } };
+async function fetchChart() {
+  if (Chart.busy || !last || last.closed || document.hidden) return; Chart.busy = true; const from = place;
+  if (from === "offline" && Chart.tf < 15) Chart.tf = 15;
+  try { const r = await fetch(`/api/chart-${from}?tf=${Chart.tf}`), j = await r.json(); if (from === place) { Chart.error = r.ok ? "" : j.error; if (r.ok) { const old = Chart.data, more = Chart.off && old && old.tf === j.tf && old.symbol === j.symbol ? j.candles.filter((k) => k[0] > old.candles.at(-1)[0]).length : 0; Chart.off += more; Chart.data = { ...j, place: from }; } again(); } } catch { /* the page says it itself */ } finally { Chart.busy = false; }
+}
+async function fetchFlow() { if (!last || last.closed || place === "offline" || !Chart.parts.flow || document.hidden) return; const from = place; try { const r = await fetch("/api/flow-" + from); if (r.ok && from === place) { Chart.flow = await r.json(); if (!$("side").hidden && last.config.symbol === Chart.flow.symbol) paintFlow(); } } catch { /* the next one */ } }
+addEventListener("DOMContentLoaded", () => {
+  each("[data-tf]", (b) => { b.onclick = () => { Chart.tf = Number(b.dataset.tf); Chart.off = 0; remember(); again(); fetchChart(); }; });
+  each("[data-part]", (b) => { b.onclick = () => { Chart.parts[b.dataset.part] = !Chart.parts[b.dataset.part]; remember(); again(); }; });
+  each("[data-step]", (b) => { b.onclick = () => { Chart.step = Number(b.dataset.step); remember(); again(); }; });
+  const el = $("crt"); let drag = null; const spot = (e) => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left - el.clientLeft, y: e.clientY - r.top - el.clientTop }; };
+  el.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, off: Chart.off }; el.setPointerCapture(e.pointerId); });
+  el.addEventListener("pointermove", (e) => { Chart.at = spot(e); if (drag) Chart.off = Math.max(0, drag.off + (e.clientX - drag.x) / ((el.clientWidth - 74) / Chart.count)); again(); });
+  for (const n of ["pointerup", "pointercancel"]) el.addEventListener(n, () => { drag = null; }); el.addEventListener("pointerleave", () => { Chart.at = null; again(); });
+  el.addEventListener("wheel", (e) => { e.preventDefault(); const p = spot(e).x / Math.max(1, el.clientWidth - 74), old = Chart.count; Chart.count = Math.max(20, Math.min(Chart.data?.candles.length || 300, old * (e.deltaY > 0 ? 1.15 : 1 / 1.15))); Chart.off = Math.max(0, Chart.off + (old - Chart.count) * (1 - p)); again(); }, { passive: false });
+  el.addEventListener("dblclick", () => { Chart.count = 120; Chart.off = 0; again(); });
+  (async function loop() { await fetchChart(); setTimeout(loop, place === "offline" ? last?.config.running ? 400 : 1500 : 2000); })();
+  (async function loop() { await fetchFlow(); setTimeout(loop, 700); })();
+});

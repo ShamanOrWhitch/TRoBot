@@ -1,11 +1,12 @@
 import { createServer } from "node:http";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Bybit } from "./core/bybit.mjs";
 import { readSafe, writeSafe } from "./core/disk.mjs";
-import { History } from "./core/history.mjs";
+import { BASE, History, gather } from "./core/history.mjs";
+import { Account, Real, recognise } from "./core/live.mjs";
 import { Offline, clamp } from "./core/offline.mjs";
 import { Online } from "./core/online.mjs";
 import { Vault } from "./core/vault.mjs";
@@ -13,8 +14,8 @@ import { Vault } from "./core/vault.mjs";
 const here = new URL("./", import.meta.url), port = Number(process.env.TROBOT_PORT) || 8377, dir = process.env.TROBOT_DATA || fileURLToPath(new URL("data", here));
 mkdirSync(dir, { recursive: true });
 const log = (name) => (e) => { try { appendFileSync(join(dir, name + "-operations.jsonl"), JSON.stringify({ at: Date.now(), ...e }) + "\n"); } catch (x) { console.error(x.message); } };
-const keeper = (name) => { let last = 0; return (now) => { if (!now && Date.now() - last < 1500) return; last = Date.now(); try { writeSafe(join(dir, name + ".json"), JSON.stringify(worlds[name].state()), true); } catch (e) { worlds[name].error = "Не могу записать на диск: " + e.message; } }; };
-const api = new Bybit(), history = new History(join(dir, "history"), api), save = { online: keeper("online"), offline: keeper("offline") }, worlds = {};
+const keeper = (name) => { let last = 0; return (now) => { if (!now && Date.now() - last < 1500) return; last = Date.now(); try { writeSafe(join(dir, (worlds[name].file || name) + ".json"), JSON.stringify(worlds[name].state()), true); } catch (e) { worlds[name].error = "Не могу записать на диск: " + e.message; } }; };
+const api = new Bybit(), history = new History(join(dir, "history"), api), save = { online: keeper("online"), offline: keeper("offline"), real: keeper("real") }, worlds = {};
 worlds.online = new Online(api, readSafe(join(dir, "online.json")), log("online"), save.online);
 worlds.offline = new Offline(history, readSafe(join(dir, "offline.json")), log("offline"), save.offline);
 const loading = { text: null };
@@ -23,39 +24,49 @@ async function fetchHistory(list) {
   try { for (const [i, c] of list.entries()) { loading.text = `Качаю ${c}, ${i + 1} из ${list.length}`; await history.update(c); worlds.offline.forget(c); } loading.text = null; } catch (e) { loading.text = null; worlds.offline.error = "История не скачалась: " + e.message; }
 }
 
-// The exchange behind the login. Only the test exchange in this version: the bot has no way to touch real money.
+/* The exchange behind the login: the owner's real account, his demo account with the real prices, or the test exchange.
+   The world of the exchange lives from the login to the leaving; START in it is a separate, confirmed press. */
 const vault = new Vault(join(dir, "vault.json")), exchange = { rights: null, balance: null, at: 0, error: null };
 const forgetExchange = () => Object.assign(exchange, { rights: null, balance: null, at: 0, error: null });
+function connect(key, seen) {
+  if (worlds.real) return;
+  const account = new Account(key), file = `real-${key.net}-${createHash("sha256").update(key.key).digest("hex").slice(0, 8)}`, name = "real";
+  const market = key.net === "testnet" ? new Bybit({ net: "testnet" }) : api, w = new Real(market, account, readSafe(join(dir, file + ".json")), log(file), (now) => worlds.real === w && save.real(now));
+  Object.assign(w, { file, net: key.net, rights: seen?.rights || null }); worlds[name] = w; account.clock().catch(() => {}).then(() => w.run());
+}
+async function disconnect() { const w = worlds.real; if (w) { await w.leave(); worlds.real = null; } }
 async function readExchange(key = vault.key) {
-  const b = new Bybit(key), rights = await b.rights(), balance = await b.balance(); Object.assign(exchange, { rights, balance, at: Date.now(), error: null });
+  const seen = await recognise(key); Object.assign(exchange, { rights: seen.rights, balance: seen.balance, at: Date.now(), error: null }); return seen;
 }
 async function vaultCommand({ do: what, login, password, key, secret }) {
   if (what === "create") await vault.create(login, password);
-  else if (what === "unlock") { await vault.unlock(login, password); if (vault.key) await readExchange().catch((e) => { exchange.error = e.message; }); }
-  else if (what === "lock") { vault.lock(); forgetExchange(); }
-  else if (what === "key") { if (!vault.open) throw Error("Сначала войди"); const k = Vault.clean({ key, secret }); await readExchange(k); vault.keep(k); }
-  else if (what === "drop") { vault.drop(); forgetExchange(); }
+  else if (what === "unlock") { await vault.unlock(login, password); if (vault.key) { const seen = await readExchange().catch((e) => { exchange.error = e.message; }); connect(vault.key, seen); } }
+  else if (what === "lock") { await disconnect(); vault.lock(); forgetExchange(); }
+  else if (what === "key") { if (!vault.open) throw Error("Сначала войди"); const k = Vault.clean({ key, secret }), seen = await readExchange(k); k.net = seen.net; vault.keep(k); connect(k, seen); }
+  else if (what === "drop") { if (worlds.real?.purse.held) throw Error("Сначала закрой позиции: СТОП-КРАН в режиме БИРЖА"); await disconnect(); vault.drop(); forgetExchange(); }
   else if (what === "balance") { if (!vault.key) throw Error("Ключа нет"); await readExchange(); }
-  else if (what === "forget") { vault.forget(); forgetExchange(); }
+  else if (what === "forget") { await disconnect(); vault.forget(); forgetExchange(); }
   else throw Error("Неизвестная команда");
 }
 const vaultState = () => ({ ...vault.view(), ...(vault.open ? exchange : {}) });
 
 const token = randomBytes(16).toString("hex"), BINS = 24;
 function state(place) {
+  if (!worlds[place]) return { place, closed: true, vault: vault.view() };
   const w = worlds[place], p = w.purse, symbol = p.c.symbol, e = p.engines.get(symbol), b = e?.broker, v = e?.view || null, pic = w.picture(symbol), price = v?.price || pic.price, from = v?.from, to = v?.to;
   const near = (l, sign) => { const out = new Array(BINS).fill(0), step = (sign > 0 ? to - price : price - from) / BINS; for (const [q, s] of l) { const i = Math.floor((q - price) * sign / step); if (i >= 0 && i < BINS) out[i] += q * s; } return out; };
-  return { place, config: p.c, coins: p.coins, error: w.error, loading: loading.text, age: place === "online" ? w.at ? Date.now() - w.at : null : null, now: place === "offline" ? w.now : null, speed: w.speed, price,
-    view: v && { ...v, s: { ...v.s, levels: undefined } }, levels: v?.s.levels || [], depth: v && pic.book ? { b: near(pic.book.b, -1), a: near(pic.book.a, 1) } : null, candles: pic.candles.slice(-96).map((k) => [k.t, k.o, k.h, k.l, k.c, k.v]),
+  return { place, config: p.c, coins: p.coins, error: w.error, loading: loading.text, age: place === "offline" ? null : w.at ? Date.now() - w.at : null, net: w.net || null, wealth: w.balance?.equity ?? null, now: place === "offline" ? w.now : null, speed: w.speed, price,
+    view: v && { ...v, s: { ...v.s, levels: undefined } }, levels: v?.s.levels || [], depth: v && pic.book ? { b: near(pic.book.b, -1), a: near(pic.book.a, 1) } : null,
     account: { funds: p.c.funds, equity: p.equity(), fees: [...p.engines.values()].reduce((x, y) => x + y.broker.fees, 0) },
     position: b?.qty ? { qty: b.qty, avg: b.avg } : null, orders: b?.orders || [],
     basket: [...p.engines].map(([s, x]) => ({ symbol: s, price: x.view?.price || x.broker.price, qty: x.broker.qty, avg: x.broker.avg, open: x.broker.qty * (x.broker.price - x.broker.avg), auto: x.auto, mode: x.view?.mode, poor: x.view?.poor || null, halted: x.halted || null, leaving: x.leaving || null })),
     fills: [...p.engines].flatMap(([s, x]) => x.broker.fills.slice(-12).map((o) => ({ symbol: s, ...o }))).sort((x, y) => y.time - x.time).slice(0, 14),
-    scan: { coins: w.coins, leaders: w.leaders, busy: !!w.scanning, history: place === "offline" ? p.active.filter((s) => !history.has(s)) : [] } };
+    scan: { coins: (place === "real" ? worlds.online : w).coins, leaders: (place === "real" ? worlds.online : w).leaders, busy: !!w.scanning, history: place === "offline" ? p.active.filter((s) => !history.has(s)) : [] } };
 }
-function command(place, { do: what, patch, side, all, day, speed }) {
+function command(place, { do: what, patch, side, all, day, speed, sure }) {
+  if (!worlds[place]) throw Error("Сначала войди и введи ключ биржи");
   const w = worlds[place], p = w.purse;
-  if (what === "set") p.set(patch || {});
+  if (what === "set") { if (place === "real" && patch?.running === true && !p.c.running) { if (sure !== true) throw Error("Нужно подтверждение"); w.start(); } p.set(patch || {}); }
   else if (what === "lever" && (side === "Buy" || side === "Sell")) p.engines.get(p.c.symbol)?.lever(side, all === true);
   else if (what === "flat") p.flat("Стоп-кран");
   else if (what === "scan" && place === "online") w.scan();
@@ -65,16 +76,32 @@ function command(place, { do: what, patch, side, all, day, speed }) {
   else throw Error("Неизвестная команда");
   save[place](true);
 }
-const files = { "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
+/* What the picture asks for, whatever candles the bot itself decides by. */
+const TF = { 1: "1", 5: "5", 15: "15", 60: "60", 240: "240", 1440: "D" }, kept = new Map();
+async function keep(key, ms, ask) { const k = kept.get(key); if (k && Date.now() - k.at < ms) return k.value; const value = ask(); kept.set(key, { at: Date.now(), value }); if (kept.size > 60) kept.delete(kept.keys().next().value); try { return await value; } catch (e) { kept.delete(key); throw e; } }
+async function chart(place, tf) {
+  const w = worlds[place], symbol = w.purse.c.symbol, out = (list) => ({ symbol, tf, candles: list.map((k) => [k.t, k.o, k.h, k.l, k.c, k.v]) });
+  if (place !== "offline") return out(await keep([w.net, symbol, tf].join(), tf < 15 ? 1500 : 4000, () => w.api.candles(symbol, TF[tf], 700)));
+  if (tf < 15) throw Error("В истории свечи от 15 минут");
+  const all = w.data.get(symbol + w.purse.c.tf)?.candles || []; let lo = 0, hi = all.length; while (lo < hi) { const m = lo + hi >> 1; if (all[m].t + BASE <= w.now) lo = m + 1; else hi = m; }
+  return out(gather(all.slice(Math.max(0, lo - 700 * tf / 15), lo), tf * 60000, true).slice(-700));
+}
+async function flow(place) {
+  const w = worlds[place], symbol = w.purse.c.symbol; if (place === "offline") throw Error("В истории стакана нет");
+  const [book, trades, d] = await keep(["flow", w.net, symbol].join(), 400, () => Promise.all([w.api.book(symbol), w.api.trades(symbol), w.data.get(symbol)]));
+  return { symbol, tick: d?.rules?.tick || null, b: book.b.slice(0, 300), a: book.a.slice(0, 300), trades: trades.slice(0, 600).map((t) => [t.time, t.price, t.size, t.side === "Buy" ? 1 : 0]) };
+}
+const files = { "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
 const server = createServer((q, r) => {
   const send = (code, body, type = "application/json") => { r.writeHead(code, { "content-type": type + "; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'self'; frame-ancestors 'none'" }); r.end(body); };
   // Only this computer, and only this page: a foreign site in the same browser can neither read nor press.
   if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(q.headers.host)) return send(403, "{}");
   if (q.method === "GET" && files[q.url]) return send(200, readFileSync(new URL(files[q.url][0], here), "utf8").replace("%TOKEN%", token), files[q.url][1]);
-  const place = q.url.split("/")[2];
+  const place = q.url.split(/[/?]/)[2], look = /^\/api\/(chart|flow)-(online|offline|real)(?:\?tf=(\d+))?$/.exec(q.url);
+  if (q.method === "GET" && look) { const tf = TF[look[3]] ? Number(look[3]) : 60; (worlds[look[2]] ? look[1] === "chart" ? chart(look[2], tf) : flow(look[2]) : Promise.reject(Error("Нет входа"))).then((x) => send(200, JSON.stringify(x)), (e) => send(400, JSON.stringify({ error: e.message }))); return; }
   if (q.method === "GET" && q.url === "/api/vault") return send(200, JSON.stringify(vaultState()));
-  if (q.method === "GET" && /^\/api\/(online|offline)$/.test(q.url)) return send(200, JSON.stringify(state(place)));
-  if (q.method === "POST" && /^\/api\/(online|offline|vault)$/.test(q.url)) {
+  if (q.method === "GET" && /^\/api\/(online|offline|real)$/.test(q.url)) return send(200, JSON.stringify(state(place)));
+  if (q.method === "POST" && /^\/api\/(online|offline|real|vault)$/.test(q.url)) {
     if (q.headers["x-trobot"] !== token) return send(403, '{"error":"Обнови страницу"}');
     let text = "";
     q.on("data", (d) => { text += d; if (text.length > 4096) q.destroy(); });
@@ -84,4 +111,4 @@ const server = createServer((q, r) => {
   send(404, "{}");
 });
 server.on("error", (e) => { console.error(e.code === "EADDRINUSE" ? "TroBot уже запущен: http://127.0.0.1:" + port : e.message); process.exit(1); });
-server.listen(port, "127.0.0.1", () => { console.log("TroBot: http://127.0.0.1:" + port + "  (учебные деньги, живой рынок Bybit)"); worlds.online.run(); worlds.offline.run(); worlds.online.scan(); setInterval(() => worlds.online.scan(), 600000); });
+server.listen(port, "127.0.0.1", () => { console.log("TroBot: http://127.0.0.1:" + port + "  (ОНЛАЙН и ОФЛАЙН на учебные деньги, БИРЖА после входа)"); worlds.online.run(); worlds.offline.run(); worlds.online.scan(); setInterval(() => worlds.online.scan(), 600000); });
