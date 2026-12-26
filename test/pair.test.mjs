@@ -48,6 +48,7 @@ test("the time machine with the pair: another coin is a new run, and how each ru
     assert.equal(w.first(), Date.UTC(2022, 11, 20)); w.pick(PAIR, "2020-01-01"); assert.equal(w.purse.c.mode, "wide", "a way that is not for the pair is changed for its own"); assert.equal(w.now, Date.UTC(2021, 11, 8)); assert.throws(() => w.pick("../X", ""), /Нет такой/); assert.throws(() => w.restart("2021-10-01"), /Начало/);
     const run = (patch) => { w.purse.set(patch); w.restart("2021-12-08"); w.begin(); while (w.step()) w.follow(); w.finish("до конца"); return tries.list.at(-1); }, both = run({}), coins = run({ cash: false }), hold = run({ mode: "hold" }); assert.equal(tries.n, 3); assert.equal(both.start, 50); assert.deepEqual(both.coins, [PAIR]); near(hold.end / 50, hold.hold, 1e-9); near(hold.times, 1, 1e-9); assert.ok(coins.times > 1.2, "the grid gathers tokens: " + coins.times); assert.ok(both.end > coins.end * 1.2 && both.times > coins.times, "with dollars there is more of both: " + both.times); assert.ok(w.state().couple.track.length > 100);
     w.purse.set({ symbol: "XRPUSDT" }); w.match(); assert.equal(w.couple, null); w.purse.set({ symbol: PAIR }); w.match(); assert.ok(w.couple && !w.couple.begun);
+    w.data.clear(); assert.ok(w.source().candles[0].v > 0, "the prices are there before START"); assert.ok(w.data.get(PAIR + w.purse.c.tf)?.candles.length > 2000);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 test("a coin of the basket is only looked at, a foreign one begins a new run with it alone", () => {

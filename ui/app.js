@@ -23,7 +23,7 @@ let last = null, touched = false, place = "online"; try { place = ["offline", "r
 // Text from the exchange goes in as text only; a line is a list of [text, tag].
 function show(el, lines) { const f = document.createDocumentFragment(); lines.forEach((l, i) => { if (i) f.append("\n"); (Array.isArray(l) ? l : [l]).forEach((p) => { if (Array.isArray(p)) { const n = document.createElement(p[1]); n.textContent = p[0]; f.append(n); } else f.append(p); }); }); el.replaceChildren(f); }
 async function act(body) {
-  try { const r = await fetch("/api/" + place, { method: "POST", headers: { "content-type": "application/json", "x-trobot": token }, body: JSON.stringify(body) }), j = await r.json(); $("msg").textContent = r.ok ? "" : j.error; if (r.ok) draw(j); return r.ok; }
+  try { const r = await fetch("/api/" + place, { method: "POST", headers: { "content-type": "application/json", "x-trobot": token }, body: JSON.stringify(body) }), j = await r.json(); if (r.status === 403) { location.reload(); return false; } $("msg").textContent = r.ok ? "" : j.error; if (r.ok) draw(j); return r.ok; }
   catch { $("dead").hidden = false; return false; }
 }
 const set = (patch) => act({ do: "set", patch });
@@ -176,7 +176,7 @@ $("form").onsubmit = async (e) => {
   if (await set(patch)) { touched = false; if (anew) await act({ do: "restart", day: $("day").value }); draw(last); }
 };
 addEventListener("resize", () => last && !last.closed && paintChart(last));
-async function load() { try { const fresh = await fetch("/api/" + place); if (!$("dead").hidden) { location.reload(); return; } draw(await fresh.json()); } catch (e) { if (e instanceof TypeError) $("dead").hidden = false; else throw e; } }
+async function load() { try { const fresh = await fetch("/api/" + place); if (!$("dead").hidden) { location.reload(); return; } const s = await fresh.json(); if (s.boot) { if (load.boot && load.boot !== s.boot) { location.reload(); return; } load.boot = s.boot; } draw(s); } catch (e) { if (e instanceof TypeError) $("dead").hidden = false; else throw e; } }
 (async function loop() { await load(); setTimeout(loop, place === "offline" && last?.config.running ? 300 : 1000); })();
 
 /* The door: login and password of this computer, behind them the key of the test exchange. */

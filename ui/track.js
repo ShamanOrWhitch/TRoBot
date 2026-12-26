@@ -19,3 +19,21 @@ function drawTrack(list, s) {
   g.fillStyle = "#1c4a47"; g.fillRect(0, mid, W, 2); panel(mid, H - 18, [{ v: list.map((p) => p[1] / p[2]), color: COLOR.ma, wide: 2.5 }], 1, (x) => "×" + (x >= 1 ? num(x, 0) : num(x, 2)), [["МОНЕТ на эти деньги", COLOR.bright], ["×" + num(w.times, w.times < 10 ? 2 : 0) + " к тому, что было", COLOR.ma]]);
   g.fillStyle = COLOR.text; let last = -99; list.forEach((p, i) => { const y = new Date(p[0]).getUTCFullYear(); if (i && y !== new Date(list[i - 1][0]).getUTCFullYear() && X(p[0]) - last > 40) { last = X(p[0]); g.fillStyle = COLOR.grid; g.fillRect(last, 0, 1, H - 18); g.fillStyle = COLOR.text; g.fillText(String(y), last + 3, H - 8); } });
 }
+
+/* Beside the pair, each of the two in dollars over the same days: when both go down, the pair alone does not show it. */
+const cent = (x) => "$" + (x >= 1 ? num(x, 2) : x.toPrecision(3).replace(/(\.\d*?)0+$/, "$1").replace(".", ","));
+function drawDollars(two, s, from, to) {
+  const w = s.couple; if (!w || !two) return;
+  ["polisUsd", "atlasUsd"].forEach((id, n) => {
+    const { g, W, H } = sized($(id)), name = ["POLIS", "ATLAS"][n], ks = two[n].filter((k) => k[0] >= from && k[0] <= to); if (ks.length < 2) return;
+    const right = W - 78, bottom = H - 20, start = w.dollars ? [w.from.P, w.from.A][n] : 0, now = ks.at(-1)[4], hi = Math.max(...ks.map((k) => k[2])), lo = Math.min(...ks.map((k) => k[3])), Y = (p) => 44 + (hi - p) / (hi - lo || hi) * (bottom - 50), c = right / ks.length;
+    for (let i = 0; i <= 3; i += 1) { const p = lo + (hi - lo) * i / 3; g.fillStyle = COLOR.grid; g.fillRect(0, Math.round(Y(p)), right, 1); if (Math.abs(Y(p) - Y(now)) > 14) { g.fillStyle = COLOR.text; g.fillText(cent(p), right + 5, Y(p)); } }
+    ks.forEach((k, i) => { g.fillStyle = k[4] >= k[1] ? COLOR.up : COLOR.down; const x = i * c; g.fillRect(Math.round(x + c / 2), Y(k[2]), 1, Math.max(1, Y(k[3]) - Y(k[2]))); g.fillRect(x + c * 0.15, Math.min(Y(k[1]), Y(k[4])), Math.max(1, c * 0.7), Math.max(1, Math.abs(Y(k[1]) - Y(k[4])))); });
+    if (start && start <= hi && start >= lo) { g.strokeStyle = "#e8dfae"; g.setLineDash([4, 4]); g.beginPath(); g.moveTo(0, Y(start)); g.lineTo(right, Y(start)); g.stroke(); g.setLineDash([]); }
+    g.fillStyle = COLOR.up; g.fillRect(right, Y(now) - 9, W - right, 18); g.fillStyle = "#061014"; g.fillText(cent(now), right + 5, Y(now));
+    g.fillStyle = COLOR.bright; g.fillText(name + " / USDC", 8, 13); if (start) { const d = (now / start - 1) * 100; g.fillText("вошли " + cent(start), 118, 13); g.fillStyle = d < 0 ? COLOR.down : COLOR.up; g.fillText((d > 0 ? "+" : "") + num(d, d > -99 ? 0 : 2) + "%", 8, 31); }
+    // Where all went into dollars and where it came back.
+    for (const d of w.deals || []) if ((d.kind === "out" || d.kind === "in") && d.t >= from) { const i = ks.findIndex((k) => k[0] >= d.t); if (i < 0) continue; const x = i * c, y = Math.max(52, Y(ks[i][4])); g.fillStyle = d.kind === "out" ? COLOR.ma : "#ffffff"; g.beginPath(); if (d.kind === "out") { g.moveTo(x - 6, y - 16); g.lineTo(x + 6, y - 16); g.lineTo(x, y - 6); } else { g.moveTo(x - 6, y + 16); g.lineTo(x + 6, y + 16); g.lineTo(x, y + 6); } g.fill(); }
+    let last = -99; ks.forEach((k, i) => { const a = new Date(k[0]), m = a.getUTCMonth(); if (i && m !== new Date(ks[i - 1][0]).getUTCMonth() && i * c - last > 44) { last = i * c; g.fillStyle = COLOR.text; g.fillText(MONTH[m] + (m ? "" : " " + a.getUTCFullYear()), last, H - 9); } });
+  });
+}

@@ -78,8 +78,10 @@ async function vaultCommand({ do: what, login, password, key, secret }) {
 const vaultState = () => ({ ...vault.view(), ...(vault.open ? exchange : {}) });
 
 const token = randomBytes(16).toString("hex"), BINS = 24;
+// A page of the server that ran before this one has an old key and an old face: it sees another mark and loads itself anew.
+const boot = Date.now().toString(36);
 function state(place) {
-  if (!worlds[place]) return { place, closed: true, vault: vault.view() };
+  if (!worlds[place]) return { boot, place, closed: true, vault: vault.view() };
   const w = worlds[place], p = w.purse, symbol = p.c.symbol, e = p.engines.get(symbol), b = e?.broker, v = e?.view || null, pic = w.picture(symbol), price = v?.price || pic.price, from = v?.from, to = v?.to;
   const near = (l, sign) => { const out = new Array(BINS).fill(0), step = (sign > 0 ? to - price : price - from) / BINS; for (const [q, s] of l) { const i = Math.floor((q - price) * sign / step); if (i >= 0 && i < BINS) out[i] += q * s; } return out; };
   return { place, config: p.c, coins: p.coins, error: w.error, loading: loading.text, age: place === "offline" ? null : w.at ? Date.now() - w.at : null, net: w.net || null, wealth: w.balance?.equity ?? null, now: place === "offline" ? w.now : null, speed: w.speed, price,
@@ -122,7 +124,7 @@ async function chart(place, tf) {
   if (place !== "offline") return out(await keep([w.net, symbol, tf].join(), tf < 15 ? 1500 : 4000, () => w.api.candles(symbol, TF[tf], 700)));
   if (tf < 15) throw Error("В истории свечи от 15 минут");
   const all = w.data.get(symbol + w.purse.c.tf)?.candles || []; let lo = 0, hi = all.length; while (lo < hi) { const m = lo + hi >> 1; if (all[m].t + BASE <= w.now) lo = m + 1; else hi = m; }
-  const part = all.slice(Math.max(0, lo - 700 * tf / 15), lo); return { ...out(gather(isPair(symbol) ? drawn(part) : part, tf * 60000, true).slice(-700), true), ...(isPair(symbol) ? { track: trackOf() } : {}) };
+  const part = all.slice(Math.max(0, lo - 700 * tf / 15), lo); return { ...out(gather(isPair(symbol) ? drawn(part) : part, tf * 60000, true).slice(-700), true), ...(isPair(symbol) ? { track: trackOf(), dollars: [(k) => k.c * k.v, (k) => k.v].map((price) => gather(drawn(part.map((k) => { const c = price(k); return { t: k.t, o: c, h: c, l: c, c }; })), tf * 60000, true).slice(-700).map((k) => [k.t, k.o, k.h, k.l, k.c])) } : {}) };
 }
 async function flow(place) {
   const w = worlds[place], symbol = w.purse.c.symbol; if (place === "offline") throw Error("В истории стакана нет");

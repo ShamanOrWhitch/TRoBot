@@ -32,8 +32,10 @@ export class Offline {
   get way() { const c = this.purse.c; return { grid: c.mode === "wide" || c.mode === "range", cash: c.cash && c.mode !== "hold", shape: c.shape, step: c.step }; }
   // The coin may have been changed in the settings and not by the list.
   match() { const pair = isPair(this.purse.c.symbol); if (pair !== !!this.couple) { this.finish("прервана"); this.couple = pair ? new Couple() : null; this.ci = 0; if (pair) this.now = Math.max(this.now, this.first()); this.lives.clear(); } }
+  // The prices of the pair are read before START too: without them the picture is empty (27.12.2026, the owner: "the chart does not load").
+  source() { const s = this.purse.c.symbol; return this.data.get(s + this.purse.c.tf) || (() => { const c = this.history.candles(s); if (!(c[0]?.v > 0)) throw Error("Нажми ОБНОВИТЬ ИСТОРИЮ: нужны цены в долларах"); const x = prepare(c, this.purse.c.tf); this.data.set(s + this.purse.c.tf, x); return x; })(); }
   stepPair() {
-    const s = this.purse.c.symbol, d = this.data.get(s + this.purse.c.tf) || (() => { const c = this.history.candles(s); if (!(c[0]?.v > 0)) throw Error("Нажми ОБНОВИТЬ ИСТОРИЮ: нужны цены в долларах"); const x = prepare(c, this.purse.c.tf); this.data.set(s + this.purse.c.tf, x); return x; })(), C = d.candles; d.knows ||= knowledge(C, middles);
+    const d = this.source(), C = d.candles; d.knows ||= knowledge(C, middles);
     let i = this.ci ?? 0; if (!(C[i] && C[i].t + BASE > this.now && (!i || C[i - 1].t + BASE <= this.now))) { let lo = 0, hi = C.length; while (lo < hi) { const m = lo + hi >> 1; if (C[m].t + BASE <= this.now) lo = m + 1; else hi = m; } i = lo; }
     const k = C[i]; if (!k) return false; this.ci = i + 1; this.now = k.t + BASE; const A = k.v, P = k.c * A, w = this.couple;
     if (!w.begun) w.begin(this.now, P, A, this.purse.c.dollars); else w.step(this.now, P, A, { ...d.knows(this.now, Math.round(200 * 0.1 ** this.purse.c.sense)), ratio: C[i - 1].c }, this.way); return true;
@@ -72,7 +74,7 @@ export class Offline {
           while (on && this.now < until && Date.now() - t < 700 && this.purse.c.running) { on = this.step(); this.follow(); }
           this.error = null; if (!on) { this.purse.set({ running: false }); this.error = "История кончилась"; this.finish("до конца"); } else if (!this.purse.c.running) this.finish("деньги кончились");
           this.save();
-        } else if (!this.couple) for (const [s, e] of this.purse.engines) if (!this.lives.has(s)) { this.life(s, e); await sleep(20); }
+        } else if (this.couple) this.source(); else for (const [s, e] of this.purse.engines) if (!this.lives.has(s)) { this.life(s, e); await sleep(20); }
       } catch (e) { this.error = e.message; if (this.purse.c.running) this.purse.set({ running: false }); }
       await sleep(Math.max(20, 200 - (Date.now() - t)));
     }

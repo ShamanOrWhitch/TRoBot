@@ -26,7 +26,8 @@ function paintChart(s) {
   drawHand(s);
   $("side").hidden = s.place === "offline" || !Chart.parts.flow;
   const { g, W, H } = sized($("crt")), off = s.place === "offline", d = Chart.data, fits = d && d.place === s.place && d.symbol === s.config.symbol && d.tf === Chart.tf, all = fits ? d.candles : [];
-  if (all.length < 2) { g.fillStyle = COLOR.up; g.fillText(Chart.error || s.error || (off ? "НЕТ ИСТОРИИ: нажми СКАЧАТЬ" : "ЖДУ РЫНОК…"), 20, 28); if (!$("side").hidden) paintFlow(); return; }
+  $("dollars").hidden = !s.couple; document.body.classList.toggle("couple", !!s.couple);
+  if (all.length < 2) { g.fillStyle = COLOR.up; g.fillText(Chart.error || s.error || (off ? !fits ? "ОТКРЫВАЮ ИСТОРИЮ…" : "НЕТ ИСТОРИИ: нажми ОБНОВИТЬ ИСТОРИЮ" : "ЖДУ РЫНОК…"), 20, 28); if (!$("side").hidden) paintFlow(); return; }
   Chart.count = Math.max(6, Math.min(all.length, Chart.count)); Chart.off = Math.max(0, Math.min(all.length - Chart.count, Chart.off));
   const end = all.length - Math.round(Chart.off), start = Math.max(0, end - Math.round(Chart.count)), ks = all.slice(start, end), closes = all.map((k) => k[4]);
   const right = W - 74, low = ["rsi", "cmo"].filter((p) => Chart.parts[p]), band = Math.min(96, Math.round(H * 0.17)), bottom = H - 22 - low.length * band, w = (right - 34) / ks.length, X = (i) => i * w + w / 2;
@@ -103,7 +104,7 @@ function paintChart(s) {
     const t = `${c.d} ${MONTH[c.m]}${Chart.tf < 1440 ? " " + c.hm : ""}`, wide = g.measureText(t).width + 12, x = Math.max(0, Math.min(right - wide, X(over) - wide / 2)); g.fillStyle = COLOR.bright; g.fillRect(x, H - 20, wide, 19); g.fillStyle = COLOR.back; g.fillText(t, x + 6, H - 10);
   }
   if (!$("side").hidden) paintFlow();
-  drawTrack(d.track, s);
+  drawTrack(d.track, s); drawDollars(d.dollars, s, ks[0][0], ks.at(-1)[0]);
 }
 
 /* The clusters: at each price of a candle, how much was bought (green) and sold (red) there. The longest row of the candle
