@@ -154,5 +154,5 @@ addEventListener("DOMContentLoaded", () => {
   el.addEventListener("wheel", (e) => { e.preventDefault(); const p = spot(e).x / Math.max(1, el.clientWidth - 74), old = Chart.count; Chart.count = Math.max(20, Math.min(Chart.data?.candles.length || 300, old * (e.deltaY > 0 ? 1.15 : 1 / 1.15))); Chart.off = Math.max(0, Chart.off + (old - Chart.count) * (1 - p)); again(); }, { passive: false });
   el.addEventListener("dblclick", () => { Chart.count = 120; Chart.off = 0; again(); });
   (async function loop() { await fetchChart(); setTimeout(loop, place === "offline" ? last?.config.running ? 400 : 1500 : 2000); })();
-  (async function loop() { await fetchFlow(); setTimeout(loop, 700); })();
+  (async function loop() { await fetchFlow(); setTimeout(loop, Chart.flow?.wire ? 250 : 700); })();
 });

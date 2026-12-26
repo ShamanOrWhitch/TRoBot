@@ -171,5 +171,5 @@ export class Real extends Online {
     return bad;
   }
   /** Leaving: nothing new may open behind our back. The stops stay at the exchange. */
-  async leave() { this.over = true; this.purse.set({ running: false }); this.turn = (this.turn || 0) + 1; for (const { b } of this.brokers) b.cancel((o) => !o.reduce); for (const { symbol, b } of this.brokers) for (const o of [...b.gone]) { await this.account.cancel(symbol, o.link).catch(() => {}); b.gone = b.gone.filter((q) => q !== o); } this.save(true); }
+  async leave() { this.over = true; this.feed?.stop(); this.purse.set({ running: false }); this.turn = (this.turn || 0) + 1; for (const { b } of this.brokers) b.cancel((o) => !o.reduce); for (const { symbol, b } of this.brokers) for (const o of [...b.gone]) { await this.account.cancel(symbol, o.link).catch(() => {}); b.gone = b.gone.filter((q) => q !== o); } this.save(true); }
 }

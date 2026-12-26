@@ -12,6 +12,7 @@ import { Online } from "./core/online.mjs";
 import { TRADED } from "./core/engine.mjs";
 import { nameOf, read } from "./core/figures.mjs";
 import { ODDS } from "./core/odds.mjs";
+import { Feed, STREAMS } from "./core/stream.mjs";
 import { Vault } from "./core/vault.mjs";
 
 const here = new URL("./", import.meta.url), port = Number(process.env.TROBOT_PORT) || 8377, dir = process.env.TROBOT_DATA || fileURLToPath(new URL("data", here));
@@ -19,7 +20,7 @@ mkdirSync(dir, { recursive: true });
 const log = (name) => (e) => { try { appendFileSync(join(dir, name + "-operations.jsonl"), JSON.stringify({ at: Date.now(), ...e }) + "\n"); } catch (x) { console.error(x.message); } };
 const keeper = (name) => { let last = 0; return (now) => { if (!now && Date.now() - last < 1500) return; last = Date.now(); try { writeSafe(join(dir, (worlds[name].file || name) + ".json"), JSON.stringify(worlds[name].state()), true); } catch (e) { worlds[name].error = "Не могу записать на диск: " + e.message; } }; };
 const api = new Bybit(), history = new History(join(dir, "history"), api), save = { online: keeper("online"), offline: keeper("offline"), real: keeper("real") }, worlds = {};
-worlds.online = new Online(api, readSafe(join(dir, "online.json")), log("online"), save.online);
+worlds.online = new Online(api, readSafe(join(dir, "online.json")), log("online"), save.online); worlds.online.feed = new Feed(api, STREAMS.live);
 worlds.offline = new Offline(history, readSafe(join(dir, "offline.json")), log("offline"), save.offline);
 const loading = { text: null };
 async function fetchHistory(list) {
@@ -35,7 +36,7 @@ function connect(key, seen) {
   if (worlds.real) return;
   const account = new Account(key), file = `real-${key.net}-${createHash("sha256").update(key.key).digest("hex").slice(0, 8)}`, name = "real";
   const market = key.net === "testnet" ? new Bybit({ net: "testnet" }) : api, w = new Real(market, account, readSafe(join(dir, file + ".json")), log(file), (now) => worlds.real === w && save.real(now));
-  Object.assign(w, { file, net: key.net, rights: seen?.rights || null }); worlds[name] = w; account.clock().catch(() => {}).then(() => w.run());
+  Object.assign(w, { file, net: key.net, rights: seen?.rights || null, feed: new Feed(market, key.net === "testnet" ? STREAMS.testnet : STREAMS.live) }); worlds[name] = w; account.clock().catch(() => {}).then(() => w.run());
 }
 async function disconnect() { const w = worlds.real; if (w) { await w.leave(); worlds.real = null; } }
 async function readExchange(key = vault.key) {
@@ -97,8 +98,9 @@ async function chart(place, tf) {
 }
 async function flow(place) {
   const w = worlds[place], symbol = w.purse.c.symbol; if (place === "offline") throw Error("В истории стакана нет");
-  const [book, trades, d] = await keep(["flow", w.net, symbol].join(), 400, () => Promise.all([w.api.book(symbol), w.api.trades(symbol), w.data.get(symbol)]));
-  return { symbol, tick: d?.rules?.tick || null, b: book.b.slice(0, 300), a: book.a.slice(0, 300), trades: trades.slice(0, 600).map((t) => [t.time, t.price, t.size, t.side === "Buy" ? 1 : 0]) };
+  const key = ["flow", place, w.net, symbol].join(), fast = kept.get(key)?.wire;
+  const [{ book, trades, wire }, d] = await keep(key, fast ? 100 : 400, () => Promise.all([w.look(symbol), w.data.get(symbol)])); if (kept.has(key)) kept.get(key).wire = wire;
+  return { symbol, wire, tick: d?.rules?.tick || null, b: book.b.slice(0, 300), a: book.a.slice(0, 300), trades: trades.slice(0, 600).map((t) => [t.time, t.price, t.size, t.side === "Buy" ? 1 : 0]) };
 }
 const files = { "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
 const server = createServer((q, r) => {

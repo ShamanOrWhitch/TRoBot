@@ -30,6 +30,11 @@ export class Online {
     }
     return d;
   }
+  // The open line first; when it is not good, the exchange is asked.
+  async look(symbol) {
+    const live = symbol === this.purse.c.symbol && !this.over ? await this.feed?.look(symbol) : null; if (live) return { ...live, wire: true };
+    const [book, trades] = await Promise.all([this.api.book(symbol), this.api.trades(symbol)]); return { book, trades, wire: false };
+  }
   async round(turn = this.turn = (this.turn || 0) + 1) {
     await this.wake();
     const p = this.purse, now = Date.now(), all = new Map((await this.api.tickers()).map((t) => [t.symbol, t])), view = p.c.symbol, bad = [];
@@ -39,7 +44,7 @@ export class Online {
     for (const symbol of new Set([view, ...p.engines.keys()])) try {
       const e = p.engines.get(symbol), t = all.get(symbol); if (!t) { bad.push(symbol + " нет на бирже"); continue; }
       const d = await this.load(symbol, p.c.tf, now); let book = { b: [[t.bid, 1e12]], a: [[t.ask, 1e12]] }, trades = [];
-      if (symbol === view) { [book, trades] = await Promise.all([this.api.book(symbol), this.api.trades(symbol)]); d.book = book; }
+      if (symbol === view) { ({ book, trades } = await this.look(symbol)); d.book = book; }
       if (turn !== this.turn) return;
       const mid = (book.a[0][0] + book.b[0][0]) / 2, k = d.candles.at(-1); d.price = mid; if (k) { k.c = mid; k.h = Math.max(k.h, mid); k.l = Math.min(k.l, mid); }
       if (!e || p.engines.get(symbol) !== e) continue;

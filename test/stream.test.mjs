@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Book, Stream } from "../core/stream.mjs";
+import { Online } from "../core/online.mjs";
+import { Book, Feed, Stream } from "../core/stream.mjs";
 import { Tape, readTape, sizeOf } from "../core/tape.mjs";
 
 const whole = { u: 10, b: [["1.1", "5"], ["1.0", "7"]], a: [["1.2", "3"], ["1.3", "9"]] };
@@ -42,4 +43,23 @@ test("the tape gives back what was written, second by second, also when the powe
     const raw = readFileSync(files[0]); writeFileSync(files[0], raw.subarray(0, raw.length - 40));
     const cut = [...readTape(files[0])]; assert.ok(cut.length >= 20, "only " + cut.length); assert.deepEqual(cut, want.slice(0, cut.length));
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+test("the desk reads the open line; when the line is bad it asks the exchange, and a gap in the trades is filled", async () => {
+  const made = []; class Fake { constructor() { this.readyState = 1; made.push(this); } send() {} close() { this.closed = true; } say(m) { this.onmessage({ data: JSON.stringify(m) }); } }
+  let asked = [], past = [{ id: "old", price: 1.1, size: 1, side: "Sell", time: 5 }, { id: "x", price: 1.2, size: 3, side: "Buy", time: 7 }];
+  const api = { book: async () => { asked.push("book"); return { b: [[1, 1]], a: [[2, 1]] }; }, trades: async () => { asked.push("trades"); return past; } };
+  const w = new Online(api, { coins: ["AUSDT", "BUSDT"], config: { symbol: "AUSDT" } }, () => {}, () => {}), feed = w.feed = new Feed(api, "x", { socket: Fake, fresh: 60 });
+  const snap = (s) => ({ topic: "orderbook.1000." + s, type: "snapshot", ts: 1, data: whole }), hear = (i) => { made[i].say(snap("AUSDT")); made[i].say({ topic: "publicTrade.AUSDT", data: [{ i: "x", p: "1.2", v: "3", S: "Buy", T: 7 }] }); };
+  try {
+    assert.equal((await w.look("AUSDT")).wire, false); assert.deepEqual(asked, ["book", "trades"]); asked = [];
+    hear(0); const l = await w.look("AUSDT"); assert.equal(l.wire, true); assert.deepEqual(l.book.b[0], [1.1, 5]); assert.deepEqual(l.trades.map((t) => t.id), ["x", "old"], "newest first, none twice");
+    await w.look("AUSDT"); assert.deepEqual(asked, ["trades"], "the past is asked for once"); asked = [];
+    assert.equal((await w.look("BUSDT")).wire, false, "a coin that is not on the screen does not take the line"); assert.equal(made.length, 1); asked = [];
+    made[0].say({ ...snap("AUSDT"), type: "delta", data: { u: 12, b: [], a: [] } }); assert.equal((await w.look("AUSDT")).wire, false, "a missed piece"); asked = [];
+    await new Promise((r) => setTimeout(r, 1100)); past = [{ id: "gap", price: 1, size: 1, side: "Buy", time: 9 }]; hear(1);
+    assert.deepEqual((await w.look("AUSDT")).trades.map((t) => t.id), ["gap", "x"]); assert.deepEqual(asked, ["trades"]);
+    await new Promise((r) => setTimeout(r, 90)); assert.equal((await w.look("AUSDT")).wire, false, "an old book is not shown as a live one");
+    w.purse.set({ symbol: "BUSDT" }); await w.look("BUSDT"); assert.ok(made[1].closed); assert.equal(made.length, 3); assert.equal(feed.symbol, "BUSDT");
+  } finally { feed.stop(); }
+  assert.ok(made.at(-1).closed);
 });
