@@ -6,7 +6,7 @@ import { IcebergWatch } from "./density.mjs";
 export const LATER = [1, 5, 15, 60];
 const MINUTE = 60000, AGAIN = 30 * MINUTE;
 export class IceEye {
-  constructor(symbol, { on = () => {}, part = 0.25, hits = 5, warm = 5, ...watch } = {}) { Object.assign(this, { symbol, on, part, hits, warm, minutes: [], watch: new IcebergWatch(watch), open: new Map(), past: new Map(), waiting: [] }); }
+  constructor(symbol, { on = () => {}, part = 0.25, hits = 5, warm = 5, times = 2, ...watch } = {}) { Object.assign(this, { symbol, on, part, hits, warm, minutes: [], watch: new IcebergWatch({ times, ...watch }), open: new Map(), past: new Map(), waiting: [] }); }
   /** Dollars traded in a usual minute: the mean of the last half an hour. */
   usual(t, trades) {
     const n = Math.floor(t / MINUTE), l = this.minutes; if (l.at(-1)?.n !== n) { l.push({ n, sum: 0 }); if (l.length > 31) l.shift(); }

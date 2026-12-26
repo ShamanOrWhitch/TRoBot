@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { IceEye, LATER } from "../core/ice.mjs";
 import { readTape } from "../core/tape.mjs";
 const dir = process.argv[2] || process.env.TROBOT_TAPE || fileURLToPath(new URL("../data/tape", import.meta.url));
-const kinds = [3, 6].flatMap((times) => [0.1, 0.25, 1].map((part) => ({ times, part, list: [] }))); let seconds = 0;
+const kinds = [2, 3, 6].flatMap((times) => [0.1, 0.25, 1].map((part) => ({ times, part, list: [] }))); let seconds = 0;
 for (const symbol of readdirSync(dir)) {
   const eyes = kinds.map((k) => new IceEye(symbol, { times: k.times, part: k.part, on: (what, e) => what === "new" && k.list.push(e) }));
   for (const f of readdirSync(join(dir, symbol)).sort()) for (const s of readTape(join(dir, symbol, f))) { seconds += 1; for (const e of eyes) e.second(s.t, s.book, s.trades, s.peak); }

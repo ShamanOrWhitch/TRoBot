@@ -53,7 +53,7 @@ test("the recording: off until asked, goes on after a restart, stops on a full d
     const v = r.view("AUSDT"); assert.equal(v.here.length, 1); assert.equal(v.list[0].price, 10); assert.equal(r.seconds, 12);
     const tape = join(dir, "tape", "AUSDT"); await r.close(); r.save();
     const rows = [...readTape(join(tape, readdirSync(tape)[0]))]; assert.equal(rows.length, 12); assert.deepEqual(rows.filter((x) => x.peak).map((x) => x.peak), [{ b: [[10, 700]], a: [] }], "seven hundred stood there for a moment"); assert.equal(readFileSync(join(dir, "ice.jsonl"), "utf8").trim().split("\n").length, 1);
-    r = make(); clearInterval(r.clock); assert.equal(made.length, 2, "it was on, so it goes on"); assert.equal(r.view("AUSDT").list.length, 1); assert.equal(r.seconds, 12);
+    r = make(); clearInterval(r.clock); assert.equal(made.length, 2, "it was on, so it goes on"); assert.equal(r.view("AUSDT").list.length, 1); assert.equal(r.view("AUSDT").list[0].cut, true, "it does not stand for ever"); assert.equal(r.seconds, 12);
     free = 1e9; assert.equal(r.full(), true); assert.equal(r.view("AUSDT").live, false); assert.match(r.view("AUSDT").error, /меньше 2 ГБ/);
     free = 1e12; r.set(true); clearInterval(r.clock); assert.equal(made.length, 3); r.tapes.get("AUSDT").second = () => { throw Error("диск пропал"); }; r.stream.books.get("AUSDT").ready = true; r.second(); assert.match(r.view("AUSDT").error, /диск пропал/); await r.close();
     r = new Recorder({ file: join(dir, "none.json"), journal: join(dir, "ice.jsonl"), dir: join(dir, "tape.json", "x"), socket: Fake }); r.set(true); assert.match(r.view("AUSDT").error, /не началась/); await r.close();

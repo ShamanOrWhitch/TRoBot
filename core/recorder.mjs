@@ -10,11 +10,13 @@ export const COINS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "ADAUSDT", "DO
 export class Recorder {
   constructor({ file, journal, dir, socket = globalThis.WebSocket, url, free = freeOf, eye = {} }) {
     const s = readSafe(file) || {}; Object.assign(this, { file, journal, socket, url, free, eye, on: s.on === true, coins: Array.isArray(s.coins) && s.coins.length ? s.coins : COINS, dir: s.dir || dir, mb: s.mb > 0 ? s.mb : 10000, seconds: s.seconds || 0, error: null, before: 0, list: [] });
-    this.tapes = new Map(); this.recall(); if (this.on) this.open();
+    this.tapes = new Map(); this.recall(); this.lose(); if (this.on) this.open();
   }
   save() { const { on, coins, dir, mb, seconds } = this; try { writeSafe(this.file, JSON.stringify({ on, coins, dir, mb, seconds })); } catch (e) { this.error = e.message; } }
   // Two lines for each iceberg: when it was noticed, and when all its minutes are known. The last word counts.
   recall() { const m = new Map(); try { for (const row of readFileSync(this.journal, "utf8").split("\n")) try { const e = JSON.parse(row); m.set(e.id, e); } catch { /* a half of a line */ } } catch { /* the first time */ } this.list = [...m.values()].slice(-5000); }
+  // Nobody has looked any more: how such an iceberg ended is not known.
+  lose() { for (const e of this.list) if (!e.end) { e.end = Math.max(e.t, this.last || 0); e.cut = true; } }
   note(what, e) { if (what === "new") { this.list.push(e); if (this.list.length > 5000) this.list.shift(); } try { appendFileSync(this.journal, JSON.stringify(e) + "\n"); } catch (x) { this.error = x.message; } }
   set(on) { if (on === this.on && !!this.stream === on) return; this.on = on; this.save(); if (on) this.open(); else this.close(); }
   open() {
@@ -50,7 +52,7 @@ export class Recorder {
     if (why) this.fail(why); return !!why;
   }
   fail(why) { this.close(); this.error = why; }
-  close() { clearInterval(this.clock); this.stream?.stop(); this.stream = null; return Promise.all([...this.tapes.values()].map((t) => { this.before += t.bytes; const end = t.close(); t.bytes = 0; return end; })); }
+  close() { clearInterval(this.clock); this.stream?.stop(); this.stream = null; this.lose(); return Promise.all([...this.tapes.values()].map((t) => { this.before += t.bytes; const end = t.close(); t.bytes = 0; return end; })); }
   view(symbol) {
     const say = ({ id, after, mid, ...e }) => ({ ...e, m15: after[15] ?? null });
     return { on: this.on, live: !!this.stream && Date.now() - (this.last || this.since) < 15000, coins: this.coins, gb: this.bytes / 1e9, hours: this.seconds / 3600, error: this.error, list: this.list.slice(-14).reverse().map(say), here: this.list.filter((e) => e.symbol === symbol).slice(-60).map(say), score: [5, 15, 60].map((m) => score(this.list, m)) };
