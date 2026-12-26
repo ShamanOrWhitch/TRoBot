@@ -81,7 +81,7 @@ const token = randomBytes(16).toString("hex"), BINS = 24;
 // A page of the server that ran before this one has an old key and an old face: it sees another mark and loads itself anew.
 const boot = Date.now().toString(36);
 function state(place) {
-  if (!worlds[place]) return { boot, place, closed: true, vault: vault.view() };
+  if (!worlds[place]) return { place, closed: true, vault: vault.view() };
   const w = worlds[place], p = w.purse, symbol = p.c.symbol, e = p.engines.get(symbol), b = e?.broker, v = e?.view || null, pic = w.picture(symbol), price = v?.price || pic.price, from = v?.from, to = v?.to;
   const near = (l, sign) => { const out = new Array(BINS).fill(0), step = (sign > 0 ? to - price : price - from) / BINS; for (const [q, s] of l) { const i = Math.floor((q - price) * sign / step); if (i >= 0 && i < BINS) out[i] += q * s; } return out; };
   return { place, config: p.c, coins: p.coins, error: w.error, loading: loading.text, age: place === "offline" ? null : w.at ? Date.now() - w.at : null, net: w.net || null, wealth: w.balance?.equity ?? null, now: place === "offline" ? w.now : null, speed: w.speed, price,
@@ -152,12 +152,12 @@ const server = createServer((q, r) => {
   if (q.method === "GET" && cell) { try { if (!worlds[cell[1]]) throw Error("Нет входа"); return send(200, JSON.stringify(clusters(cell[1], new URL(q.url, "http://x").searchParams))); } catch (e) { return send(400, JSON.stringify({ error: e.message })); } }
   if (q.method === "GET" && q.url === "/api/solana") return send(200, JSON.stringify(solana()));
   if (q.method === "GET" && q.url === "/api/vault") return send(200, JSON.stringify(vaultState()));
-  if (q.method === "GET" && /^\/api\/(online|offline|real)$/.test(q.url)) return send(200, JSON.stringify(state(place)));
+  if (q.method === "GET" && /^\/api\/(online|offline|real)$/.test(q.url)) return send(200, JSON.stringify({ boot, ...state(place) }));
   if (q.method === "POST" && /^\/api\/(online|offline|real|vault|solana)$/.test(q.url)) {
     if (q.headers["x-trobot"] !== token) return send(403, '{"error":"Обнови страницу"}');
     let text = "";
     q.on("data", (d) => { text += d; if (text.length > 4096) q.destroy(); });
-    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } const o = JSON.parse(text); if (place === "offline" && o.do === "coin") { await another(String(o.symbol || "").toUpperCase(), o.day); return send(200, JSON.stringify(state(place))); } if (place === "solana") { const { do: what, address, pool, width, rule, shape, step, cash, money, id } = JSON.parse(text); if (what === "address") orca.set(address); else if (what === "look") { orca.look(); collector.look(); } else if (what === "start") await collector.start({ pool, width, rule, shape, step, cash: cash === true, money }); else if (what === "stop") collector.stop(id); else if (what === "forget") orca.forget(); else throw Error("Неизвестная команда"); return send(200, JSON.stringify(solana())); } command(place, JSON.parse(text)); send(200, JSON.stringify(state(place))); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
+    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } const o = JSON.parse(text); if (place === "offline" && o.do === "coin") { await another(String(o.symbol || "").toUpperCase(), o.day); return send(200, JSON.stringify({ boot, ...state(place) })); } if (place === "solana") { const { do: what, address, pool, width, rule, shape, step, cash, money, id } = JSON.parse(text); if (what === "address") orca.set(address); else if (what === "look") { orca.look(); collector.look(); } else if (what === "start") await collector.start({ pool, width, rule, shape, step, cash: cash === true, money }); else if (what === "stop") collector.stop(id); else if (what === "forget") orca.forget(); else throw Error("Неизвестная команда"); return send(200, JSON.stringify(solana())); } command(place, JSON.parse(text)); send(200, JSON.stringify({ boot, ...state(place) })); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
     return;
   }
   send(404, "{}");
