@@ -4,8 +4,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), BAR = 9e5, EIGHT = 
 /* The live market. The coin on the screen is read with its book and trades; the other coins of the basket need only their
    price, their candles and their days. */
 export class Online {
-  constructor(api, saved, log, save) { Object.assign(this, { api, save, error: null, at: 0, coins: [], leaders: [], scanning: false, data: new Map(), seen: Number(saved?.at) || 0 }); this.purse = new Purse(saved, log); }
+  constructor(api, saved, log, save) { Object.assign(this, { api, save, log, error: null, at: 0, coins: [], leaders: [], scanning: false, data: new Map(), seen: Number(saved?.at) || 0 }); this.purse = new Purse(saved, log); }
   state() { return { ...this.purse.save(), at: this.at || this.seen }; }
+  /** A clean sheet: the settings stay, the money begins anew. A round that is on its way is given up. */
+  restart(funds) { this.turn = (this.turn || 0) + 1; this.purse = new Purse({ config: { ...this.purse.c, funds: funds || this.purse.c.funds }, coins: this.purse.coins }, this.log); this.seen = 0; this.error = null; }
   /* The computer was off, the market was not. The orders that stood would have gone on standing at the exchange, so the
      missed candles are lived through before anything else. */
   async wake() {

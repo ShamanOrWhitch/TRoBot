@@ -69,3 +69,8 @@ test("a market that falls silent half way does not hold the bot for ever, and a 
   await assert.rejects(w.guarded(20), /замолчала/); assert.equal(w.at, 0); silent = false; await w.guarded(1000); const at = w.at; assert.ok(at > 0 && asked === 2);
   w.at = 1; late([]); await new Promise((r) => setTimeout(r, 10)); assert.equal(w.at, 1, "the abandoned round went on");
 });
+
+test("a clean sheet: the money begins anew, the settings stay, the bot does not run by itself", () => {
+  const w = new Online({}, { coins: ["AUSDT"], config: { funds: 200, symbol: "AUSDT", mode: "range" } }, () => {}, () => {}), b = w.purse.engines.get("AUSDT").broker; w.purse.set({ running: true }); Object.assign(b, { qty: 5, avg: 1, cash: -30, price: 1 }); w.restart(20);
+  assert.equal(w.purse.equity(), 20); assert.equal(w.purse.held, false); assert.equal(w.purse.c.mode, "range"); assert.equal(w.purse.c.running, false); w.restart(); assert.equal(w.purse.c.funds, 20);
+});

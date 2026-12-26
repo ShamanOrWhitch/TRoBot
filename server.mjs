@@ -63,7 +63,7 @@ function state(place) {
     fills: [...p.engines].flatMap(([s, x]) => x.broker.fills.slice(-12).map((o) => ({ symbol: s, ...o }))).sort((x, y) => y.time - x.time).slice(0, 14),
     scan: { coins: (place === "real" ? worlds.online : w).coins, leaders: (place === "real" ? worlds.online : w).leaders, busy: !!w.scanning, history: place === "offline" ? p.active.filter((s) => !history.has(s)) : [] } };
 }
-function command(place, { do: what, patch, side, all, day, speed, sure }) {
+function command(place, { do: what, patch, side, all, day, speed, sure, funds }) {
   if (!worlds[place]) throw Error("Сначала войди и введи ключ биржи");
   const w = worlds[place], p = w.purse;
   if (what === "set") { if (place === "real" && patch?.running === true && !p.c.running) { if (sure !== true) throw Error("Нужно подтверждение"); w.start(); } p.set(patch || {}); }
@@ -71,7 +71,11 @@ function command(place, { do: what, patch, side, all, day, speed, sure }) {
   else if (what === "flat") p.flat("Стоп-кран");
   else if (what === "scan" && place === "online") w.scan();
   else if (what === "history") fetchHistory([...new Set([...p.active, p.c.symbol])]);
-  else if (what === "restart" && place === "offline") w.restart(day);
+  else if (what === "restart" && place !== "real") {
+    // What has been earned and lost is not thrown away: it goes to the archive.
+    mkdirSync(join(dir, "archive"), { recursive: true }); writeSafe(join(dir, "archive", place + "-" + new Date().toISOString().slice(0, 19).replace(/:/g, "-") + ".json"), JSON.stringify(w.state()));
+    if (place === "offline") w.restart(day); else w.restart(Number.isFinite(funds) && funds >= 5 && funds <= 1e6 ? funds : 0);
+  }
   else if (what === "speed" && place === "offline") w.speed = clamp(speed, w.speed);
   else throw Error("Неизвестная команда");
   save[place](true);

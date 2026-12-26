@@ -23,7 +23,7 @@ function draw(s) {
     for (const id of ["top", "mode", "net", "account", "orders", "fills", "hint", "lamps"]) $(id).textContent = ""; $("basket").replaceChildren(); $("now").textContent = s.vault.open ? "Введи ключ биржи в разделе «Вход и биржа»." : "Биржа заперта. Войди в разделе «Вход и биржа»."; closedChart($("now").textContent); return;
   }
   const c = s.config, v = s.view, a = s.account, k = v?.s, off = place === "offline";
-  document.body.classList.toggle("off", off); $("time").hidden = !off; $("desert").hidden = off || place === "real"; $("autobox").hidden = c.mode !== "auto";
+  document.body.classList.toggle("off", off); $("time").hidden = !off; $("desert").hidden = off || place === "real"; $("anew").hidden = place !== "online"; $("autobox").hidden = c.mode !== "auto";
   each("[data-place]", (b) => { b.classList.toggle("on", b.dataset.place === place); b.setAttribute("aria-pressed", b.dataset.place === place); });
   each("[data-set]", (b) => { const [key, val] = b.dataset.set.split("="), on = c[key] === val; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
   show($("top"), [[[coin(c.symbol), "b"], " " + price(s.price)], off ? new Date(s.now).toLocaleDateString("ru-RU", { timeZone: "UTC" }) : s.age === null ? "жду рынок…" : num(s.age / 1000, 0) + " с назад"]);
@@ -64,6 +64,11 @@ $("run").onclick = async () => {
   ready = 0; await act({ do: "set", patch: { running: true }, sure: true });
 };
 $("flat").onclick = () => last && !last.closed && act({ do: "flat" });
+let anew = 0;
+$("anew").onclick = async () => {
+  if (Date.now() - anew > 6000) { anew = Date.now(); $("anew").textContent = "СЧЁТ С НУЛЯ? ЕЩЁ РАЗ"; setTimeout(() => { $("anew").textContent = "НАЧАТЬ ЗАНОВО"; }, 6000); return; }
+  anew = 0; $("anew").textContent = "НАЧАТЬ ЗАНОВО"; const f = Number($("form").elements.funds.value.replace(",", ".")); if (await act({ do: "restart", funds: f })) { touched = false; draw(last); }
+};
 $("scan").onclick = () => act({ do: "scan" });
 $("load").onclick = () => act({ do: "history" });
 $("restart").onclick = () => act({ do: "restart", day: $("day").value });
