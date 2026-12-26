@@ -6,9 +6,12 @@ const both = (x, names) => x ? `${many(x[0])} ${names[0]} + ${many(x[1])} ${name
 /* Tokens first: the owner gathers ATLAS and POLIS, the dollar is only a small word at the end. */
 function drawSolana(s) {
   drawOwn(s.own); const total = new Map(), add = (x) => { for (const l of [x.have, x.fee]) if (l) x.names.forEach((n, i) => total.set(n, (total.get(n) || 0) + l[i])); }, got = new Map(); s.list.forEach((x) => { add(x); if (x.past) x.names.forEach((n, i) => got.set(n, (got.get(n) || 0) + x.past.all[i])); });
+  // What has come on top of what was put in: inside now, gathered and taken back, less everything that was ever put.
+  const more = new Map(); if (!s.left && s.list.length && s.list.every((x) => x.past && x.fee)) for (const x of s.list) x.names.forEach((n, i) => more.set(n, (more.get(n) || 0) + x.have[i] + x.fee[i] + x.past.all[i] + x.past.out[i] - x.past.put[i]));
   const words = (m) => [...m].map(([n, v]) => many(v) + " " + n).join(" + "), dollars = s.list.reduce((a, x) => a + (x.worth || 0) + (x.feeWorth || 0), 0), old = s.age !== null && s.age > 1800000;
   $("solSum").textContent = s.list.length ? (s.left ? "Собрано, ещё считаю: " : "Собрано за всё время: ") + words(got) : s.address ? "Позиций Orca не видно" : "Позиции Orca";
   $("solAll").textContent = s.list.length ? `Сейчас внутри и ждёт сбора: ${words(total)} · ${usd(dollars)}` + (s.left ? ` · читаю историю, осталось ${s.left} записей` : "") : "";
+  $("solMore").textContent = more.size ? "Прибавилось к вложенному: " + [...more].map(([n, v]) => (v < 0 ? "−" : "+") + many(Math.abs(v)) + " " + n).join(", ") : "";
   $("solNote").textContent = s.error ? "Не вышло: " + s.error + ". Повторю сам." : s.busy && !s.list.length ? "Читаю…" : s.age === null ? "" : (s.age < 90000 ? "только что" : num(s.age / 60000, 0) + " мин назад") + " · " + s.address; $("solNote").className = s.error || old ? "bad" : "";
   $("solLook").hidden = !s.address; $("solLook").disabled = s.busy; $("solForget").hidden = !s.address; $("solForm").classList.toggle("small", !!s.address);
   const v = JSON.stringify(s.list); if ($("solList").dataset.v === v) return; $("solList").dataset.v = v;
