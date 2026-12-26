@@ -1,7 +1,7 @@
 "use strict";
 /* The picture: candles with prices and time, the indicators under them, and the order book with the tape beside them.
    The scale of the picture is the owner's; the candles the bot decides by are set apart, in the fine settings. */
-const Chart = { tf: 60, parts: { ma: true, figs: true, vol: true, rsi: true, cmo: false, walls: true, flow: true }, step: 1, count: 120, off: 0, data: null, flow: null, state: null, at: null, busy: false, error: "" };
+const Chart = { tf: 60, parts: { ma: true, figs: true, vol: true, rsi: true, cmo: false, walls: true, flow: true, cells: false }, step: 1, count: 120, off: 0, data: null, flow: null, state: null, at: null, busy: false, error: "" };
 try { const k = JSON.parse(localStorage.getItem("trobot-chart")); if (k) { if ([1, 5, 15, 60, 240, 1440].includes(k.tf)) Chart.tf = k.tf; if ([1, 5, 10, 50].includes(k.step)) Chart.step = k.step; for (const p in Chart.parts) if (typeof k.parts?.[p] === "boolean") Chart.parts[p] = k.parts[p]; } } catch { /* the first time */ }
 const COLOR = { up: "#3dff7c", down: "#ff5a36", grid: "#12302f", text: "#8fb8a8", bright: "#e8dfae", ma: "#ffc14a", slow: "#5cc8ff", back: "#061014" };
 const MONTH = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
@@ -21,13 +21,13 @@ function closedChart(text) { Chart.data = Chart.flow = null; $("side").hidden = 
 function paintChart(s) {
   Chart.state = s;
   each("[data-tf]", (b) => { const on = Number(b.dataset.tf) === Chart.tf; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); b.disabled = s.place === "offline" && Number(b.dataset.tf) < 15; });
-  each("[data-part]", (b) => { const on = Chart.parts[b.dataset.part]; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); b.hidden = s.place === "offline" && ["flow", "walls"].includes(b.dataset.part); });
+  each("[data-part]", (b) => { const on = Chart.parts[b.dataset.part]; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); b.hidden = s.place === "offline" && ["flow", "walls", "cells"].includes(b.dataset.part); });
   each("[data-step]", (b) => { const on = Number(b.dataset.step) === Chart.step; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
   drawHand(s);
   $("side").hidden = s.place === "offline" || !Chart.parts.flow;
   const { g, W, H } = sized($("crt")), off = s.place === "offline", d = Chart.data, fits = d && d.place === s.place && d.symbol === s.config.symbol && d.tf === Chart.tf, all = fits ? d.candles : [];
   if (all.length < 2) { g.fillStyle = COLOR.up; g.fillText(Chart.error || s.error || (off ? "НЕТ ИСТОРИИ: нажми СКАЧАТЬ" : "ЖДУ РЫНОК…"), 20, 28); if (!$("side").hidden) paintFlow(); return; }
-  Chart.count = Math.max(20, Math.min(all.length, Chart.count)); Chart.off = Math.max(0, Math.min(all.length - Chart.count, Chart.off));
+  Chart.count = Math.max(6, Math.min(all.length, Chart.count)); Chart.off = Math.max(0, Math.min(all.length - Chart.count, Chart.off));
   const end = all.length - Math.round(Chart.off), start = Math.max(0, end - Math.round(Chart.count)), ks = all.slice(start, end), closes = all.map((k) => k[4]);
   const right = W - 74, low = ["rsi", "cmo"].filter((p) => Chart.parts[p]), band = Math.min(96, Math.round(H * 0.17)), bottom = H - 22 - low.length * band, w = (right - 34) / ks.length, X = (i) => i * w + w / 2;
   // The price scale is made by the candles; the bot's own lines may widen it a little, never squeeze them.
@@ -37,6 +37,10 @@ function paintChart(s) {
   // Prices.
   const step = niceStep(span, room / 46), n = places(step), fix = (p) => p.toFixed(Math.max(n, 0)), now = s.price ?? closes.at(-1), nowY = Math.max(10, Math.min(bottom - 8, y(now)));
   g.lineWidth = 1; for (let p = Math.ceil(base / step) * step; p <= top + step * 0.01; p += step) { g.fillStyle = COLOR.grid; g.fillRect(0, Math.round(y(p)), right, 1); if (Math.abs(y(p) - nowY) > 16) { g.fillStyle = COLOR.text; g.fillText(fix(p), right + 6, y(p)); } }   // the price of this moment is never covered
+  // What the clusters are asked for: the candles in sight, in rows as high as a line of text.
+  const cells = Chart.parts.cells && !off && s.tape, tick = Chart.flow?.symbol === s.config.symbol && Chart.flow.tick || 0;
+  Chart.want = cells ? { from: ks[0][0], to: ks.at(-1)[0], step: Math.max(tick, niceStep(span, room / 13)) } : null;
+  const shown = cells && w >= 12 && Chart.cells?.place === s.place && Chart.cells.symbol === s.config.symbol && Chart.cells.tf === Chart.tf ? new Map(Chart.cells.candles.map((c) => [c[0], c])) : null, thin = Math.max(3, w * 0.1);
   // Time: a new day is said with its date, a new month in the big scales.
   let last = -1e9, was = start > 0 ? clockOf(all[start - 1][0], off) : null;
   ks.forEach((k, i) => {
@@ -54,7 +58,9 @@ function paintChart(s) {
   const path = (vals, color, Y) => { g.strokeStyle = color; g.lineWidth = 1.5; g.beginPath(); let pen = false; for (let i = start; i < end; i += 1) { const v = vals[i]; if (v === null) { pen = false; continue; } if (pen) g.lineTo(X(i - start), Y(v)); else g.moveTo(X(i - start), Y(v)); pen = true; } g.stroke(); g.lineWidth = 1; };
   g.save(); g.beginPath(); g.rect(0, 0, right, bottom); g.clip();
   const ma = smaLine(closes, 50), slow = smaLine(closes, 200);
-  ks.forEach((k, i) => { const up = k[4] >= k[1]; g.fillStyle = up ? COLOR.up : COLOR.down; g.fillRect(Math.round(X(i)) - (w > 6 ? 1 : 0), y(k[2]), w > 6 ? 2 : 1, Math.max(1, y(k[3]) - y(k[2]))); g.fillRect(i * w + w * 0.14, y(Math.max(k[1], k[4])), Math.max(1, w * 0.72), Math.max(1.5, Math.abs(y(k[1]) - y(k[4])))); });
+  if (shown) paintCells(g, { ks, y, w, thin, shown, step: Chart.cells.step, bottom });
+  // A candle with clusters stands aside, thin, at the left of its place.
+  ks.forEach((k, i) => { const up = k[4] >= k[1]; g.fillStyle = up ? COLOR.up : COLOR.down; if (shown?.has(k[0])) { g.fillRect(i * w + 1 + thin / 2 - 0.5, y(k[2]), 1, Math.max(1, y(k[3]) - y(k[2]))); g.fillRect(i * w + 1, y(Math.max(k[1], k[4])), thin, Math.max(1.5, Math.abs(y(k[1]) - y(k[4])))); return; } g.fillRect(Math.round(X(i)) - (w > 6 ? 1 : 0), y(k[2]), w > 6 ? 2 : 1, Math.max(1, y(k[3]) - y(k[2]))); g.fillRect(i * w + w * 0.14, y(Math.max(k[1], k[4])), Math.max(1, w * 0.72), Math.max(1.5, Math.abs(y(k[1]) - y(k[4])))); });
   if (Chart.parts.ma) { path(ma, COLOR.ma, y); path(slow, COLOR.slow, y); }
   // The icebergs: from the moment one was noticed to its end, at its own price.
   if (Chart.parts.walls && s.tape) for (const e of s.tape.here) {
@@ -74,6 +80,7 @@ function paintChart(s) {
   if (Chart.parts.walls && v && !off) for (const [l, color] of [[v.walls.a, "#b8442c"], [v.walls.b, "#1f9e52"]]) for (const x of [...l].filter((p) => y(p.price) > 18 && y(p.price) < bottom).sort((p, q) => !!q.iceberg - !!p.iceberg || q.times - p.times).filter((p, i, a) => !a.slice(0, i).some((q) => Math.abs(y(q.price) - y(p.price)) < 15)).slice(0, 4)) line(x.price, color, x.iceberg ? "айсберг" : "плотн ×" + Math.round(x.times), [2, 5]);
   for (const o of s.orders) line(o.price, COLOR.ma, { TP: "цель", SL: "стоп" }[o.role] || o.role, [10, 3]);
   if (s.position) line(s.position.avg, "#ffffff", "вход", []);
+  if (cells) { const text = Chart.cellsError || (w < 12 ? "КЛАСТЕРЫ: сделай крупнее, кнопка +" : Chart.cells?.left ? "КЛАСТЕРЫ: читаю запись, осталось файлов " + Chart.cells.left : shown && !ks.some((k) => shown.has(k[0])) ? "КЛАСТЕРОВ НЕТ: эти свечи не записаны" + (s.tape.on ? "" : ", нажми ЗАПИСЫВАТЬ СТАКАН") : ""); if (text) { g.fillStyle = "#061014dd"; g.fillRect(right - g.measureText(text).width - 16, 24, g.measureText(text).width + 12, 18); g.fillStyle = COLOR.bright; g.fillText(text, right - g.measureText(text).width - 10, 33); } }
   g.strokeStyle = COLOR.up; g.setLineDash([1, 3]); g.beginPath(); g.moveTo(0, y(now)); g.lineTo(right, y(now)); g.stroke(); g.setLineDash([]);
   // The words stand on the left: on the right there is only the price of now.
   tags.sort((a, b) => a.at - b.at).forEach((t, i) => { t.at = Math.max(t.at, 29); if (i) t.at = Math.max(t.at, tags[i - 1].at + 15); const wide = g.measureText(t.text).width + 8; g.fillStyle = "#061014dd"; g.fillRect(2, t.at - 8, wide, 15); g.fillStyle = t.color; g.fillText(t.text, 6, t.at); });
@@ -89,13 +96,31 @@ function paintChart(s) {
   // The words above: of the candle under the pointer, or of the last one.
   const over = Chart.at && Chart.at.x < right && Chart.at.y < H - 21 ? Math.min(ks.length - 1, Math.floor(Chart.at.x / w)) : null, k = ks[over ?? ks.length - 1], j = start + (over ?? ks.length - 1), c = clockOf(k[0], off), chg = (k[4] / k[1] - 1) * 100;
   let at = 6; const say = (text, color) => { g.fillStyle = color; if (at + g.measureText(text).width > right) return; g.fillText(text, at, 10); at += g.measureText(text).width + 10; }; g.fillStyle = "#061014cc"; g.fillRect(0, 0, right, 20);
-  say(`${c.d} ${MONTH[c.m]}${Chart.tf < 1440 ? " " + c.hm : " " + c.y}`, COLOR.bright); say(`${chg >= 0 ? "+" : ""}${num(chg)}%`, chg >= 0 ? COLOR.up : COLOR.down); for (const [name, q] of [["откр", k[1]], ["макс", k[2]], ["мин", k[3]], ["закр", k[4]]]) say(name + " " + price(q), COLOR.text); if (Chart.parts.vol) say("объём " + money(k[5] * k[4]), COLOR.text); if (Chart.parts.ma) { if (ma[j]) say("ср50 " + price(ma[j]), COLOR.ma); if (slow[j]) say("ср200 " + price(slow[j]), COLOR.slow); }
+  say(`${c.d} ${MONTH[c.m]}${Chart.tf < 1440 ? " " + c.hm : " " + c.y}`, COLOR.bright); say(`${chg >= 0 ? "+" : ""}${num(chg)}%`, chg >= 0 ? COLOR.up : COLOR.down); for (const [name, q] of [["откр", k[1]], ["макс", k[2]], ["мин", k[3]], ["закр", k[4]]]) say(name + " " + price(q), COLOR.text); if (Chart.parts.vol) say("объём " + money(k[5] * k[4]), COLOR.text); const mineCells = shown?.get(k[0]); if (mineCells) { const [b, q] = mineCells[2].reduce((x, r) => [x[0] + r[1], x[1] + r[2]], [0, 0]); say("куплено " + money(b), COLOR.up); say("продано " + money(q), COLOR.down); } if (Chart.parts.ma) { if (ma[j]) say("ср50 " + price(ma[j]), COLOR.ma); if (slow[j]) say("ср200 " + price(slow[j]), COLOR.slow); }
   if (over !== null) {
     g.strokeStyle = "#7d8a70"; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(X(over), 20); g.lineTo(X(over), H - 21); g.moveTo(0, Chart.at.y); g.lineTo(right, Chart.at.y); g.stroke(); g.setLineDash([]);
     if (Chart.at.y < bottom) { g.fillStyle = COLOR.bright; g.fillRect(right, Chart.at.y - 9, 74, 18); g.fillStyle = COLOR.back; g.fillText(fix(value(Chart.at.y)), right + 6, Chart.at.y); }
     const t = `${c.d} ${MONTH[c.m]}${Chart.tf < 1440 ? " " + c.hm : ""}`, wide = g.measureText(t).width + 12, x = Math.max(0, Math.min(right - wide, X(over) - wide / 2)); g.fillStyle = COLOR.bright; g.fillRect(x, H - 20, wide, 19); g.fillStyle = COLOR.back; g.fillText(t, x + 6, H - 10);
   }
   if (!$("side").hidden) paintFlow();
+}
+
+/* The clusters: at each price of a candle, how much was bought (green) and sold (red) there. The longest row of the candle
+   is framed. A candle that was not recorded whole says so: its rows are only a part of the truth. */
+const brief = (x) => x >= 1e6 ? num(x / 1e6, 1) + "м" : x >= 1e3 ? num(x / 1e3, x < 1e4 ? 1 : 0) + "т" : num(x, 0);
+function paintCells(g, { ks, y, w, thin, shown, step, bottom }) {
+  const most = Math.max(1, ...ks.flatMap((k) => (shown.get(k[0])?.[2] || []).map((r) => r[1] + r[2]))), room = w - thin - 5; g.save(); g.font = "700 10px Consolas,monospace";
+  ks.forEach((k, i) => {
+    const c = shown.get(k[0]); if (!c) return; const x = i * w + thin + 3, top = c[2].reduce((a, r) => r[1] + r[2] > a[1] + a[2] ? r : a, [0, 0, 0]);
+    for (const r of c[2]) {
+      const [q, b, s] = r, at = y((q + 1) * step), high = Math.max(1, y(q * step) - at - 1), wide = Math.max(1, (b + s) / most * room), green = wide * b / (b + s || 1);
+      g.fillStyle = "#1f9e52"; g.fillRect(x, at, green, high); g.fillStyle = "#b8442c"; g.fillRect(x + green, at, wide - green, high);
+      if (r === top) { g.strokeStyle = COLOR.bright; g.strokeRect(x - 0.5, at - 0.5, room + 1, high + 1); }
+      if (high >= 10) { const text = brief(b + s); if (g.measureText(text).width + 4 <= room) { g.fillStyle = "#f2f7ea"; g.fillText(text, x + 2, at + high / 2 + 0.5); } }
+    }
+    if (c[1] < 0.95) { const text = Math.max(1, Math.round(c[1] * 100)) + "%", size = g.measureText(text).width; if (size <= w) { g.fillStyle = "#061014dd"; g.fillRect(i * w + (w - size) / 2 - 2, bottom - 22, size + 4, 13); g.fillStyle = COLOR.ma; g.fillText(text, i * w + (w - size) / 2, bottom - 15); } }
+  });
+  g.restore();
 }
 
 /* Where the market went, as the eye reads it: a strip under the candles, green up, red down, grey neither. And the figures
@@ -183,7 +208,7 @@ async function pressLadder(e) {
 
 const again = () => { if (Chart.state && last && !last.closed && Chart.state.place === place) paintChart(last); };
 // p: what stays in its place, 0 the left edge, 1 the right one.
-function zoom(k, p = 1) { const old = Chart.count; Chart.count = Math.max(20, Math.min(Chart.data?.candles.length || 300, old * k)); Chart.off = Math.max(0, Chart.off + (old - Chart.count) * (1 - p)); again(); }
+function zoom(k, p = 1) { const old = Chart.count; Chart.count = Math.max(6, Math.min(Chart.data?.candles.length || 300, old * k)); Chart.off = Math.max(0, Chart.off + (old - Chart.count) * (1 - p)); again(); }
 const slide = (way) => { Chart.off = Math.max(0, Chart.off + way * Chart.count / 8); again(); };
 const remember = () => { try { localStorage.setItem("trobot-chart", JSON.stringify({ tf: Chart.tf, step: Chart.step, parts: Chart.parts })); } catch { /* no memory, no matter */ } };
 async function fetchChart() {
@@ -192,9 +217,13 @@ async function fetchChart() {
   try { const r = await fetch(`/api/chart-${from}?tf=${Chart.tf}`), j = await r.json(); if (from === place) { Chart.error = r.ok ? "" : j.error; if (r.ok) { const old = Chart.data, more = Chart.off && old && old.tf === j.tf && old.symbol === j.symbol ? j.candles.filter((k) => k[0] > old.candles.at(-1)[0]).length : 0; Chart.off += more; Chart.data = { ...j, place: from }; } again(); } } catch { /* the page says it itself */ } finally { Chart.busy = false; }
 }
 async function fetchFlow() { if (!last || last.closed || place === "offline" || !Chart.parts.flow || document.hidden) return; const from = place; try { const r = await fetch("/api/flow-" + from); if (r.ok && from === place) { Chart.flow = await r.json(); if (!$("side").hidden && last.config.symbol === Chart.flow.symbol) paintFlow(); } } catch { /* the next one */ } }
+async function fetchCells() {
+  const q = Chart.want; if (!q || !last || last.closed || document.hidden) return; const from = place, tf = Chart.tf;
+  try { const r = await fetch(`/api/cells-${from}?tf=${tf}&from=${q.from}&to=${q.to}&step=${q.step}`), j = await r.json(); if (from !== place || tf !== Chart.tf) return; Chart.cellsError = r.ok ? "" : r.status === 404 ? "КЛАСТЕРЫ: перезапусти TroBot.cmd" : j.error; if (r.ok) Chart.cells = { ...j, place: from }; again(); } catch { /* the next one */ }
+}
 addEventListener("DOMContentLoaded", () => {
   each("[data-tf]", (b) => { b.onclick = () => { Chart.tf = Number(b.dataset.tf); Chart.off = 0; remember(); again(); fetchChart(); }; });
-  each("[data-part]", (b) => { b.onclick = () => { Chart.parts[b.dataset.part] = !Chart.parts[b.dataset.part]; remember(); again(); }; });
+  each("[data-part]", (b) => { b.onclick = () => { const p = b.dataset.part, on = Chart.parts[p] = !Chart.parts[p]; remember(); if (p === "cells" && on) { Chart.count = Math.min(Chart.count, Math.max(6, Math.floor(($("crt").clientWidth - 108) / 62))); Chart.off = 0; } again(); if (p === "cells" && on) fetchCells(); }; });
   each("[data-step]", (b) => { b.onclick = () => { Chart.step = Number(b.dataset.step); remember(); again(); }; });
   each("[data-share]", (b) => { b.onclick = () => { const x = Number(b.dataset.share); Chart.share = Chart.share === x ? null : x; again(); }; });
   $("ladder").addEventListener("click", pressLadder); $("ladder").addEventListener("pointermove", (e) => { if (e.pointerType !== "mouse") return; Chart.hover = e.clientY - $("ladder").getBoundingClientRect().top - $("ladder").clientTop; if (Chart.share) paintFlow(); }); $("ladder").addEventListener("pointerleave", () => { Chart.hover = null; });
@@ -212,5 +241,6 @@ addEventListener("DOMContentLoaded", () => {
   });
   el.addEventListener("dblclick", () => { Chart.count = 120; Chart.off = 0; again(); });
   (async function loop() { await fetchChart(); setTimeout(loop, place === "offline" ? last?.config.running ? 400 : 1500 : 2000); })();
+  (async function loop() { await fetchCells(); setTimeout(loop, Chart.cells?.left ? 500 : 2000); })();
   (async function loop() { await fetchFlow(); setTimeout(loop, Chart.flow?.wire ? 250 : 700); })();
 });

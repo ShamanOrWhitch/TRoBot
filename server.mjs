@@ -4,6 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Bybit } from "./core/bybit.mjs";
+import { CellStore } from "./core/cells.mjs";
 import { readSafe, writeSafe } from "./core/disk.mjs";
 import { BASE, History, gather } from "./core/history.mjs";
 import { Account, Real, recognise } from "./core/live.mjs";
@@ -29,7 +30,7 @@ worlds.online = new Online(api, readSafe(join(dir, "online.json")), log("online"
 // After a power cut the play account goes on by itself. The real exchange never does: there START is the owner's alone.
 if (readSafe(join(dir, "online.json"))?.config?.running === true) worlds.online.purse.set({ running: true });
 worlds.offline = new Offline(history, readSafe(join(dir, "offline.json")), log("offline"), save.offline, { list: readSafe(join(dir, "tries.json"))?.list || [], save() { try { writeSafe(join(dir, "tries.json"), JSON.stringify({ list: this.list })); } catch (e) { console.error(e.message); } } });
-const tape = new Recorder({ file: join(dir, "tape.json"), journal: join(dir, "ice.jsonl"), players: join(dir, "players.jsonl"), dir: join(dir, "tape") });
+const tape = new Recorder({ file: join(dir, "tape.json"), journal: join(dir, "ice.jsonl"), players: join(dir, "players.jsonl"), dir: join(dir, "tape") }), cells = new CellStore(tape);
 // The owner's positions on Orca: only looked at, by a public address that stays on this disk.
 const orca = new OrcaWatch({ file: join(dir, "solana.json"), journal: join(dir, "solana.jsonl") });
 // Our own collector: play money, the real pool. The prices of the last ninety days come from the open archive of DefiLlama.
@@ -121,6 +122,12 @@ async function flow(place) {
   const [{ book, trades, wire }, d] = await keep(key, fast ? 100 : 400, () => Promise.all([w.look(symbol), w.data.get(symbol)])); if (kept.has(key)) kept.get(key).wire = wire;
   return { symbol, wire, tick: d?.rules?.tick || null, b: book.b.slice(0, 300), a: book.a.slice(0, 300), trades: trades.slice(0, 600).map((t) => [t.time, t.price, t.size, t.side === "Buy" ? 1 : 0]) };
 }
+// The clusters of the candles, from our own recording: only for the real market.
+function clusters(place, q) {
+  const w = worlds[place], n = (k) => Number(q.get(k)), tf = n("tf"), step = n("step"), to = n("to"), from = Math.max(n("from"), Date.now() - 72 * 36e5);
+  if (w.net === "testnet") throw Error("На тестовой бирже записи нет"); if (!TF[tf] || !(step > 0) || !(to > 0)) throw Error("Неверный запрос");
+  return cells.look(w.purse.c.symbol, { tf, from: Math.floor(from / (tf * 60000)) * tf * 60000, to, step });
+}
 const files = { "/solana.js": ["ui/solana.js", "text/javascript"], "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
 const server = createServer((q, r) => {
   const send = (code, body, type = "application/json") => { r.writeHead(code, { "content-type": type + "; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'self'; frame-ancestors 'none'" }); r.end(body); };
@@ -129,6 +136,8 @@ const server = createServer((q, r) => {
   if (q.method === "GET" && files[q.url]) return send(200, readFileSync(new URL(files[q.url][0], here), "utf8").replace("%TOKEN%", token), files[q.url][1]);
   const place = q.url.split(/[/?]/)[2], look = /^\/api\/(chart|flow)-(online|offline|real)(?:\?tf=(\d+))?$/.exec(q.url);
   if (q.method === "GET" && look) { const tf = TF[look[3]] ? Number(look[3]) : 60; (worlds[look[2]] ? look[1] === "chart" ? chart(look[2], tf) : flow(look[2]) : Promise.reject(Error("Нет входа"))).then((x) => send(200, JSON.stringify(x)), (e) => send(400, JSON.stringify({ error: e.message }))); return; }
+  const cell = /^\/api\/cells-(online|real)\?/.exec(q.url);
+  if (q.method === "GET" && cell) { try { if (!worlds[cell[1]]) throw Error("Нет входа"); return send(200, JSON.stringify(clusters(cell[1], new URL(q.url, "http://x").searchParams))); } catch (e) { return send(400, JSON.stringify({ error: e.message })); } }
   if (q.method === "GET" && q.url === "/api/solana") return send(200, JSON.stringify(solana()));
   if (q.method === "GET" && q.url === "/api/vault") return send(200, JSON.stringify(vaultState()));
   if (q.method === "GET" && /^\/api\/(online|offline|real)$/.test(q.url)) return send(200, JSON.stringify(state(place)));

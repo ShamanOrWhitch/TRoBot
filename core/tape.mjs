@@ -1,6 +1,7 @@
 import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { constants, createGzip, gunzipSync } from "node:zlib";
+import { Cells } from "./cells.mjs";
 /* The recorded order book: our own, second by second, or an old day of Bybit put into the same form by tools/old.mjs.
    One line a second: the levels that have changed and every trade. The first line of a file has the whole book, so each
    file is read by itself. {t, b, a, s: 1 when the book is whole, x: [[id, time, price, size, 1 = Buy], ...],
@@ -24,13 +25,14 @@ export class Tape {
     }
     if (whole) line.s = 1; if (peak?.b.length || peak?.a.length) line.m = peak;
     if (this.trades.length) line.x = this.trades.splice(0);
+    this.cells.mark(t); for (const [, time, price, size, buy] of line.x || []) this.cells.add(time, price, size, buy);   // the same as is in the file
     this.last = { b: new Map(book.sides.b), a: new Map(book.sides.a) };
     this.gz.write(JSON.stringify(line) + "\n"); this.lines += 1;
     if (this.lines % 10 === 0) this.gz.flush(constants.Z_SYNC_FLUSH);   // the light goes off here: ten seconds are lost, not the hour
   }
   begin(t) {
-    this.hour = Math.floor(t / HOUR); this.last = null;
-    const fd = openSync(join(this.dir, new Date(t).toISOString().slice(0, 19).replace(/:/g, "-") + ".jsonl.gz"), "a"), gz = this.gz = createGzip();
+    this.hour = Math.floor(t / HOUR); this.last = null; this.cells = new Cells(); this.name = new Date(t).toISOString().slice(0, 19).replace(/:/g, "-") + ".jsonl.gz";
+    const fd = openSync(join(this.dir, this.name), "a"), gz = this.gz = createGzip();
     // An error thrown here would kill the whole bot: it is only remembered.
     gz.on("data", (d) => { try { writeSync(fd, d); this.bytes += d.length; } catch (e) { this.failed = e.message; } }); this.ended = new Promise((ok) => gz.on("end", () => { closeSync(fd); ok(); }));
   }
