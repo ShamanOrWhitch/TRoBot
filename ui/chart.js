@@ -103,6 +103,7 @@ function paintChart(s) {
     const t = `${c.d} ${MONTH[c.m]}${Chart.tf < 1440 ? " " + c.hm : ""}`, wide = g.measureText(t).width + 12, x = Math.max(0, Math.min(right - wide, X(over) - wide / 2)); g.fillStyle = COLOR.bright; g.fillRect(x, H - 20, wide, 19); g.fillStyle = COLOR.back; g.fillText(t, x + 6, H - 10);
   }
   if (!$("side").hidden) paintFlow();
+  drawTrack(d.track, s);
 }
 
 /* The clusters: at each price of a candle, how much was bought (green) and sold (red) there. The longest row of the candle

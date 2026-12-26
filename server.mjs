@@ -35,7 +35,7 @@ const tape = new Recorder({ file: join(dir, "tape.json"), journal: join(dir, "ic
 // The owner's positions on Orca: only looked at, by a public address that stays on this disk.
 const orca = new OrcaWatch({ file: join(dir, "solana.json"), journal: join(dir, "solana.jsonl") });
 // Our own collector: play money, the real pool. The middle is that of all days since 2021, from the same candles the time machine has.
-async function years() { await history.update(PAIR); const days = new Map(); for (const k of history.candles(PAIR)) days.set(Math.floor(k.t / 864e5), k.c); return [...days]; }
+async function years() { await history.update(PAIR); const days = new Map(); for (const k of history.candles(PAIR)) days.set(Math.floor((k.t + 9e5) / 864e5), [k.c, Math.sqrt(k.c) * k.v]); return [...days].map(([d, x]) => [d, ...x]); }
 const collector = new Collector({ file: join(dir, "collector.json"), ask: (path) => orca.ask(path), past: years }), solana = () => ({ ...orca.view(), own: collector.view(), levels: rows.list });
 /* Where the volumes are: what stands in the pools now, every half an hour, and what has been changed in the last months, once a day. */
 const rows = { list: null, busy: false, kept: readSafe(join(dir, "levels.json")) || { at: 0, trades: [] } };
@@ -87,8 +87,8 @@ function state(place) {
     account: { bot: p.equity() - p.box, taken: p.taken, days: place === "offline" && w.trial ? (w.now - w.trial.from) / 864e5 : null, begun: place === "offline" && w.trial ? w.trial.start : null, power: p.c.lever * p.ease, funds: p.c.funds, equity: p.equity(), fees: [...p.engines.values()].reduce((x, y) => x + y.broker.fees, 0), paid: [...p.engines.values()].reduce((x, y) => x + (y.broker.paid || 0), 0), box: p.box, worth: [...p.engines.values()].reduce((x, y) => x + Math.abs(y.broker.qty * y.broker.price), 0) }, odds: ODDS, tape: place === "offline" || w.net === "testnet" ? null : tape.view(symbol),
     hand: place === "online" && e?.rules ? e.purse : null, position: b?.qty ? { qty: b.qty, avg: b.avg } : null, orders: b?.orders || [],
     basket: [...p.engines].map(([s, x]) => ({ symbol: s, price: x.view?.price || x.broker.price, qty: x.broker.qty, avg: x.broker.avg, open: x.broker.qty * (x.broker.price - x.broker.avg), auto: x.auto, mode: x.view?.mode, poor: x.view?.poor || null, halted: x.halted || null, leaving: x.leaving || null })),
-    fills: [...p.engines].flatMap(([s, x]) => x.broker.fills.slice(-12).map((o) => ({ symbol: s, ...o }))).sort((x, y) => y.time - x.time).slice(0, 14),
-    ...(place === "offline" ? { tries: w.tries.list, stock: [...new Set([PAIR, ...history.coins])], first: w.first() } : {}),
+    fills: place === "offline" && w.couple ? w.couple.deals.slice(-60).map((d) => ({ symbol, time: d.t, side: d.kind === "buy" || d.kind === "in" ? "Buy" : "Sell", price: d.price, qty: d.coins[0], profit: null, role: d.kind })) : [...p.engines].flatMap(([s, x]) => x.broker.fills.slice(-12).map((o) => ({ symbol: s, ...o }))).sort((x, y) => y.time - x.time).slice(0, 14),
+    ...(place === "offline" ? { couple: w.couple ? w.couple.view() : null, tries: w.tries.list, stock: [...new Set([PAIR, ...history.coins])], first: w.first() } : {}),
     wide: b?.born && v ? { a: b.qty, b: b.equity(price) - b.qty * price, more: b.equity(price) / (b.born.all * (0.5 + 0.5 * price / b.born.price)) - 1, usual: v.s.usual || null } : null,
     scan: { coins: (place === "real" ? worlds.online : w).coins, leaders: (place === "real" ? worlds.online : w).leaders, busy: !!w.scanning, history: place === "offline" ? p.active.filter((s) => !history.has(s)) : [] } };
 }
@@ -122,7 +122,7 @@ async function chart(place, tf) {
   if (place !== "offline") return out(await keep([w.net, symbol, tf].join(), tf < 15 ? 1500 : 4000, () => w.api.candles(symbol, TF[tf], 700)));
   if (tf < 15) throw Error("В истории свечи от 15 минут");
   const all = w.data.get(symbol + w.purse.c.tf)?.candles || []; let lo = 0, hi = all.length; while (lo < hi) { const m = lo + hi >> 1; if (all[m].t + BASE <= w.now) lo = m + 1; else hi = m; }
-  const part = all.slice(Math.max(0, lo - 700 * tf / 15), lo); return out(gather(isPair(symbol) ? drawn(part) : part, tf * 60000, true).slice(-700), true);
+  const part = all.slice(Math.max(0, lo - 700 * tf / 15), lo); return { ...out(gather(isPair(symbol) ? drawn(part) : part, tf * 60000, true).slice(-700), true), ...(isPair(symbol) ? { track: trackOf() } : {}) };
 }
 async function flow(place) {
   const w = worlds[place], symbol = w.purse.c.symbol; if (place === "offline") throw Error("В истории стакана нет");
@@ -136,7 +136,9 @@ function clusters(place, q) {
   if (w.net === "testnet") throw Error("На тестовой бирже записи нет"); if (!TF[tf] || !(step > 0) || !(to > 0)) throw Error("Неверный запрос");
   return cells.look(w.purse.c.symbol, { tf, from: Math.floor(from / (tf * 60000)) * tf * 60000, to, step });
 }
-const files = { "/solana.js": ["ui/solana.js", "text/javascript"], "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
+/* For the picture under the chart: what the dollars were worth and what simply holding would have been. */
+const trackOf = () => { const l = worlds.offline.couple?.track || [], n = Math.ceil(l.length / 700); return l.filter((_, i) => i % n === 0 || i === l.length - 1); };
+const files = { "/track.js": ["ui/track.js", "text/javascript"], "/solana.js": ["ui/solana.js", "text/javascript"], "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
 const server = createServer((q, r) => {
   const send = (code, body, type = "application/json") => { r.writeHead(code, { "content-type": type + "; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'self'; frame-ancestors 'none'" }); r.end(body); };
   // Only this computer, and only this page: a foreign site in the same browser can neither read nor press.
@@ -153,7 +155,7 @@ const server = createServer((q, r) => {
     if (q.headers["x-trobot"] !== token) return send(403, '{"error":"Обнови страницу"}');
     let text = "";
     q.on("data", (d) => { text += d; if (text.length > 4096) q.destroy(); });
-    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } const o = JSON.parse(text); if (place === "offline" && o.do === "coin") { await another(String(o.symbol || "").toUpperCase(), o.day); return send(200, JSON.stringify(state(place))); } if (place === "solana") { const { do: what, address, pool, width, rule, shape, step, money, id } = JSON.parse(text); if (what === "address") orca.set(address); else if (what === "look") { orca.look(); collector.look(); } else if (what === "start") await collector.start({ pool, width, rule, shape, step, money }); else if (what === "stop") collector.stop(id); else if (what === "forget") orca.forget(); else throw Error("Неизвестная команда"); return send(200, JSON.stringify(solana())); } command(place, JSON.parse(text)); send(200, JSON.stringify(state(place))); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
+    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } const o = JSON.parse(text); if (place === "offline" && o.do === "coin") { await another(String(o.symbol || "").toUpperCase(), o.day); return send(200, JSON.stringify(state(place))); } if (place === "solana") { const { do: what, address, pool, width, rule, shape, step, cash, money, id } = JSON.parse(text); if (what === "address") orca.set(address); else if (what === "look") { orca.look(); collector.look(); } else if (what === "start") await collector.start({ pool, width, rule, shape, step, cash: cash === true, money }); else if (what === "stop") collector.stop(id); else if (what === "forget") orca.forget(); else throw Error("Неизвестная команда"); return send(200, JSON.stringify(solana())); } command(place, JSON.parse(text)); send(200, JSON.stringify(state(place))); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
     return;
   }
   send(404, "{}");

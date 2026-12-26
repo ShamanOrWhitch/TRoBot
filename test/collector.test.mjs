@@ -24,6 +24,14 @@ test("the collector: gathers inside, not outside; stays or follows only after a 
     off = true; await c.look(); assert.match(c.view().error, /не отвечает/); c.stop(1); assert.deepEqual(v().map((b) => b.id), [2]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+test("the live collector waits in dollars while both fall and comes back with more", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "cash-")); let t = 1000 * DAY, k = 1; const ask = async (p) => p.startsWith("/tokens/A") ? { priceUsdc: String(0.008 * k) } : p.startsWith("/tokens/") ? { priceUsdc: String(0.0001 * k) } : { price: "80", sqrtPrice: String(BigInt(Math.round(Math.sqrt(80) * 2 ** 64))), feeGrowthGlobalA: "0", feeGrowthGlobalB: "0", liquidity: String(10 ** 16), tickCurrentIndex: 0, feeRate: 3000, tokenA: { address: "A", symbol: "POLIS", decimals: 8 }, tokenB: { address: "B", symbol: "ATLAS", decimals: 8 } }, idx = Math.sqrt(0.008 * 0.0001);
+  try {
+    const c = new Collector({ file: join(dir, "c.json"), ask, past: async () => Array.from({ length: 900 }, (_, i) => [100 + i, 80, idx]), now: () => t }), day = async (x) => { k = x; t += DAY; await c.look(); return c.view().bots; }; await c.start({ pool: POOL, width: 0.3, rule: "wide", cash: true, money: 20 }); await c.start({ pool: POOL, width: 0.3, rule: "wide", money: 20 }); await day(1);
+    let [a, b] = await day(0.8); assert.equal(a.inside, true, "the day is not over yet"); [a, b] = await day(0.7); assert.equal(a.inside, false); assert.deepEqual(a.have, [0, 0]); near(a.usd, a.worth, 1e-9); assert.equal(b.inside, true); for (const x of [0.5, 0.3, 0.2, 0.1]) [a, b] = await day(x); assert.ok(a.worth > b.worth * 5); near(b.more, 0, 1e-6);
+    for (let i = 0; i < 40; i += 1) [a, b] = await day(0.1); [a, b] = await day(0.13); [a, b] = await day(0.13); assert.equal(a.inside, true); assert.ok(a.have[0] > b.have[0] * 5 && a.have[1] > b.have[1] * 5); assert.deepEqual(a.deals.map((d) => d.kind), ["in", "out"]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 test("one of the two without a price: the pool tells it", async () => {
   const c = new Collector({ file: join(tmpdir(), "none-" + process.pid + ".json"), ask: async (p) => p.startsWith("/tokens/A") ? { priceUsdc: null } : p.startsWith("/tokens/") ? { priceUsdc: "0.0001" } : { price: "80", sqrtPrice: String(BigInt(Math.round(Math.sqrt(80) * 2 ** 64))), feeGrowthGlobalA: "0", feeGrowthGlobalB: "0", liquidity: "1", feeRate: 3000, tokenA: { address: "A", symbol: "POLIS", decimals: 8 }, tokenB: { address: "B", symbol: "ATLAS", decimals: 8 } } }); near((await c.market(POOL)).usd[0], 0.008, 1e-9);
 });

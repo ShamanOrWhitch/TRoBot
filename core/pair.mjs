@@ -16,9 +16,9 @@ export async function prices(mint, from, to, net = globalThis.fetch) {
    that leaps away by a third and is back at once is a mistake of the archive, not a trade. */
 export function candlesOf(polis, atlas) {
   const l = [...polis].filter(([k]) => atlas.has(k)).map(([k, p]) => [k, p / atlas.get(k)]).sort((a, b) => a[0] - b[0]), far = (x, y) => Math.abs(Math.log(x / y)) > 0.29, clean = l.filter((x, i) => !(i && i < l.length - 1 && far(x[1], l[i - 1][1]) && far(x[1], l[i + 1][1]) && !far(l[i - 1][1], l[i + 1][1])));
-  return clean.map(([k, c]) => ({ t: k * H4 - BASE, o: c, h: c, l: c, c, v: 0 }));
+  return clean.map(([k, c]) => ({ t: k * H4 - BASE, o: c, h: c, l: c, c, v: atlas.get(k) }));   // v: dollars for one ATLAS then
 }
 /** For the picture only: each candle begins where the last one ended. */
-export const drawn = (l) => l.map((k, i) => { const o = i ? l[i - 1].c : k.o; return { ...k, o, h: Math.max(k.h, o), l: Math.min(k.l, o) }; });
-export async function pairCandles(old = [], now = Date.now(), net) { const from = old.length ? old.at(-1).t + BASE : BORN, [p, a] = await Promise.all([prices(MINTS.POLIS, from, now, net), prices(MINTS.ATLAS, from, now, net)]), last = old.at(-1)?.t || 0; return [...old, ...candlesOf(p, a).filter((k) => k.t > last && k.t + BASE <= now)]; }
+export const drawn = (l) => l.map((k, i) => { const o = i ? l[i - 1].c : k.o; return { ...k, o, h: Math.max(k.h, o), l: Math.min(k.l, o), v: 0 }; });
+export async function pairCandles(old = [], now = Date.now(), net) { if (!(old[0]?.v > 0)) old = []; const from = old.length ? old.at(-1).t + BASE : BORN, [p, a] = await Promise.all([prices(MINTS.POLIS, from, now, net), prices(MINTS.ATLAS, from, now, net)]), last = old.at(-1)?.t || 0; return [...old, ...candlesOf(p, a).filter((k) => k.t > last && k.t + BASE <= now)]; }
 export const isSymbol = (s) => typeof s === "string" && (/^[A-Z0-9]{1,20}USDT$/.test(s) || s === PAIR);

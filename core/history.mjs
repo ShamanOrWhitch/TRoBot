@@ -20,7 +20,7 @@ export class History {
   }
   info(symbol) { return readSafe(this.path(symbol, "-info.json")) || { funding: [], rules: null }; }
   async update(symbol, from = START, now = Date.now()) {
-    if (isPair(symbol)) { const old = this.candles(symbol), all = await pairCandles(old, now); if (!all.length) throw Error("архив цен пуст"); if (all.length > old.length) this.write(symbol, all); writeSafe(this.path(symbol, "-info.json"), JSON.stringify({ rules: RULES, funding: [] })); return { candles: all.length, added: all.length - old.length, holes: 0, from: all[0].t, funding: 0 }; }
+    if (isPair(symbol)) { const old = this.candles(symbol), all = await pairCandles(old, now); if (!all.length) throw Error("архив цен пуст"); if (all.length > old.length || !(old[0]?.v > 0)) this.write(symbol, all); writeSafe(this.path(symbol, "-info.json"), JSON.stringify({ rules: RULES, funding: [] })); return { candles: all.length, added: all.length - old.length, holes: 0, from: all[0].t, funding: 0 }; }
     const old = this.candles(symbol), first = old.length ? old.at(-1).t + BASE : from, end = Math.floor(now / BASE) * BASE, jobs = [], got = [];
     for (let t = first; t < end; t += 1000 * BASE) jobs.push(t);
     const work = async () => { for (let t; (t = jobs.shift()) !== undefined;) got.push(...await again(() => this.api.klines(symbol, "15", t, Math.min(end, t + 1000 * BASE) - 1))); };
