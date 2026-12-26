@@ -47,7 +47,7 @@ function draw(s) {
   $("leaders").textContent = s.scan.leaders.length ? "Сильнее всех выросли за сутки: " + s.scan.leaders.map((l) => coin(l.symbol) + " +" + num(l.change * 100, 1) + "%").join(", ") : "";
   // One sentence: what the bot does now.
   const held = s.basket.filter((x) => x.qty), waits = s.basket.filter((x) => !x.qty && !x.halted);
-  $("now").textContent = !c.running ? "Бот стоит. Нажми СТАРТ, деньги учебные." : held.length ? `Держит ${held.map((x) => coin(x.symbol) + (x.qty > 0 ? " на рост" : " на падение")).join(", ")}. Итог ${sign(total)[0]} USDT.` : waits.length ? "Работает и ждёт хорошей цены: " + waits.map((x) => coin(x.symbol)).join(", ") + "." : "Работает, но монет нет.";
+  $("now").textContent = !off && s.age > 45000 ? `Нет связи с рынком уже ${num(s.age / 60000, 0)} мин. Бот ждёт её и сам продолжит.` : !c.running ? "Бот стоит. Нажми СТАРТ, деньги учебные." : held.length ? `Держит ${held.map((x) => coin(x.symbol) + (x.qty > 0 ? " на рост" : " на падение")).join(", ")}. Итог ${sign(total)[0]} USDT.` : waits.length ? "Работает и ждёт хорошей цены: " + waits.map((x) => coin(x.symbol)).join(", ") + "." : "Работает, но монет нет.";
   paint(s);
 }
 function paint(s) {

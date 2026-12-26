@@ -28,22 +28,30 @@ export class Online {
     }
     return d;
   }
-  async round() {
+  async round(turn = this.turn = (this.turn || 0) + 1) {
     await this.wake();
     const p = this.purse, now = Date.now(), all = new Map((await this.api.tickers()).map((t) => [t.symbol, t])), view = p.c.symbol, bad = [];
+    if (turn !== this.turn) return;   // given up by the watchdog: a new round is on
     this.tickers = all; const paid = this.eight !== undefined && Math.floor(now / EIGHT) !== this.eight; this.eight = Math.floor(now / EIGHT);
     for (const symbol of new Set([view, ...p.engines.keys()])) try {
       const e = p.engines.get(symbol), t = all.get(symbol); if (!t) { bad.push(symbol + " нет на бирже"); continue; }
       const d = await this.load(symbol, p.c.tf, now); let book = { b: [[t.bid, 1e12]], a: [[t.ask, 1e12]] }, trades = [];
       if (symbol === view) { [book, trades] = await Promise.all([this.api.book(symbol), this.api.trades(symbol)]); d.book = book; }
+      if (turn !== this.turn) return;
       const mid = (book.a[0][0] + book.b[0][0]) / 2, k = d.candles.at(-1); d.price = mid; if (k) { k.c = mid; k.h = Math.max(k.h, mid); k.l = Math.min(k.l, mid); }
       if (!e || p.engines.get(symbol) !== e) continue;
       if (paid) e.broker.funding(t.funding, mid);
       e.tick({ book, trades, candles: d.done, rules: d.rules, way: d.days, stamp: d.done.at(-1)?.t }, Date.now());
     } catch (e) { bad.push(symbol + ": " + e.message); }
+    if (turn !== this.turn) return;
     p.sweep(); this.at = Date.now(); this.error = bad.length ? bad.join("; ") : null; this.save();
   }
-  async run() { for (;;) { const t = Date.now(); try { await this.round(); } catch (e) { this.error = e.message; } await sleep(Math.max(400, 2000 - (Date.now() - t))); } }
+  /* An answer that broke off half way once held the bot for five hours while the desk said "works" (26.12.2026). */
+  async guarded(limit = 30000) {
+    let t; const stop = new Promise((_, no) => { t = setTimeout(() => { this.turn += 1; no(Error("Биржа замолчала, спрашиваю заново")); }, limit); });
+    try { await Promise.race([this.round(), stop]); } finally { clearTimeout(t); }
+  }
+  async run() { for (;;) { const t = Date.now(); try { await this.guarded(); } catch (e) { this.error = e.message; } await sleep(Math.max(400, 2000 - (Date.now() - t))); } }
   async scan() {
     if (this.scanning) return; this.scanning = true;
     try {

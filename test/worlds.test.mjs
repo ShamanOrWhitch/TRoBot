@@ -62,3 +62,10 @@ test("the history on the disk: brought up to date without holes and doubles", as
   const d = mkdtempSync(join(tmpdir(), "trobot-")); let end = start + 2500 * BASE; const all = bars(4000, 1e9), api = { klines: async (s, i, from, to) => all.filter((k) => k.t >= from && k.t <= to), funding: async (s, from, to) => [[start + 288e5, 0.0001]].filter((f) => f[0] >= from && f[0] <= to), rules: async () => rules };
   const h = new History(d, api); let r = await h.update("AUSDT", start, end + 60000); assert.deepEqual([r.candles, r.holes, r.funding], [2500, 0, 1]); end = start + 3000 * BASE; r = await h.update("AUSDT", start, end); assert.deepEqual([r.candles, r.added, r.holes, r.funding], [3000, 500, 0, 1]); assert.deepEqual(h.candles("AUSDT").at(-1), all[2999]); assert.throws(() => h.candles("../x")); rmSync(d, { recursive: true });
 });
+
+test("a market that falls silent half way does not hold the bot for ever, and a late answer changes nothing", async () => {
+  let silent = true, asked = 0, late; const api = { tickers: () => { asked += 1; return silent ? new Promise((ok) => { late = ok; }) : Promise.resolve([]); } };
+  const w = new Online(api, { coins: ["AUSDT"], config: { funds: 200, symbol: "AUSDT" } }, () => {}, () => {});
+  await assert.rejects(w.guarded(20), /замолчала/); assert.equal(w.at, 0); silent = false; await w.guarded(1000); const at = w.at; assert.ok(at > 0 && asked === 2);
+  w.at = 1; late([]); await new Promise((r) => setTimeout(r, 10)); assert.equal(w.at, 1, "the abandoned round went on");
+});
