@@ -5,7 +5,18 @@ const price = (x) => x === null || x === undefined ? "—" : String(Number(x.toP
 const money = (x) => x >= 1e9 ? num(x / 1e9, 1) + " млрд" : x >= 1e6 ? num(x / 1e6, 1) + " млн" : num(x / 1e3, 1) + " тыс", sign = (x) => [(x > 0 ? "+" : "") + num(x), x < 0 ? "i" : "span"], coin = (s) => s.replace(/USDT$/, "");
 const NAME = { up: "ВВЕРХ", down: "ВНИЗ", range: "БОКОВИК", contra: "ПРОТИВ ТОЛПЫ", break: "ПРОБОЙ", figure: "ФИГУРЫ", hold: "ДЕРЖИ", knife: "НОЖИ", wait: "ЖДЁТ" }, FORM = ["funds", "symbol", "coins", "tf", "levels", "kind", "min", "max", "factor", "before", "maxLoss", "goal", "stop", "trail"];
 // What the laboratory has shown for a month in which the coin grew, stood, fell (docs/LAB.md, the exam).
-const HINT = { knife: "Лимитки стоят на 5, 8 и 12% ниже цены часовой давности и ждут обвала. Выход на половине отскока, стоп на четверть ниже цены до обвала, терпит не больше трёх суток. На истории без плеча по одной монете: +31% в год до июля 2025 и +17% после, просадка до трети. Работает по всем монетам корзины", hold: "Покупает сразу на всё и держит, даже в минусе, пока не скажешь или не сработает предел убытка. Год с $20 и плечом ×1,5 на истории: монета выросла — $48, стояла — $16, упала — $11. Половину теряли 55 счетов из 100", up: "Треть денег сразу, остальное по чуть-чуть на падениях. Рано не продаёт: стоп идёт далеко позади цены и подтягивается, когда рынок стихает. Два года с $20 и плечом ×1,5 на истории: монета выросла — $32, стояла — $20, упала — $14", down: "На истории за месяц: монета росла −7,8%, стояла +0,8%, падала +7,0%", range: "На истории за месяц: монета росла +0,5%, стояла +2,3%, падала −3,2%", contra: "На истории слабее других: на экзамене −16% в год", break: "На истории в среднем ноль или минус: много ложных пробоев", figure: "Двойное дно, когда дни растут; голова и плечи, когда падают. Остальные фигуры только рисуются: на истории они не заработали", auto: "На истории корзина дала +31% и +20% в год, просадка по дороге до 34%" };
+// One short line of what it does, one of what the history gave; how it was counted is in docs/LAB.md.
+const HINT = {
+  up: "Берёт треть сразу, докупает на падениях.\nИз $20 за 2 года, ×1,5: рост 32 · стоит 20 · падение 14",
+  down: "Продаёт на подъёмах, ждёт падения.\nЗа месяц: рост −7,8% · стоит +0,8% · падение +7%",
+  range: "Торгует от уровней в обе стороны.\nЗа месяц: рост +0,5% · стоит +2,3% · падение −3,2%",
+  contra: "Покупает испуг, продаёт жадность.\nСлабый: −16% в год",
+  break: "Входит на пробое уровня.\nОколо нуля: много ложных",
+  figure: "Двойное дно на росте, голова и плечи на падении.\nСделки редкие",
+  hold: "Купил на всё и держишь.\nИз $20 за год, ×1,5: рост 48 · стоит 16 · падение 11",
+  knife: "Лимитки на 5, 8 и 12% ниже, выход на отскоке.\nБез плеча: +17…31% в год, просадка до трети",
+  auto: "Идёт за трендом корзиной монет.\n+20…31% в год, просадка до 34%",
+};
 let last = null, touched = false, place = "online"; try { place = ["offline", "real"].find((x) => x === localStorage.getItem("trobot-place")) || "online"; } catch { /* no memory, no matter */ }
 // Text from the exchange goes in as text only; a line is a list of [text, tag].
 function show(el, lines) { const f = document.createDocumentFragment(); lines.forEach((l, i) => { if (i) f.append("\n"); (Array.isArray(l) ? l : [l]).forEach((p) => { if (Array.isArray(p)) { const n = document.createElement(p[1]); n.textContent = p[0]; f.append(n); } else f.append(p); }); }); el.replaceChildren(f); }
@@ -29,7 +40,7 @@ function draw(s) {
   show($("top"), [[[coin(c.symbol), "b"], " " + price(s.price)], off ? new Date(s.now).toLocaleDateString("ru-RU", { timeZone: "UTC" }) : s.age === null ? "жду рынок…" : num(s.age / 1000, 0) + " с назад"]);
   show($("mode"), [NAME[c.mode] || "АВТОПИЛОТ", s.loading || (s.error ? [[s.error, "i"]] : c.running ? "работает" : "стоит")]);
   const total = a.equity - a.funds; show($("net"), [num(a.equity) + " USDT", [sign(total), " · " + num(total / a.funds * 100, 1) + "%"]]);
-  if (c.running || Date.now() - ready > 6000) $("run").textContent = c.running ? "ПАУЗА" : "СТАРТ"; $("run").classList.toggle("on", c.running); $("hint").textContent = c.mode === "auto" && !c.shorts ? "На истории корзина только в лонг: +45% в год на росте и −5% в год на падении" : HINT[c.mode];
+  if (c.running || Date.now() - ready > 6000) $("run").textContent = c.running ? "ПАУЗА" : "СТАРТ"; $("run").classList.toggle("on", c.running); $("hint").textContent = c.mode === "auto" && !c.shorts ? "Идёт за трендом, только на рост.\nРынок рос: +45% в год · падал: −5%" : HINT[c.mode];
   if (document.activeElement !== $("sense")) $("sense").value = c.sense; $("days").textContent = "средняя за " + Math.round(200 * 0.1 ** $("sense").value) + " дн."; $("shorts").checked = c.shorts;
   drawPower(c, s);
   if (!touched) { for (const n of FORM) { const el = $("form").elements[n], x = n === "coins" ? s.coins.map(coin).join(" ") : n === "symbol" ? coin(c.symbol) : c[n]; el.value = x === null ? "" : n === "maxLoss" ? Number((x * 100).toFixed(2)) : x; } $("form").elements.own.checked = c.own; }
@@ -60,7 +71,7 @@ function draw(s) {
 function sits(s) {
   const f = s.fills.filter((x) => x.symbol === s.config.symbol).reduce((a, x) => Math.max(a, x.time), 0), days = Math.floor(((s.place === "offline" ? s.now : Date.now()) - f) / 864e5); if (!s.position || !f || days < 7) return "";
   const at = (role) => s.orders.find((o) => o.role === role)?.price, goal = at("TP"), stop = at("SL");
-  return ` По ${coin(s.config.symbol)} без сделок ${days} дн.: ждёт ${goal ? "цель " + price(goal) : "разворота"}${stop ? " или стоп " + price(stop) : ""}, до этого новых входов может не быть.`;
+  return ` ${coin(s.config.symbol)} без сделок ${days} дн., ждёт ${goal ? "цель " + price(goal) : "разворота"}${stop ? " или стоп " + price(stop) : ""}.`;
 }
 /* Icebergs: the recording, the last ones seen, and an honest count of where the price went after them. */
 function drawIce(t) {
@@ -68,9 +79,8 @@ function drawIce(t) {
   $("tape").textContent = t.on ? "ОСТАНОВИТЬ ЗАПИСЬ" : "ЗАПИСЫВАТЬ СТАКАН"; $("tape").classList.toggle("on", t.on);
   $("tapeText").textContent = t.error || (t.on ? (t.live ? "Пишу " : "Жду связь. Пишу ") + t.coins.map(coin).join(" ") + ". " : "Запись стоит. ") + (t.hours || t.gb ? `Записано ${num(t.hours, 1)} ч, ${num(t.gb, 2)} ГБ.` : "");
   show($("ice"), t.list.length ? t.list.map((e) => [new Date(e.t).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) + " ", [coin(e.symbol), "b"], [e.side > 0 ? " купил " : " продал ", e.side > 0 ? "span" : "i"], money(e.worth) + "$ по " + price(e.price) + (e.kind ? `, вернулся ${e.hits} раз` : "") + (e.m15 !== null ? (e.m15 > 0 ? " ✓" : " ✗") : e.cut ? " не досмотрен" : e.broken ? " пробит" : e.end ? " ушёл" : " стоит")]) : ["Пока не видел"]);
-  const o = t.score.find((x) => x.minutes === 15); $("iceOdds").textContent = o.n ? `Через 15 минут цена пошла за айсбергом ${o.up} раз, против него ${o.down}. В среднем ${o.mean > 0 ? "+" : ""}${num(o.mean * 100, 3)}%, а вход и выход стоят 0,11%.` + (o.n < 200 ? " Случаев ещё мало, верить рано." : "") : "Куда цена идёт после айсберга, станет видно, когда их накопится хотя бы двести.";
-  $("iceOdds").textContent += " На десяти старых днях XRP цена после айсбергов шла в обе стороны почти поровну, поэтому отдельных сделок по ним бот не делает.";
-  $("who").textContent = !t.on ? "" : t.who.length ? "Прячутся за одинаковыми кусками: " + t.who.map((p) => `${coin(p.symbol)} ${p.side > 0 ? "покупают" : "продают"} по ${money(p.piece)}$, ${p.n} раз, всего ${money(p.worth)}$`).join("; ") + "." : "Скрытого игрока, который час подряд берёт одинаковыми кусками, сейчас не видно. За 71 день XRP такие игроки направления не подсказали.";
+  const o = t.score.find((x) => x.minutes === 15); $("iceOdds").textContent = o.n ? `Через 15 мин: за айсбергом ${o.up}, против ${o.down}.` + (o.n < 200 ? " Случаев мало." : "") : "";
+  $("who").textContent = !t.on ? "" : t.who.length ? "Скрытые игроки: " + t.who.map((p) => `${coin(p.symbol)} ${p.side > 0 ? "покупают" : "продают"} по ${money(p.piece)}$, ${p.n} раз, всего ${money(p.worth)}$`).join("; ") + "." : "Скрытых игроков не видно.";
 }
 $("tape").onclick = () => last?.tape && act({ do: "tape", all: !last.tape.on });
 /* On the exchange the money may be real: START asks once more and names the sum. */
@@ -96,7 +106,7 @@ $("sense").oninput = () => { $("days").textContent = "средняя за " + Ma
 function drawSky(s) {
   const k = s.view?.sky, way = k?.mode, c = s.config, w = way === "up" ? "ТРЕНД ВВЕРХ ▲" : way === "down" ? "ТРЕНД ВНИЗ ▼" : k?.avg ? "ПЕРЕЛОМ, ЦЕНА У СРЕДНЕЙ" : "ТРЕНД: ЖДУ СВЕЧИ"; $("sky").className = way || ""; $("skyWay").textContent = w;
   const does = { up: "только на рост", down: "только на падение", range: "боковик, в обе стороны", contra: "против толпы", break: "ждём пробоя", hold: "купил и держи", knife: "ждём обвала, лимитки далеко внизу", figure: way === "up" ? "ждём двойное дно, на рост" : way === "down" ? "ждём голову и плечи, на падение" : "ждём тренда", auto: way === "up" ? "на рост" : way === "down" && c.shorts ? "на падение" : "ждём" }[c.mode], against = (c.mode === "up" || c.mode === "hold") && way === "down" || c.mode === "down" && way === "up";
-  $("skyDo").textContent = "Торгуем: " + does + (against ? ". ПРОТИВ ТРЕНДА!" : ""); const o = s.odds?.sky?.[way]; $("skyOdds").textContent = o ? `Через неделю цена была ${way === "up" ? "выше" : "ниже"} в ${o.hit} случаях из 100. Угаданный ход ${num(o.win, 1)}%, ошибочный ${num(o.lose, 1)}%` : "";
+  $("skyDo").textContent = "Торгуем: " + does + (against ? ". ПРОТИВ ТРЕНДА!" : ""); const o = s.odds?.sky?.[way]; $("skyOdds").textContent = o ? `Через неделю сбывалось ${o.hit} раз из 100: ${num(o.win, 1)}% или ${num(o.lose, 1)}%` : "";
 }
 /* Leverage: what it has done to twenty dollars on the history stands right under it. */
 const leverWord = (x) => x === 1 ? "нет, только свои" : "×" + num(x, x % 1 ? 1 : 0), saveWord = (x) => x ? num(x * 100, 0) + "%" : "ничего";
@@ -107,11 +117,12 @@ function drawPower(c, s) {
   $("leverText").textContent = leverWord(Number($("lever").value)) + (c.smart && s.account?.power < c.lever - 0.05 && held !== "lever" ? ", сейчас " + leverWord(Math.max(1, Math.round(s.account.power * 10) / 10)) : ""); $("saveText").textContent = saveWord(Number($("save").value)); $("smart").checked = c.smart; $("grow").checked = c.grow; $("boxed").hidden = !c.grow; $("odds").textContent = oddsText(c, s.odds, Number($("lever").value));
 }
 function oddsText(c, odds, lever) {
-  const t = odds?.[c.mode]; if (!t) return "С плечом быстрее растёт и прибыль, и убыток. Для этого положения история с плечом не считалась.";
+  const t = odds?.[c.mode]; if (!t) return "Плечо растит и прибыль, и убыток.";
   // The nearest case that was counted.
   const x = c.mode === "auto" ? lever : Number($("risk").value), rows = c.mode === "auto" && c.smart && t.smart || t.rows, k = Object.keys(rows).sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0], o = rows[k];
-  if (c.mode === "figure") return `Цена ошибки ${num(k * 100, 0)}%, плечо по надобности, самое большее: ${leverWord(lever)}. Расчёт на год по ${t.deals} сделкам на чужих монетах, из 100 счетов по $20: до $100 дошли ${o.goal}, хотя бы раз были на $40 ${o.twice}, потеряли половину ${o.half}. Обычный конец года $${o.mid}, обычное падение по дороге ${o.fall}%.`;
-  return `История с плечом ×${k}${rows === t.smart ? ", которое само падает после потерь" : ""}, ${odds.starts} стартов с $20 на год. Из 100 счетов: до $100 дошли ${o.goal}, хотя бы раз были на $40 ${o.twice}, закончили с половиной или меньше ${o.half}. Обычный конец года $${o.mid}, обычное падение по дороге ${o.fall}%. Монеты ${t.coins.join(", ")}.`;
+  const line = (what, o) => `${what}, год с $20, из 100 счетов:\n$100 — ${o.goal} · половина или меньше — ${o.half} · обычно $${o.mid}`;
+  if (c.mode === "figure") return line(`Цена ошибки ${num(k * 100, 0)}%`, o);
+  return line(`Плечо ×${k}`, o);
 }
 for (const id of ["lever", "save", "risk"]) { $(id).oninput = () => { held = id; if (last) drawPower(last.config, last); }; $(id).onchange = async () => { await set({ [id]: Number($(id).value) }); held = null; $(id).blur(); if (last) drawPower(last.config, last); }; }
 $("smart").onchange = () => set({ smart: $("smart").checked });
