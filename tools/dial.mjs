@@ -1,7 +1,7 @@
 /* What the leverage does to twenty dollars. The bot itself, not a sketch of it, lives a year from many starting days
    with every leverage; how the lives ended is written to core/odds.mjs and stands under the dial of the desk.
    node tools/dial.mjs            - try: a few baskets, a line for each
-   node tools/dial.mjs smart      - the autopilot whose leverage falls after losses, added to core/odds.mjs
+   node tools/dial.mjs smart      - the autopilot alone, with a steady leverage and with one that falls after losses, into core/odds.mjs
    node tools/dial.mjs write      - the autopilot by leverage, the figures by the price of a mistake, into core/odds.mjs */
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
@@ -27,10 +27,10 @@ const mid = (l) => [...l].sort((a, b) => a - b)[l.length >> 1], pc = (l, f) => M
 export const sum = (l) => ({ goal: pc(l, (r) => r.end === "goal"), twice: pc(l, (r) => r.twice), half: pc(l, (r) => r.money <= 10.5), mid: Math.round(mid(l.map((r) => r.money))), fall: Math.round(mid(l.map((r) => r.fall)) * 100) });
 if (isMainThread && process.argv[1] === fileURLToPath(import.meta.url)) {
   const t = Date.now(), smart = process.argv[2] === "smart", write = process.argv[2] === "write", basket = ["XRP", "DOGE", "ADA"], ten = COINS.map((c) => c.replace("USDT", ""));
-  const sets = smart ? [1, 2, 3, 4, 5, 7, 10].map((lever) => ({ coins: basket, lever, smart: true })) : write ? [...[1, 2, 3, 4, 5, 7, 10].map((lever) => ({ coins: basket, lever })), ...[0.02, 0.05, 0.1, 0.15, 0.2, 0.3].map((risk) => ({ coins: ten, lever: 5, mode: "figure", risk }))] : (process.argv[2] || "XRP ADA").split(",").flatMap((c) => (process.argv[3] || "1,2,3,5,10").split(",").map((x) => ({ coins: c.split(" "), lever: Number(x), ...JSON.parse(process.argv[4] || "{}") })));
-  const days = starts(45), r = await run(sets.flatMap((s, k) => days.map((start) => ({ ...s, start })))), rows = { auto: {}, figure: {} };
-  for (const s of sets) { const l = r.filter((x) => x.job.lever === s.lever && x.job.risk === s.risk && x.job.coins.join() === s.coins.join()), q = sum(l); rows[s.mode || "auto"][s.mode ? s.risk : s.lever] = q; console.log(s.coins.join(" ").padEnd(22), s.mode || "auto", "×" + s.lever, s.risk || "", JSON.stringify(q)); }
+  const sets = smart ? [false, true].flatMap((on) => [1, 2, 3, 4, 5, 7, 10].map((lever) => ({ coins: basket, lever, smart: on }))) : write ? [...[1, 2, 3, 4, 5, 7, 10].map((lever) => ({ coins: basket, lever })), ...[0.02, 0.05, 0.1, 0.15, 0.2, 0.3].map((risk) => ({ coins: ten, lever: 5, mode: "figure", risk }))] : (process.argv[2] || "XRP ADA").split(",").flatMap((c) => (process.argv[3] || "1,2,3,5,10").split(",").map((x) => ({ coins: c.split(" "), lever: Number(x), ...JSON.parse(process.argv[4] || "{}") })));
+  const days = starts(45), r = await run(sets.flatMap((s, k) => days.map((start) => ({ ...s, start })))), rows = { auto: {}, figure: {}, smart: {} };
+  for (const s of sets) { const l = r.filter((x) => x.job.lever === s.lever && x.job.smart === s.smart && x.job.risk === s.risk && x.job.coins.join() === s.coins.join()), q = sum(l); rows[s.smart ? "smart" : s.mode || "auto"][s.mode ? s.risk : s.lever] = q; console.log(s.coins.join(" ").padEnd(22), s.mode || "auto", "×" + s.lever, s.smart ? "само" : "", s.risk || "", JSON.stringify(q)); }
   console.log(days.length, "starts", Math.round((Date.now() - t) / 1000), "s");
-  if (smart) { ODDS.auto.smart = rows.auto; writeFileSync(new URL("../core/odds.mjs", import.meta.url), `// Written by tools/dial.mjs: how a year with $20 ended on the history, out of a hundred. half: at half of the money or below.\nexport const ODDS = ${JSON.stringify(ODDS)};\n`); }
+  if (smart) { ODDS.auto.rows = rows.auto; ODDS.auto.smart = rows.smart; writeFileSync(new URL("../core/odds.mjs", import.meta.url), `// Written by tools/dial.mjs: how a year with $20 ended on the history, out of a hundred. half: at half of the money or below.\nexport const ODDS = ${JSON.stringify(ODDS)};\n`); }
   if (write) writeFileSync(new URL("../core/odds.mjs", import.meta.url), `// Written by tools/dial.mjs: how a year with $20 ended on the history, out of a hundred. half: at half of the money or below.\nexport const ODDS = ${JSON.stringify({ starts: days.length, auto: { coins: basket, rows: rows.auto }, figure: { coins: ten, rows: rows.figure }, sky: sky() })};\n`);
 }

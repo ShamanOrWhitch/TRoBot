@@ -96,3 +96,12 @@ test("the leverage regulates itself: less after losses, never below the own mone
   p.done = 50; assert.equal(p.ease, 0.5, "counted from the highest, not from the beginning"); const q = new Purse(p.save()); assert.equal(q.ease, 0.5, "it is remembered after a restart");
   p.set({ smart: false }); assert.equal(p.ease, 1); p.set({ smart: true, lever: 1 }); assert.equal(p.ease, 1, "without leverage there is nothing to take away");
 });
+
+test("a coin that has lost its part comes back when its market turns, unless the whole purse is stopped", () => {
+  const p = new Purse({ config: { funds: 100, mode: "auto" }, coins: ["AUSDT", "BUSDT"] }); p.set({ running: true }); const e = p.engines.get("AUSDT");
+  e.broker.cash = -30; e.flat("Достигнут предел убытка 50%"); e.lost = "up"; e.sky = { mode: "up" }; p.sweep(); assert.ok(e.halted, "the same market: it waits");
+  e.sky = { mode: "wait" }; p.sweep(); assert.ok(e.halted); e.sky = { mode: "down" }; p.sweep(); assert.equal(e.halted, null); assert.equal(e.c.running, true); assert.equal(Math.round(e.broker.funds), 35); assert.equal(Math.round(p.equity()), 70, "no money appears or is lost");
+  e.flat("Стоит: чужая сделка"); e.sky = { mode: "up" }; p.sweep(); assert.ok(e.halted, "another reason is the owner's to look at");
+  e.lost = "down"; p.flat("Достигнут предел убытка 50%"); p.sweep(); assert.ok(e.halted); assert.equal(p.c.running, false);
+  const one = new Purse({ config: { funds: 100, mode: "range", symbol: "AUSDT" } }); one.set({ running: true }); one.done = 60; one.sweep(); const x = one.engines.get("AUSDT"); x.broker.cash = -80; x.flat("Достигнут предел убытка 50%"); x.lost = "up"; one.sweep(); assert.equal(one.c.running, false, "chosen by hand: it stops openly and does not pretend to work"); assert.match(x.halted, /от последней доли/);
+});

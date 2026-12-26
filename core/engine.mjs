@@ -95,7 +95,9 @@ export function plan(c, mode, s, pos, m) {
   const qtyFor = (worth, price) => roundTo(worth / price, m.qtyStep, Math.floor);
   // The autopilot goes in and out with one order, its money measured by the coin.
   if (c.mode === "auto" && !held) {
-    const side = mode === "up" ? 1 : mode === "down" && c.shorts ? -1 : 0, qty = side && qtyFor(c.funds * c.share, m.price);
+    const side = mode === "up" ? 1 : mode === "down" && c.shorts ? -1 : 0; let qty = side && qtyFor(c.funds * c.share, m.price);
+    // After losses the careful part falls under what the exchange takes. Then it is the smallest order, not a silent wait.
+    if (side && qty * m.price < m.minWorth) { qty = roundTo(m.minWorth / m.price, m.qtyStep, Math.ceil); if (qty * m.price > c.funds) qty = 0; }
     return side && qty * m.price >= m.minWorth ? [{ role: side > 0 ? "A+" : "A-", side: side > 0 ? "Buy" : "Sell", type: "market", price: m.price, qty, tag: "auto" }] : [];
   }
   if (c.mode === "figure" && !held) {
@@ -176,7 +178,7 @@ export class Engine {
     // On pause nothing new is opened, but the stop of an open position stays.
     if (!c.running && old.running) this.pull("пауза", (o) => !o.reduce);
     if (c.symbol !== old.symbol) this.reset();
-    if (c.running && !old.running) this.halted = null;
+    if (c.running && !old.running) { this.halted = null; this.lost = undefined; }
   }
   pull(why, filter) { const n = this.broker.cancel(filter); if (n) this.log({ event: "cancel", n, why }); return n; }
   // The owner's four levers: the nearest order or all of them, on the buying or on the selling side.
@@ -225,7 +227,7 @@ export class Engine {
     b.watch(price, s.atr); b.limit = c.maxLoss;
     if (b.qty && b.tag === "figure" && b.aim) b.took = b.aim.t;
     if (c.mode === "figure") { if (this.eyeAt !== stamp + this.sky.mode) { this.eyeAt = stamp + this.sky.mode; this.figure = fresh(s.candles, this.sky.mode, s.seen); } s = { ...s, figure: this.figure }; }
-    if (c.running && b.equity(price) <= b.funds * (1 - c.maxLoss)) this.flat("Достигнут предел убытка " + Math.round(c.maxLoss * 100) + "%");
+    if (c.running && b.equity(price) <= b.funds * (1 - c.maxLoss)) { this.flat("Достигнут предел убытка " + Math.round(c.maxLoss * 100) + "%"); this.lost = this.sky.mode; }
     const use = (k, book) => [...(c.levels === "chart" ? [] : book), ...(c.levels === "book" ? [] : s.levels.filter((l) => k === "b" ? l.price < price : l.price > price))];
     const m = { price, now, room: this.room?.(), ...rules, bids: use("b", proven.b), asks: use("a", proven.a) };
     const ease = this.ease?.() ?? 1, lever = c.lever * ease, work = { ...this.c, funds: c.funds * lever, lever, risk: c.risk * ease, share: this.auto?.share };
@@ -241,7 +243,7 @@ export class Engine {
     if (b.orders.some((o) => o.hand && !o.reduce)) want = want.filter((w) => w.reduce);
     if (!this.c.running) want = this.halted ? [] : want.filter((w) => w.reduce);
     if (!this.halted) settle(b, want, rules.tick, now, rest);
-    const need = Math.max(rules.minWorth, rules.qtyStep * price), first = c.mode === "figure" ? work.funds : this.auto ? work.funds * this.auto.share : Math.max(...ladder(work.funds, { min: rules.minWorth, kind: c.kind }), 0);
+    const need = Math.max(rules.minWorth, rules.qtyStep * price), first = c.mode === "figure" ? work.funds : this.auto ? work.funds : Math.max(...ladder(work.funds, { min: rules.minWorth, kind: c.kind }), 0);
     this.view = { price, s: { ...s, candles: undefined, seen: undefined }, mode, sky: this.sky, auto: this.auto, poor: first < need ? need : null, walls: all, from: c.min ?? price - c.reach * (s.atr || 0), to: c.max ?? price + c.reach * (s.atr || 0) };
   }
   tick({ book, trades, candles, rules, way, stamp }, now) {

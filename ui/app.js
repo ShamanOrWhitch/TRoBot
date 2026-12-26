@@ -53,8 +53,14 @@ function draw(s) {
   $("leaders").textContent = s.scan.leaders.length ? "Сильнее всех выросли за сутки: " + s.scan.leaders.map((l) => coin(l.symbol) + " +" + num(l.change * 100, 1) + "%").join(", ") : "";
   // One sentence: what the bot does now.
   const held = s.basket.filter((x) => x.qty), waits = s.basket.filter((x) => !x.qty && !x.halted);
-  $("now").textContent = !off && s.age > 45000 ? `Нет связи с рынком уже ${num(s.age / 60000, 0)} мин. Бот ждёт её и сам продолжит.` : !c.running ? s.basket.some((x) => x.halted) ? s.basket.filter((x) => x.halted).map((x) => coin(x.symbol) + ": " + x.halted).join(". ") : place !== "real" ? "Бот стоит. Нажми СТАРТ, деньги учебные." : "Бот стоит, на биржу ничего не отправляет." + (held.length ? " Стопы открытых позиций лежат на бирже." : "") : held.length ? `Держит ${held.map((x) => coin(x.symbol) + (x.qty > 0 ? " на рост" : " на падение")).join(", ")}. Итог ${sign(total)[0]} USDT.` : waits.length ? (c.mode === "figure" ? "Работает и ждёт фигуру, их бывает одна-две в месяц: " : "Работает и ждёт хорошей цены: ") + waits.map((x) => coin(x.symbol)).join(", ") + "." : "Работает, но монет нет.";
+  $("now").textContent = !off && s.age > 45000 ? `Нет связи с рынком уже ${num(s.age / 60000, 0)} мин. Бот ждёт её и сам продолжит.` : !c.running ? s.basket.some((x) => x.halted) ? s.basket.filter((x) => x.halted).map((x) => coin(x.symbol) + ": " + x.halted).join(". ") : place !== "real" ? "Бот стоит. Нажми СТАРТ, деньги учебные." : "Бот стоит, на биржу ничего не отправляет." + (held.length ? " Стопы открытых позиций лежат на бирже." : "") : held.length ? `Держит ${held.map((x) => coin(x.symbol) + (x.qty > 0 ? " на рост" : " на падение")).join(", ")}. Итог ${sign(total)[0]} USDT.${sits(s)}` : waits.length ? (c.mode === "figure" ? "Работает и ждёт фигуру, их бывает одна-две в месяц: " : "Работает и ждёт хорошей цены: ") + waits.map((x) => coin(x.symbol)).join(", ") + "." : "Работает, но монет нет.";
   drawIce(s.tape); paintChart(s);
+}
+/* A position that waits long is no broken bot; it is said what it waits for. */
+function sits(s) {
+  const f = s.fills.filter((x) => x.symbol === s.config.symbol).reduce((a, x) => Math.max(a, x.time), 0), days = Math.floor(((s.place === "offline" ? s.now : Date.now()) - f) / 864e5); if (!s.position || !f || days < 7) return "";
+  const at = (role) => s.orders.find((o) => o.role === role)?.price, goal = at("TP"), stop = at("SL");
+  return ` По ${coin(s.config.symbol)} без сделок ${days} дн.: ждёт ${goal ? "цель " + price(goal) : "разворота"}${stop ? " или стоп " + price(stop) : ""}, до этого новых входов может не быть.`;
 }
 /* Icebergs: the recording, the last ones seen, and an honest count of where the price went after them. */
 function drawIce(t) {

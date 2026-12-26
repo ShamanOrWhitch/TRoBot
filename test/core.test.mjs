@@ -105,7 +105,7 @@ test("the autopilot: the average of N days with a band, less money for a wild co
   const edge = line(201, (i) => i === 200 ? 1.005 : 1); assert.equal(compass(edge, 0.6).mode, "wait"); assert.equal(compass(edge, 0.6, "up").mode, "up");
   assert.ok(compass(line(201, (i) => 10 * (1 + 0.1 * (i % 2))), 0.6).share < 0.3); assert.equal(compass(line(201, (i) => 10 + i * 0.001), 0.6).share, 1);
   const c = { ...C, mode: "auto", shorts: false, share: 0.5 }, p = plan(c, "up", calm, flat, m); assert.equal(p.length, 1); assert.equal(p[0].type, "market"); near(p[0].qty * p[0].price, 40, 0.2);
-  assert.equal(plan(c, "down", calm, flat, m).length, 0); assert.equal(plan({ ...c, shorts: true }, "down", calm, flat, m)[0].side, "Sell"); assert.equal(plan(c, "wait", calm, flat, m).length, 0); assert.equal(plan({ ...c, funds: 8 }, "up", calm, flat, m).length, 0);
+  assert.equal(plan(c, "down", calm, flat, m).length, 0); assert.equal(plan({ ...c, shorts: true }, "down", calm, flat, m)[0].side, "Sell"); assert.equal(plan(c, "wait", calm, flat, m).length, 0); const [small] = plan({ ...c, funds: 8 }, "up", calm, flat, m); assert.ok(small.qty * small.price >= 5 && small.qty * small.price < 5.2, "four dollars are too few for the exchange: the smallest order, not a silent wait"); assert.equal(plan({ ...c, funds: 4 }, "up", calm, flat, m).length, 0);
   const pos = { qty: 40, avg: 1, last: 1, tag: "auto", atr: 0.01, best: 1 }; assert.deepEqual(plan(c, "up", calm, pos, m).map((o) => o.role), ["SL"]); assert.deepEqual(plan(c, "wait", calm, pos, m).map((o) => o.role), ["TURN"]);
 });
 test("play money: strict fills, fees, average, reduce-only, turning over, funding", () => {

@@ -22,6 +22,8 @@ const log = (name) => (e) => { try { appendFileSync(join(dir, name + "-operation
 const keeper = (name) => { let last = 0; return (now) => { if (!now && Date.now() - last < 1500) return; last = Date.now(); try { writeSafe(join(dir, (worlds[name].file || name) + ".json"), JSON.stringify(worlds[name].state()), true); } catch (e) { worlds[name].error = "Не могу записать на диск: " + e.message; } }; };
 const api = new Bybit(), history = new History(join(dir, "history"), api), save = { online: keeper("online"), offline: keeper("offline"), real: keeper("real") }, worlds = {};
 worlds.online = new Online(api, readSafe(join(dir, "online.json")), log("online"), save.online); worlds.online.feed = new Feed(api, STREAMS.live);
+// After a power cut the play account goes on by itself. The real exchange never does: there START is the owner's alone.
+if (readSafe(join(dir, "online.json"))?.config?.running === true) worlds.online.purse.set({ running: true });
 worlds.offline = new Offline(history, readSafe(join(dir, "offline.json")), log("offline"), save.offline);
 const tape = new Recorder({ file: join(dir, "tape.json"), journal: join(dir, "ice.jsonl"), players: join(dir, "players.jsonl"), dir: join(dir, "tape") });
 const loading = { text: null };

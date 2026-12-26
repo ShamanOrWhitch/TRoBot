@@ -48,6 +48,12 @@ export class Purse {
   sweep() {
     if (this.c.running && this.equity() <= this.c.funds * (1 - this.c.maxLoss)) this.flat("Достигнут предел убытка " + Math.round(this.c.maxLoss * 100) + "%");
     this.level();
+    /* A coin that has lost half of its part must not stand aside for ever while the desk says "works". The autopilot begins
+       anew with it when its market has turned; the limit of the whole purse stays where it was. A way chosen by hand is
+       stopped openly: whether to go on is the owner's to say. */
+    const lost = (e) => e?.halted && e.lost !== undefined && !e.broker.qty && !e.broker.busy;
+    if (this.c.running && this.active.length === 1 && !["auto", "figure"].includes(this.c.mode) && lost(this.engines.get(this.active[0]))) this.flat(this.engines.get(this.active[0]).halted + " от последней доли");
+    if (this.c.running) for (const s of this.active) { const e = this.engines.get(s); if (!lost(e) || !e.sky || e.sky.mode === e.lost || e.sky.mode === "wait") continue; this.log({ symbol: s, event: "back", why: e.halted }); this.done += e.broker.cash; e.broker.cash = 0; e.configure({ running: true, funds: Math.max(5, this.money / this.parts) }); }
     const active = this.active; for (const [symbol, e] of this.engines) if (!active.includes(symbol) && !e.broker.qty && !e.broker.busy) this.drop(symbol); }
   set(patch) {
     const c = { ...cleanConfig(this.c, patch), ...this.fixed }, coins = patch.coins === undefined ? this.coins : clean(patch.coins);
