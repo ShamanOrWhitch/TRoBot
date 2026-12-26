@@ -6,7 +6,7 @@ import { IcebergWatch } from "./density.mjs";
 export const LATER = [1, 5, 15, 60];
 const MINUTE = 60000, AGAIN = 30 * MINUTE;
 export class IceEye {
-  constructor(symbol, { on = () => {}, part = 0.25, hits = 5, warm = 5, times = 2, ...watch } = {}) { Object.assign(this, { symbol, on, part, hits, warm, minutes: [], watch: new IcebergWatch({ times, ...watch }), open: new Map(), past: new Map(), waiting: [] }); }
+  constructor(symbol, { on = () => {}, part = 0.25, hits = 5, warm = 5, times = 2, kind, ...watch } = {}) { Object.assign(this, { symbol, on, part, hits, warm, kind, minutes: [], watch: new IcebergWatch({ times, ...watch }), open: new Map(), past: new Map(), waiting: [] }); }
   /** Dollars traded in a usual minute: the mean of the last half an hour. */
   usual(t, trades) {
     const n = Math.floor(t / MINUTE), l = this.minutes; if (l.at(-1)?.n !== n) { l.push({ n, sum: 0 }); if (l.length > 31) l.shift(); }
@@ -22,10 +22,10 @@ export class IceEye {
       if (!e) {
         if (this.warm && usual === null || x.hits < this.hits || x.size * x.price < this.part * (usual || 0)) continue;
         if (t - (this.past.get(key) ?? -Infinity) < AGAIN) continue;   // the same one, seen a second time
-        e = { id: `${this.symbol}-${t}-${key}`, symbol: this.symbol, t, side: side === "b" ? 1 : -1, price: x.price, mid, worth: x.size * x.price, times: x.times, end: null, broken: false, after: {} };
+        e = { id: `${this.symbol}-${t}-${key}${this.kind || ""}`, ...(this.kind ? { kind: this.kind } : {}), symbol: this.symbol, t, side: side === "b" ? 1 : -1, price: x.price, mid, worth: x.size * x.price, times: x.times, end: null, broken: false, after: {} };
         this.open.set(key, e); this.waiting.push(e); this.on("new", e);
       }
-      e.worth = x.size * x.price; e.times = Math.max(e.times, x.times);
+      e.hits = x.hits; e.worth = x.size * x.price; e.times = Math.max(e.times, x.times);
     }
     for (const [key, e] of this.open) if (!live.has(key)) { e.end = t; e.broken = (mid - e.price) * e.side < 0; this.open.delete(key); this.past.set(key, t); this.on("end", e); }
     for (const [key, at] of this.past) if (t - at >= AGAIN) this.past.delete(key);

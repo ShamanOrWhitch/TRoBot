@@ -23,7 +23,7 @@ const keeper = (name) => { let last = 0; return (now) => { if (!now && Date.now(
 const api = new Bybit(), history = new History(join(dir, "history"), api), save = { online: keeper("online"), offline: keeper("offline"), real: keeper("real") }, worlds = {};
 worlds.online = new Online(api, readSafe(join(dir, "online.json")), log("online"), save.online); worlds.online.feed = new Feed(api, STREAMS.live);
 worlds.offline = new Offline(history, readSafe(join(dir, "offline.json")), log("offline"), save.offline);
-const tape = new Recorder({ file: join(dir, "tape.json"), journal: join(dir, "ice.jsonl"), dir: join(dir, "tape") });
+const tape = new Recorder({ file: join(dir, "tape.json"), journal: join(dir, "ice.jsonl"), players: join(dir, "players.jsonl"), dir: join(dir, "tape") });
 const loading = { text: null };
 async function fetchHistory(list) {
   if (loading.text) return;

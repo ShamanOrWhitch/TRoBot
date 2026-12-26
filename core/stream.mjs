@@ -17,7 +17,7 @@ export class Book {
 }
 
 /** Keeps the line open: a ping every 20 seconds, a new line after a break or 15 seconds of silence.
-    on.book(symbol, book, time, fresh, piece), on.trades(symbol, list), on.state(text). */
+    on.book(symbol, book, time, fresh, piece, the time of the exchange's engine, the same clock the trades have), on.trades(symbol, list), on.state(text). */
 export class Stream {
   constructor(symbols, on, { url = STREAMS.live, socket = WebSocket, quiet = 15000, depth = DEPTH } = {}) { Object.assign(this, { symbols, on, url, socket, quiet, depth, tries: 0, breaks: 0, books: new Map(symbols.map((s) => [s, new Book()])) }); }
   start() { this.over = false; this.open(); this.watch = setInterval(() => this.look(), 1000); }
@@ -48,7 +48,7 @@ export class Stream {
     if (kind === "publicTrade") this.on.trades?.(symbol, m.data.map((t) => ({ id: t.i, price: +t.p, size: +t.v, side: t.S, time: t.T })));
     else if (kind === "orderbook") {
       const b = this.books.get(symbol); if (!b.apply(m.type, m.data)) return this.again("пропущен кусок стакана");
-      this.tries = 0; this.on.book?.(symbol, b, m.ts, m.type === "snapshot" || m.data.u === 1, m.data);
+      this.tries = 0; this.on.book?.(symbol, b, m.ts, m.type === "snapshot" || m.data.u === 1, m.data, m.cts || m.ts);
     }
   }
 }

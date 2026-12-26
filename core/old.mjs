@@ -22,18 +22,20 @@ export async function* oldTrades(file) {
     const time = Math.floor(Number(c[col.timestamp]) * 1000); yield { id: `${time}-${i++}`, time, price: Number(c[col.price]), size: Number(c[col.size]), side: c[col.side] };
   }
 }
-/** on({ t, book, trades, peak, hole }) for each second. hole: before it the exchange's own file was silent or had missed a piece. */
-export async function oldDay(bookFile, tradeFile, on, { quiet = 5000 } = {}) {
+/** each(t, piece, trades, whole): every change of the book, ten a second, with the trades up to it.
+    on({ t, book, trades, peak, hole }) for each second. hole: before it the exchange's own file was silent or had missed a piece. */
+export async function oldDay(bookFile, tradeFile, on, { quiet = 5000, each } = {}) {
   const book = new Book(), peaks = new Peaks(), queue = []; let next = null, last = 0, hole = true;
   for await (const t of oldTrades(tradeFile)) queue.push(t);
-  let k = 0;
+  let k = 0, e = 0;
   const until = (t) => { const from = k; while (k < queue.length && queue[k].time < t) k += 1; return queue.slice(from, k); };
   for await (const row of zipLines(bookFile)) {
     const m = JSON.parse(row), at = m.cts || m.ts;
     if (next === null) { next = Math.ceil(at / 1000) * 1000; until(next - 1000); }
     if (last && at - last > quiet) { hole = true; next = Math.ceil(at / 1000) * 1000; until(at); }
     while (at >= next) { if (book.ready) { const trades = until(next); on({ t: next, book, trades, peak: peaks.take(book.sides, trades), hole }); hole = false; } next += 1000; }
-    if (!book.apply(m.type, m.data)) hole = true; else peaks.rise(m.data);
+    const whole = m.type === "snapshot" || m.data.u === 1; if (!book.apply(m.type, m.data)) hole = true; else peaks.rise(m.data);
+    if (each) { const from = e; while (e < queue.length && queue[e].time <= at) e += 1; if (book.ready) each(at, m.data, last && at - last <= quiet ? queue.slice(from, e) : [], whole); }
     last = at;
   }
 }
