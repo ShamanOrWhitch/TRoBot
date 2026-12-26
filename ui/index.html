@@ -10,7 +10,7 @@
   <button class="key big" id="run">СТАРТ</button>
   <h2>Куда торговать</h2>
   <div class="grid"><button class="key sw" data-set="mode=up">▲ ВВЕРХ</button><button class="key sw" data-set="mode=down">▼ ВНИЗ</button><button class="key sw" data-set="mode=range">◆ БОКОВИК</button><button class="key sw" data-set="mode=contra">ПРОТИВ ТОЛПЫ</button><button class="key sw" data-set="mode=break">ПРОБОЙ</button><button class="key sw" data-set="mode=auto">АВТОПИЛОТ</button></div>
-  <p id="hint"></p>
+  <p id="hint"></p><p id="now" role="status"></p>
   <div id="autobox"><label class="wide">Чутьё: <span id="days"></span><input type="range" id="sense" min="0" max="1" step="0.05"></label><label class="check"><input type="checkbox" id="shorts"> Продавать на падении</label></div>
   <h2>Старая позиция при переключении</h2>
   <div class="grid three"><button class="key sw" data-set="turn=keep" title="Живёт до своей цели">ДЕРЖАТЬ</button><button class="key sw" data-set="turn=even" title="Закрыть, когда вернётся к цене входа">В НОЛЬ</button><button class="key sw" data-set="turn=close" title="Закрыть сразу по рынку">СРАЗУ</button></div>
@@ -40,6 +40,19 @@
  <section class="tube"><div id="time"><label>Начать с <input type="date" id="day" min="2022-12-20"></label><button class="key" id="restart">СНАЧАЛА</button><label>Дней в секунду <input type="range" id="speed" min="-1.3" max="1.78" step="0.02"></label><span id="speedText"></span><button class="key" id="load">СКАЧАТЬ ИСТОРИЮ</button></div><canvas id="crt" width="720" height="560" aria-label="График и стакан"></canvas><div id="lamps"></div></section>
  <section class="panel right">
   <h2>Счёт</h2><output class="lcd tall" id="account"></output>
+  <h2>Вход и биржа</h2>
+  <form id="door" autocomplete="on">
+   <p id="doorText"></p>
+   <label class="wide" data-for="out">Логин<input name="login" maxlength="40" autocomplete="username" spellcheck="false"></label>
+   <label class="wide" data-for="out">Пароль<input name="password" type="password" maxlength="200" autocomplete="current-password"></label>
+   <label class="wide" data-for="new">Пароль ещё раз<input name="again" type="password" maxlength="200" autocomplete="new-password"></label>
+   <label class="wide" data-for="key">API Key тестовой биржи<input name="key" maxlength="80" autocomplete="off" spellcheck="false"></label>
+   <label class="wide" data-for="key">API Secret<input name="secret" type="password" maxlength="120" autocomplete="off"></label>
+   <button class="key" id="doorGo"></button>
+   <div class="grid" data-for="in"><button type="button" class="key" id="lock">ВЫЙТИ</button><button type="button" class="key" id="drop">УБРАТЬ КЛЮЧ</button></div>
+   <button type="button" class="key" id="lost" data-for="lost">ЗАБЫЛ ПАРОЛЬ</button>
+   <p id="doorMsg" role="status"></p>
+  </form>
   <h2>Монеты бота</h2><div id="basket"></div>
   <h2>Ордера: <span id="which"></span></h2><output class="lcd tall" id="orders"></output>
   <h2>Рычаги</h2>

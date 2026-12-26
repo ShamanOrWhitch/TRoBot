@@ -45,6 +45,9 @@ function draw(s) {
     $("coins").replaceChildren(...s.scan.coins.map((x) => { const b = document.createElement("button"); b.className = "key"; b.textContent = `${coin(x.symbol)}  ${price(x.price)}\nход ${num(x.amplitude * 100, 1)}% · ${num(x.turns, 1)} в день\nровность ${num(x.even * 100, 0)}% · ${money(x.turnover)}`; b.onclick = () => { touched = false; set({ symbol: x.symbol, min: null, max: null }); }; return b; }));
   }
   $("leaders").textContent = s.scan.leaders.length ? "Сильнее всех выросли за сутки: " + s.scan.leaders.map((l) => coin(l.symbol) + " +" + num(l.change * 100, 1) + "%").join(", ") : "";
+  // One sentence: what the bot does now.
+  const held = s.basket.filter((x) => x.qty), waits = s.basket.filter((x) => !x.qty && !x.halted);
+  $("now").textContent = !c.running ? "Бот стоит. Нажми СТАРТ, деньги учебные." : held.length ? `Держит ${held.map((x) => coin(x.symbol) + (x.qty > 0 ? " на рост" : " на падение")).join(", ")}. Итог ${sign(total)[0]} USDT.` : waits.length ? "Работает и ждёт хорошей цены: " + waits.map((x) => coin(x.symbol)).join(", ") + "." : "Работает, но монет нет.";
   paint(s);
 }
 function paint(s) {
@@ -99,3 +102,33 @@ $("form").onsubmit = async (e) => {
 addEventListener("resize", () => last && paint(last));
 async function load() { try { const fresh = await fetch("/api/" + place); if (!$("dead").hidden) { location.reload(); return; } draw(await fresh.json()); } catch (e) { if (e instanceof TypeError) $("dead").hidden = false; else throw e; } }
 (async function loop() { await load(); setTimeout(loop, place === "offline" && last?.config.running ? 300 : 1000); })();
+
+/* The door: login and password of this computer, behind them the key of the test exchange. */
+let door = null, sure = false;
+function drawDoor(d) {
+  door = d; const step = !d.made ? "new" : !d.open ? "out" : d.key ? "ready" : "key", f = $("door").elements;
+  each("#door [data-for]", (el) => { const w = el.dataset.for; el.hidden = !(w === step || (w === "out" && step === "new") || (w === "in" && (step === "ready" || step === "key")) || (w === "lost" && step === "out")); });
+  $("drop").hidden = step !== "ready"; f.login.value ||= d.login || ""; f.password.autocomplete = step === "new" ? "new-password" : "current-password";
+  $("doorGo").textContent = { new: "СОЗДАТЬ ВХОД", out: "ВОЙТИ", key: "ПРОВЕРИТЬ И ЗАПОМНИТЬ", ready: "ОБНОВИТЬ СЧЁТ" }[step];
+  $("doorText").textContent = { new: "Придумай логин и пароль. Они нужны, чтобы запереть ключ биржи на этом компьютере. Учебные деньги работают и без входа.", out: "Ключ биржи заперт. Введи логин и пароль.",
+    key: "Вход открыт. Ключ нужен с testnet.bybit.com, без права вывода. Ключ настоящей биржи не подойдёт.",
+    ready: d.key && `Тестовая биржа, ключ …${d.key.tail}. ` + (d.balance ? `На счёте ${num(d.balance.equity)} USD. ` + (d.rights?.trade ? "Торговать этим ключом можно." : "Ключ только для чтения.") + " Ордера туда бот пока не ставит." : d.error || "") }[step];
+}
+async function knock(body) {
+  $("doorGo").disabled = true; $("doorMsg").textContent = "Секунду…";
+  try {
+    const r = await fetch("/api/vault", { method: "POST", headers: { "content-type": "application/json", "x-trobot": token }, body: JSON.stringify(body) }), j = await r.json();
+    $("doorMsg").textContent = r.ok ? "" : j.error; if (r.ok) { for (const n of ["password", "again", "key", "secret"]) $("door").elements[n].value = ""; drawDoor(j); }
+  } catch { $("doorMsg").textContent = "Бот не отвечает"; } finally { $("doorGo").disabled = false; }
+}
+$("door").onsubmit = (e) => {
+  e.preventDefault(); const f = $("door").elements, login = f.login.value, password = f.password.value; if (!door) return;
+  if (!door.made) { if (password !== f.again.value) { $("doorMsg").textContent = "Пароли не совпали"; return; } return knock({ do: "create", login, password }); }
+  if (!door.open) return knock({ do: "unlock", login, password });
+  if (!door.key) return knock({ do: "key", key: f.key.value, secret: f.secret.value });
+  knock({ do: "balance" });
+};
+$("lock").onclick = () => knock({ do: "lock" });
+$("drop").onclick = () => knock({ do: "drop" });
+$("lost").onclick = () => { if (!sure) { sure = true; $("lost").textContent = "СТЕРЕТЬ ВХОД И КЛЮЧ?"; setTimeout(() => { sure = false; $("lost").textContent = "ЗАБЫЛ ПАРОЛЬ"; }, 5000); return; } sure = false; $("lost").textContent = "ЗАБЫЛ ПАРОЛЬ"; $("door").elements.login.value = ""; knock({ do: "forget" }); };
+fetch("/api/vault").then((r) => r.json()).then(drawDoor).catch(() => {});

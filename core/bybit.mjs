@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
-/* Bybit API v5. Reading the market needs no key. The signed part is written and tested without the network; the app does
-   not call it yet: this version trades with play money only. */
+/* Bybit API v5. Reading the market needs no key. Orders are written and tested without the network; the desk asks
+   only the test exchange about the key and the account: this version still trades with play money. */
 export const HOSTS = { live: "https://api.bybit.com", testnet: "https://api-testnet.bybit.com" };
 export class Bybit {
   constructor({ net = "live", key, secret, fetch: f = fetch, now = Date.now } = {}) { Object.assign(this, { host: HOSTS[net], key, secret, f, now }); if (!this.host) throw Error("net: " + net); }
@@ -23,6 +23,20 @@ export class Bybit {
     const sign = createHmac("sha256", this.secret).update(time + this.key + window + text).digest("hex");
     return Bybit.open(await this.f(this.host + path, { method: "POST", body: text, signal: AbortSignal.timeout(8000), headers: { "content-type": "application/json", "X-BAPI-API-KEY": this.key, "X-BAPI-TIMESTAMP": time, "X-BAPI-RECV-WINDOW": window, "X-BAPI-SIGN": sign } }));
   }
+  // A signed question: the key's rights, the account. Asking changes nothing at the exchange.
+  async ask(path, params = {}) {
+    if (!this.key || !this.secret) throw Error("Нет ключа биржи");
+    const text = new URLSearchParams(params).toString(), time = String(this.now()), window = "5000";
+    const sign = createHmac("sha256", this.secret).update(time + this.key + window + text).digest("hex");
+    return Bybit.open(await this.f(this.host + path + (text ? "?" + text : ""), { signal: AbortSignal.timeout(8000), headers: { "X-BAPI-API-KEY": this.key, "X-BAPI-TIMESTAMP": time, "X-BAPI-RECV-WINDOW": window, "X-BAPI-SIGN": sign } }));
+  }
+  /** Is this key safe and good for the bot? One that can take money out is refused before it is written down. */
+  async rights() {
+    const r = await this.ask("/v5/user/query-api"), p = r.permissions || {}, wallet = p.Wallet || [];
+    if (wallet.some((x) => /withdraw/i.test(x))) throw Error("Этот ключ умеет выводить деньги. Сделай другой, без Withdraw");
+    return { trade: Number(r.readOnly) === 0 && [...(p.ContractTrade || []), ...(p.Derivatives || [])].some((x) => /order|derivativestrade/i.test(x)), until: r.expiredAt || null };
+  }
+  async balance() { const a = (await this.ask("/v5/account/wallet-balance", { accountType: "UNIFIED" })).list?.[0]; return { equity: Number(a?.totalEquity) || 0, coins: (a?.coin || []).map((c) => ({ coin: c.coin, amount: Number(c.walletBalance) || 0 })).filter((c) => c.amount) }; }
   // The three kinds of the owner: market, limit (only as a maker) and conditional (waits for its price at the exchange).
   static order(symbol, o, link) {
     const base = { category: "linear", symbol, side: o.side, qty: String(o.qty), orderLinkId: link, positionIdx: 0, ...(o.reduce ? { reduceOnly: true } : {}) };

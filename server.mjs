@@ -8,6 +8,7 @@ import { readSafe, writeSafe } from "./core/disk.mjs";
 import { History } from "./core/history.mjs";
 import { Offline, clamp } from "./core/offline.mjs";
 import { Online } from "./core/online.mjs";
+import { Vault } from "./core/vault.mjs";
 
 const here = new URL("./", import.meta.url), port = Number(process.env.TROBOT_PORT) || 8377, dir = process.env.TROBOT_DATA || fileURLToPath(new URL("data", here));
 mkdirSync(dir, { recursive: true });
@@ -21,6 +22,24 @@ async function fetchHistory(list) {
   if (loading.text) return;
   try { for (const [i, c] of list.entries()) { loading.text = `Качаю ${c}, ${i + 1} из ${list.length}`; await history.update(c); worlds.offline.forget(c); } loading.text = null; } catch (e) { loading.text = null; worlds.offline.error = "История не скачалась: " + e.message; }
 }
+
+// The exchange behind the login. Only the test exchange in this version: the bot has no way to touch real money.
+const vault = new Vault(join(dir, "vault.json")), exchange = { rights: null, balance: null, at: 0, error: null };
+const forgetExchange = () => Object.assign(exchange, { rights: null, balance: null, at: 0, error: null });
+async function readExchange(key = vault.key) {
+  const b = new Bybit(key), rights = await b.rights(), balance = await b.balance(); Object.assign(exchange, { rights, balance, at: Date.now(), error: null });
+}
+async function vaultCommand({ do: what, login, password, key, secret }) {
+  if (what === "create") await vault.create(login, password);
+  else if (what === "unlock") { await vault.unlock(login, password); if (vault.key) await readExchange().catch((e) => { exchange.error = e.message; }); }
+  else if (what === "lock") { vault.lock(); forgetExchange(); }
+  else if (what === "key") { if (!vault.open) throw Error("Сначала войди"); const k = Vault.clean({ key, secret }); await readExchange(k); vault.keep(k); }
+  else if (what === "drop") { vault.drop(); forgetExchange(); }
+  else if (what === "balance") { if (!vault.key) throw Error("Ключа нет"); await readExchange(); }
+  else if (what === "forget") { vault.forget(); forgetExchange(); }
+  else throw Error("Неизвестная команда");
+}
+const vaultState = () => ({ ...vault.view(), ...(vault.open ? exchange : {}) });
 
 const token = randomBytes(16).toString("hex"), BINS = 24;
 function state(place) {
@@ -53,12 +72,13 @@ const server = createServer((q, r) => {
   if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(q.headers.host)) return send(403, "{}");
   if (q.method === "GET" && files[q.url]) return send(200, readFileSync(new URL(files[q.url][0], here), "utf8").replace("%TOKEN%", token), files[q.url][1]);
   const place = q.url.split("/")[2];
+  if (q.method === "GET" && q.url === "/api/vault") return send(200, JSON.stringify(vaultState()));
   if (q.method === "GET" && /^\/api\/(online|offline)$/.test(q.url)) return send(200, JSON.stringify(state(place)));
-  if (q.method === "POST" && /^\/api\/(online|offline)$/.test(q.url)) {
+  if (q.method === "POST" && /^\/api\/(online|offline|vault)$/.test(q.url)) {
     if (q.headers["x-trobot"] !== token) return send(403, '{"error":"Обнови страницу"}');
     let text = "";
     q.on("data", (d) => { text += d; if (text.length > 4096) q.destroy(); });
-    q.on("end", () => { try { command(place, JSON.parse(text)); send(200, JSON.stringify(state(place))); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
+    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } command(place, JSON.parse(text)); send(200, JSON.stringify(state(place))); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
     return;
   }
   send(404, "{}");

@@ -18,7 +18,8 @@
 | `core/history.mjs`, `core/replay.mjs`, `tools/lab.mjs` | свечи на диске, машина времени, лаборатория |
 | `core/paper.mjs` | учебный счёт с комиссиями |
 | `core/scan.mjs` | отбор монет по всему рынку |
-| `core/bybit.mjs` | API Bybit v5; ставить ордера умеет, но к пульту не подключено |
+| `core/bybit.mjs` | API Bybit v5; пульт им проверяет ключ и читает счёт тестовой биржи, ордера не подключены |
+| `core/vault.mjs` | вход с паролем, ключ на диске зашифрован (`data/vault.json`, в GitHub не уходит) |
 | `server.mjs`, `ui/` | сервер и пульт |
 
 Проверка: `npm test`. Сделки пишутся в `data/online-operations.jsonl` и `data/offline-operations.jsonl`.
