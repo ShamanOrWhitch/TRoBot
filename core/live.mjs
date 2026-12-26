@@ -74,7 +74,7 @@ export async function recognise({ key, secret }, options = {}) {
   let first = null;
   for (const net of ["live", "demo", "testnet"]) {
     const a = new Account({ net, key, secret }, options);
-    try { await a.clock().catch(() => {}); const rights = net === "demo" ? { trade: true, until: null } : await a.api.rights(); return { net, rights, balance: await a.api.balance() }; }
+    try { await a.clock().catch(() => {}); const rights = await a.api.rights().catch((e) => { if (net !== "demo" || !e.code || e.code === 10003) throw e; return { trade: true, until: null }; }); return { net, rights, balance: await a.api.balance() }; }
     catch (e) { if (e.code !== 10003 && e.code !== 33004) throw Error(why(e)); first ||= e; }
   }
   throw Error(why(first));

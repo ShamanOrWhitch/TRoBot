@@ -23,7 +23,7 @@ export class Exchange {
   }
   open() { return [...this.orders.values()].filter((o) => ["New", "Untriggered"].includes(o.orderStatus)); }
   async call(u, o) {
-    if (u.origin !== this.host && !/market/.test(u.pathname)) return this.say(null, 10003, "API key is invalid.");
+    if (u.origin !== this.host && !/market/.test(u.pathname)) return /query-api/.test(u.pathname) ? this.say(null, 10003, "API key is invalid.") : { ok: false, status: 401, json: async () => { throw Error("empty"); } };
     if (this.down) throw Error("fetch failed");
     const q = Object.fromEntries(u.searchParams), body = o.body ? JSON.parse(o.body) : null, path = u.pathname.replace("/v5/", "");
     if (!/^market/.test(path)) {

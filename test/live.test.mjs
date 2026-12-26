@@ -54,6 +54,8 @@ test("a round given up by the watchdog sends nothing any more; leaving takes the
 });
 test("the key tells by itself where it is from; one that can withdraw is refused; START looks at the account", async () => {
   const go = (x) => recognise(KEY, { fetch: x.fetch }); assert.equal((await go(new Exchange())).net, "live"); const d = await go(new Exchange({ net: "demo" })); assert.equal(d.net, "demo"); assert.equal(d.balance.equity, 20);
+  const ro = await go(new Exchange({ net: "demo", rights: { readOnly: 1, permissions: { ContractTrade: ["Order"] } } })); assert.equal(ro.rights.trade, false);
+  const only = new Account({ ...KEY, net: "demo" }, { fetch: new Exchange().fetch }); await assert.rejects(only.api.balance(), (e) => e.code === 10003);
   await assert.rejects(go(new Exchange({ rights: { readOnly: 0, permissions: { Wallet: ["Withdraw"] } } })), /выводить/); await assert.rejects(go(new Exchange({ key: "OTHER0000001" })), /не знает/);
   const x = new Exchange({ equity: 7 }), w = world(x); assert.throws(() => w.start(), /не ответила/); await w.go(); assert.throws(() => w.start(), /На счёте 7.00/); w.balance.equity = 20; w.start(); w.rights = { trade: false }; assert.throws(() => w.start(), /только для чтения/);
 });

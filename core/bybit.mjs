@@ -8,7 +8,8 @@ export class Bybit {
     const r = await this.f(this.host + path + "?" + new URLSearchParams(params), { signal: AbortSignal.timeout(8000) });
     return Bybit.open(r);
   }
-  static async open(r) { if (!r.ok) throw Error("Bybit HTTP " + r.status); const j = await r.json(); if (j.retCode !== 0) throw Object.assign(Error("Bybit " + j.retCode + ": " + j.retMsg), { code: j.retCode }); return j.result; }
+  static async open(r) { if (!r.ok) throw Object.assign(Error("Bybit HTTP " + r.status), r.status === 401 ? { code: 10003 } : {});   // an unknown key: 401 with an empty body on most paths
+     const j = await r.json(); if (j.retCode !== 0) throw Object.assign(Error("Bybit " + j.retCode + ": " + j.retMsg), { code: j.retCode }); return j.result; }
   async book(symbol) { const r = await this.read("/v5/market/orderbook", { category: "linear", symbol, limit: 500 }), n = (l) => l.map((x) => x.map(Number)); return { b: n(r.b), a: n(r.a), ts: r.ts }; }
   async trades(symbol) { const r = await this.read("/v5/market/recent-trade", { category: "linear", symbol, limit: 1000 }); return r.list.map((t) => ({ id: t.execId, price: +t.price, size: +t.size, side: t.side, time: +t.time })); }
   async klines(symbol, interval, start, end) { const r = await this.read("/v5/market/kline", { category: "linear", symbol, interval, start, end, limit: 1000 }); return r.list.map((k) => ({ t: +k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] })).reverse(); }
