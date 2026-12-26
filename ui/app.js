@@ -64,7 +64,7 @@ function drawIce(t) {
   show($("ice"), t.list.length ? t.list.map((e) => [new Date(e.t).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) + " ", [coin(e.symbol), "b"], [e.side > 0 ? " купил " : " продал ", e.side > 0 ? "span" : "i"], money(e.worth) + "$ по " + price(e.price) + (e.kind ? `, вернулся ${e.hits} раз` : "") + (e.m15 !== null ? (e.m15 > 0 ? " ✓" : " ✗") : e.cut ? " не досмотрен" : e.broken ? " пробит" : e.end ? " ушёл" : " стоит")]) : ["Пока не видел"]);
   const o = t.score.find((x) => x.minutes === 15); $("iceOdds").textContent = o.n ? `Через 15 минут цена пошла за айсбергом ${o.up} раз, против него ${o.down}. В среднем ${o.mean > 0 ? "+" : ""}${num(o.mean * 100, 3)}%, а вход и выход стоят 0,11%.` + (o.n < 200 ? " Случаев ещё мало, верить рано." : "") : "Куда цена идёт после айсберга, станет видно, когда их накопится хотя бы двести.";
   $("iceOdds").textContent += " На десяти старых днях XRP цена после айсбергов шла в обе стороны почти поровну, поэтому отдельных сделок по ним бот не делает.";
-  $("who").textContent = !t.on ? "" : t.who.length ? "Прячутся за одинаковыми кусками: " + t.who.map((p) => `${coin(p.symbol)} ${p.side > 0 ? "покупают" : "продают"} по ${money(p.piece)}$, ${p.n} раз, всего ${money(p.worth)}$`).join("; ") + "." : "Скрытого игрока, который час подряд берёт одинаковыми кусками, сейчас не видно.";
+  $("who").textContent = !t.on ? "" : t.who.length ? "Прячутся за одинаковыми кусками: " + t.who.map((p) => `${coin(p.symbol)} ${p.side > 0 ? "покупают" : "продают"} по ${money(p.piece)}$, ${p.n} раз, всего ${money(p.worth)}$`).join("; ") + "." : "Скрытого игрока, который час подряд берёт одинаковыми кусками, сейчас не видно. За 71 день XRP такие игроки направления не подсказали.";
 }
 $("tape").onclick = () => last?.tape && act({ do: "tape", all: !last.tape.on });
 /* On the exchange the money may be real: START asks once more and names the sum. */
@@ -98,16 +98,17 @@ let held = null;
 function drawPower(c, s) {
   $("risky").hidden = c.mode !== "figure"; for (const id of ["lever", "save", "risk"]) if (held !== id) $(id).value = c[id];
   $("riskText").textContent = num($("risk").value * 100, 0) + "% денег, если фигура обманула";
-  $("leverText").textContent = leverWord(Number($("lever").value)); $("saveText").textContent = saveWord(Number($("save").value)); $("grow").checked = c.grow; $("boxed").hidden = !c.grow; $("odds").textContent = oddsText(c, s.odds, Number($("lever").value));
+  $("leverText").textContent = leverWord(Number($("lever").value)) + (c.smart && s.account?.power < c.lever - 0.05 && held !== "lever" ? ", сейчас " + leverWord(Math.max(1, Math.round(s.account.power * 10) / 10)) : ""); $("saveText").textContent = saveWord(Number($("save").value)); $("smart").checked = c.smart; $("grow").checked = c.grow; $("boxed").hidden = !c.grow; $("odds").textContent = oddsText(c, s.odds, Number($("lever").value));
 }
 function oddsText(c, odds, lever) {
   const t = odds?.[c.mode]; if (!t) return "С плечом быстрее растёт и прибыль, и убыток. Для этого положения история с плечом не считалась.";
   // The nearest case that was counted.
-  const x = c.mode === "auto" ? lever : Number($("risk").value), k = Object.keys(t.rows).sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0], o = t.rows[k];
+  const x = c.mode === "auto" ? lever : Number($("risk").value), rows = c.mode === "auto" && c.smart && t.smart || t.rows, k = Object.keys(rows).sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0], o = rows[k];
   if (c.mode === "figure") return `Цена ошибки ${num(k * 100, 0)}%, плечо по надобности, самое большее: ${leverWord(lever)}. Расчёт на год по ${t.deals} сделкам на чужих монетах, из 100 счетов по $20: до $100 дошли ${o.goal}, хотя бы раз были на $40 ${o.twice}, потеряли половину ${o.half}. Обычный конец года $${o.mid}, обычное падение по дороге ${o.fall}%.`;
-  return `История с плечом ×${k}, ${odds.starts} стартов с $20 на год. Из 100 счетов: до $100 дошли ${o.goal}, хотя бы раз были на $40 ${o.twice}, закончили с половиной или меньше ${o.half}. Обычный конец года $${o.mid}, обычное падение по дороге ${o.fall}%. Монеты ${t.coins.join(", ")}.`;
+  return `История с плечом ×${k}${rows === t.smart ? ", которое само падает после потерь" : ""}, ${odds.starts} стартов с $20 на год. Из 100 счетов: до $100 дошли ${o.goal}, хотя бы раз были на $40 ${o.twice}, закончили с половиной или меньше ${o.half}. Обычный конец года $${o.mid}, обычное падение по дороге ${o.fall}%. Монеты ${t.coins.join(", ")}.`;
 }
 for (const id of ["lever", "save", "risk"]) { $(id).oninput = () => { held = id; if (last) drawPower(last.config, last); }; $(id).onchange = async () => { await set({ [id]: Number($(id).value) }); held = null; $(id).blur(); if (last) drawPower(last.config, last); }; }
+$("smart").onchange = () => set({ smart: $("smart").checked });
 $("grow").onchange = () => set({ grow: $("grow").checked });
 $("shorts").onchange = () => set({ shorts: $("shorts").checked });
 each("[data-place]", (b) => { b.onclick = () => { place = b.dataset.place; try { localStorage.setItem("trobot-place", place); } catch { /* no memory, no matter */ } touched = false; $("msg").textContent = ""; $("coins").dataset.v = ""; ready = 0; load(); }; });

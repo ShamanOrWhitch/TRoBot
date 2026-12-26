@@ -89,3 +89,10 @@ test("what is earned works too, in all coins; a part of a new profit goes into t
   p.engines.get("BUSDT").broker.cash -= 30; p.sweep(); assert.equal(p.box, 10); assert.equal(p.money, 80); const again = new Purse(JSON.parse(JSON.stringify(p.save()))); assert.equal(again.box, 10); assert.equal(again.equity(), 90); assert.equal(again.money, 80);
   p = make({ grow: false }); assert.deepEqual([...p.engines.values()].map((e) => e.broker.funds), [50, 50]); assert.equal(p.equity(), 120);
 });
+
+test("the leverage regulates itself: less after losses, never below the own money, the whole of it again at the top", () => {
+  const p = new Purse({ config: { funds: 100, mode: "auto", lever: 5, grow: true }, coins: ["AUSDT"] }); assert.equal(p.c.smart, true); assert.equal(p.ease, 1);
+  p.done = -25; p.sweep(); assert.equal(p.ease, 0.5); p.done = -45; assert.equal(p.ease, 0.2, "own money only"); p.done = 100; p.sweep(); assert.equal(p.ease, 1);
+  p.done = 50; assert.equal(p.ease, 0.5, "counted from the highest, not from the beginning"); const q = new Purse(p.save()); assert.equal(q.ease, 0.5, "it is remembered after a restart");
+  p.set({ smart: false }); assert.equal(p.ease, 1); p.set({ smart: true, lever: 1 }); assert.equal(p.ease, 1, "without leverage there is nothing to take away");
+});

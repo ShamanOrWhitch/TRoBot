@@ -1,17 +1,20 @@
 import { DEFAULTS, Engine, cleanConfig } from "./engine.mjs";
 import { PaperBroker } from "./paper.mjs";
+/* The leverage that regulates itself: all of it while the money is at its highest, less and less after losses, and
+   at `keep` of the highest money only the own money is left, no leverage. What a figure may cost shrinks with it. */
+export const SMART = { keep: 0.5 };
 export const BASKET = ["XRPUSDT", "SOLUSDT", "DOGEUSDT", "ETCUSDT", "ADAUSDT"];
 /* One purse and one switch over several coins. The autopilot holds all coins of the basket, each with an equal part of the
    money; by hand one coin is traded with all of it. done: what the engines that are gone have earned. */
 export class Purse {
   // broker: who holds the orders - the play-money one or the real exchange (live.mjs).
   constructor(saved, log = () => {}, fixed = {}, broker = (funds, was) => new PaperBroker(funds, was)) {
-    this.broker = broker; this.log = log; this.fixed = fixed; this.engines = new Map(); this.done = Number(saved?.done) || 0; this.box = Number(saved?.box) || 0; this.top = Number(saved?.top) || 0;
+    this.broker = broker; this.log = log; this.fixed = fixed; this.engines = new Map(); this.done = Number(saved?.done) || 0; this.box = Number(saved?.box) || 0; this.top = Number(saved?.top) || 0; this.peak = Number(saved?.peak) || 0;
     this.coins = clean(saved?.coins) || BASKET; this.c = { ...cleanConfig(DEFAULTS, saved?.config), running: false, ...fixed };
     for (const [symbol, b] of Object.entries(saved?.brokers || {})) if (/^[A-Z0-9]{1,20}USDT$/.test(symbol)) { const e = this.make(symbol, broker(b.funds, b)); e.leaving = b.leaving || null; }
     this.sync();
   }
-  make(symbol, broker = this.broker(this.c.funds)) { const e = new Engine(broker, { ...this.c, symbol, funds: broker.funds }, (x) => this.log({ symbol, ...x })); e.room = () => { let x = this.money * this.c.lever; for (const o of this.engines.values()) if (o !== e) x -= Math.abs(o.broker.qty * o.broker.price); return Math.max(0, x); }; this.engines.set(symbol, e); return e; }
+  make(symbol, broker = this.broker(this.c.funds)) { const e = new Engine(broker, { ...this.c, symbol, funds: broker.funds }, (x) => this.log({ symbol, ...x })); e.room = () => { let x = this.money * this.c.lever; for (const o of this.engines.values()) if (o !== e) x -= Math.abs(o.broker.qty * o.broker.price); return Math.max(0, x); }; e.ease = () => this.ease; this.engines.set(symbol, e); return e; }
   // The autopilot gives every coin its part. Figures are rare, so there each coin may take from the whole purse.
   get parts() { return this.c.mode === "figure" ? 1 : this.active.length; }
   get active() { return ["auto", "figure"].includes(this.c.mode) ? this.coins : [this.c.symbol]; }
@@ -30,9 +33,11 @@ export class Purse {
   // What is left after everything that is closed; money: the part of it that works.
   get closed() { let x = this.c.funds + this.done; for (const e of this.engines.values()) x += e.broker.cash; return x; }
   get money() { return this.c.grow ? this.closed - this.box : this.c.funds; }
+  get ease() { if (!this.c.smart) return 1; const now = this.closed, top = Math.max(this.peak, this.c.funds, now); return Math.max(1 / this.c.lever, Math.min(1, (now / top - SMART.keep) / (1 - SMART.keep))); }
   /* The coins that hold nothing divide the money anew, so what one has earned works in all. Of a new profit a part goes
      into the box first. */
   level() {
+    this.peak = Math.max(this.peak, this.closed);
     if (!this.c.grow) return;
     const now = this.closed - this.box; this.top ||= now;
     if (now > this.top) { const x = (now - this.top) * this.c.save; this.box += x; this.top = now - x; }
@@ -48,12 +53,12 @@ export class Purse {
     const c = { ...cleanConfig(this.c, patch), ...this.fixed }, coins = patch.coins === undefined ? this.coins : clean(patch.coins);
     if (!coins) throw Error("Корзина: от 1 до 12 монет через пробел, например XRP SOL ETC");
     if (c.funds !== this.c.funds && this.held) throw Error("Сумму можно менять, когда позиций нет");
-    if (c.funds !== this.c.funds) this.top = 0;
+    if (c.funds !== this.c.funds) this.top = this.peak = 0;
     this.c = c; this.coins = coins; this.sync();
   }
   flat(why) { this.c = { ...this.c, running: false }; for (const e of this.engines.values()) e.flat(why); }
   equity() { let x = this.c.funds + this.done; for (const { broker: b } of this.engines.values()) x += b.equity() - b.funds; return x; }
-  save() { return { config: this.c, coins: this.coins, done: this.done, box: this.box, top: this.top, brokers: Object.fromEntries([...this.engines].map(([s, e]) => [s, { ...e.broker.save(), leaving: e.leaving }])) }; }
+  save() { return { config: this.c, coins: this.coins, done: this.done, box: this.box, top: this.top, peak: this.peak, brokers: Object.fromEntries([...this.engines].map(([s, e]) => [s, { ...e.broker.save(), leaving: e.leaving }])) }; }
 }
 export function clean(list) {
   if (typeof list === "string") list = list.toUpperCase().split(/[\s,;]+/).filter(Boolean);

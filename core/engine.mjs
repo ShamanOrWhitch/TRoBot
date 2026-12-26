@@ -16,7 +16,8 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   min: null, max: null, reach: 5, factor: 15, before: 2, kind: "owner", maxLoss: 0.5,
   // lever: how many times more than the money may be in work; grow: what is earned works too; save: the part of a new
   // profit that is put aside and never traded again.
-  lever: 1, grow: true, save: 0,
+  // smart: the leverage regulates itself: see ease() in purse.mjs.
+  lever: 1, smart: true, grow: true, save: 0,
   // risk: the part of the money that a figure may cost when it was wrong. How much is bought follows from its stop.
   risk: 0.05,
   // own: the owner's own goal, stop and trail instead of the presets.
@@ -28,7 +29,7 @@ export function cleanConfig(old, patch) {
   const c = { ...DEFAULTS, ...old };
   for (const k of Object.keys(c)) if (!(k in DEFAULTS)) delete c[k];
   for (const [k, v] of Object.entries(patch || {})) {
-    if (k === "running" || k === "own" || k === "shorts" || k === "grow") c[k] = v === true;
+    if (k === "running" || k === "own" || k === "shorts" || k === "grow" || k === "smart") c[k] = v === true;
     else if (WORDS[k]) { if (WORDS[k].includes(v)) c[k] = v; }
     else if (k === "tf") { if ([15, 60, 240].includes(Number(v))) c.tf = Number(v); }
     else if (k === "symbol") { if (/^[A-Z0-9]{1,20}USDT$/.test(v)) c.symbol = v; }
@@ -227,7 +228,7 @@ export class Engine {
     if (c.running && b.equity(price) <= b.funds * (1 - c.maxLoss)) this.flat("Достигнут предел убытка " + Math.round(c.maxLoss * 100) + "%");
     const use = (k, book) => [...(c.levels === "chart" ? [] : book), ...(c.levels === "book" ? [] : s.levels.filter((l) => k === "b" ? l.price < price : l.price > price))];
     const m = { price, now, room: this.room?.(), ...rules, bids: use("b", proven.b), asks: use("a", proven.a) };
-    const work = { ...this.c, funds: c.funds * c.lever, share: this.auto?.share };
+    const ease = this.ease?.() ?? 1, lever = c.lever * ease, work = { ...this.c, funds: c.funds * lever, lever, risk: c.risk * ease, share: this.auto?.share };
     let want = plan(work, mode, s, b, m).filter((w) => !(this.quiet.get(w.role) > now));
     if (this.rest !== undefined && this.rest === stamp) want = want.filter((w) => w.reduce);
     // The switch has gone to other coins: this position is kept to its end, closed at its price, or closed at once.
