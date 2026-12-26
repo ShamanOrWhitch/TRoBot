@@ -36,7 +36,7 @@ export class LiveBroker extends PaperBroker {
   // The position the exchange names. tag: how it was opened.
   see(p) {
     const old = this.qty, qty = p ? (p.side === "Sell" ? -1 : 1) * p.size : 0;
-    if (qty && Math.sign(qty) !== Math.sign(old)) { this.atr = 0; this.best = 0; const o = [...this.orders, ...this.gone].find((x) => !x.reduce && (x.side === "Buy") === qty > 0); const l = this.links[o?.link] || this.links[this.lastLink]; this.tag = o?.tag || l?.tag || null; this.aim = l?.aim || null; this.last ||= p.avg; }
+    if (qty && Math.sign(qty) !== Math.sign(old)) { this.atr = 0; this.calm = 0; this.best = 0; this.since = Date.now(); const o = [...this.orders, ...this.gone].find((x) => !x.reduce && (x.side === "Buy") === qty > 0); const l = this.links[o?.link] || this.links[this.lastLink]; this.tag = o?.tag || l?.tag || null; this.aim = l?.aim || null; this.last ||= p.avg; }
     this.qty = qty; this.avg = qty ? p.avg : 0; this.stop = p?.stop || 0; this.liq = p?.liq || 0;
     if (!qty) { this.last = this.atr = this.best = 0; this.tag = null; this.aim = null; }
   }

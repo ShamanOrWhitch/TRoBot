@@ -187,7 +187,14 @@ test("Bybit: the three kinds of orders and the signature, without the network", 
 test("up: a third comes in at once when the market goes our way, nothing is sold for a small rise; hold: everything, and no way out", () => {
   const rise = { ...calm, ma: 0.98 }, [first, ...more] = plan({ ...C, mode: "up" }, "up", rise, flat, m); assert.equal(first.role, "L0"); assert.equal(first.type, "market"); near(first.qty * first.price, C.funds * 0.35, 0.5); assert.equal(more.length, 0);
   assert.ok(!plan({ ...C, mode: "up" }, "up", { ...calm, ma: 1.05 }, flat, m).some((o) => o.role === "L0"), "below the average only the ladder");
-  const pos = { qty: 28, avg: 1, last: 1, tag: "up", atr: 0.01, best: 1.5 }, up = plan({ ...C, mode: "up" }, "up", rise, pos, m); assert.ok(!up.some((o) => o.role === "TP")); near(up.find((o) => o.role === "SL").price, 1.3, 1e-9);
+  const pos = { qty: 28, avg: 1, last: 1, tag: "up", atr: 0.01, best: 1.5, calm: 0.01 }, up = plan({ ...C, mode: "up" }, "up", rise, pos, m); assert.ok(!up.some((o) => o.role === "TP")); near(up.find((o) => o.role === "SL").price, 1.2, 1e-9);
   const [h] = plan({ ...C, mode: "hold" }, "hold", calm, flat, m); assert.equal(h.side, "Buy"); near(h.qty * h.price, C.funds * 0.99, 0.5);
   assert.deepEqual(plan({ ...C, mode: "hold" }, "hold", calm, { ...pos, tag: "hold" }, m), []); assert.deepEqual(plan({ ...C, mode: "hold", turn: "close" }, "hold", calm, { ...pos, qty: -28, tag: "down" }, m).map((o) => o.role), ["TURN"]);
+});
+test("falling knives: orders far under the price of an hour ago, half of the way back is the goal, the deeper ones stay", () => {
+  const c = { ...C, mode: "knife", funds: 30 }, k = { ...m, ref: 1 }, three = plan(c, "knife", calm, flat, k); assert.deepEqual(three.map((o) => o.price), [0.95, 0.92, 0.88]); assert.ok(three.every((o) => o.type === "limit" && o.side === "Buy" && o.aim.ref === 1 && o.qty * o.price >= 5));
+  assert.deepEqual(plan({ ...c, funds: 11 }, "knife", calm, flat, k).map((o) => o.price), [0.95, 0.91]); assert.equal(plan({ ...c, funds: 4 }, "knife", calm, flat, k).length, 0); assert.equal(plan(c, "knife", calm, flat, { ...k, ref: undefined }).length, 0, "the first hour it only looks");
+  const pos = { qty: three[0].qty, avg: 0.95, last: 0.95, tag: "knife", atr: 0.01, best: 0.95, since: 0, aim: { ref: 1 } }, held = plan(c, "knife", calm, pos, { ...k, now: 36e5, price: 0.94, ref: 0.94 }), by = (r) => held.find((o) => o.role === r);
+  assert.equal(by("K1"), undefined); assert.equal(by("K2").price, 0.92, "measured from the price before the crash"); assert.equal(by("K3").price, 0.88); near(by("TP").price, 0.975, 1e-9); near(by("SL").price, 0.75, 1e-9);
+  assert.deepEqual(plan(c, "knife", calm, pos, { ...k, now: 73 * 36e5 }).map((o) => o.role), ["TURN"]); assert.deepEqual(plan({ ...c, mode: "up" }, "up", calm, pos, { ...k, now: 1 }).map((o) => o.role), ["TP", "SL"], "after a switch only the way out is left");
 });

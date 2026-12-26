@@ -4,11 +4,12 @@ import { roundTo } from "./density.mjs";
    atr - the reach of a candle when it was opened, best - the best price since. */
 export const FEES = { maker: 0.0002, taker: 0.00055, slip: 0.0005 };
 export class PaperBroker {
-  constructor(funds = 80, saved) { Object.assign(this, { funds, cash: 0, qty: 0, avg: 0, last: 0, atr: 0, best: 0, price: 0, fees: 0, paid: 0, tag: null, orders: [], fills: [], next: 1, keep: 500 }, saved); }
+  constructor(funds = 80, saved) { Object.assign(this, { funds, cash: 0, qty: 0, avg: 0, last: 0, atr: 0, calm: 0, best: 0, price: 0, fees: 0, paid: 0, tag: null, orders: [], fills: [], next: 1, keep: 500 }, saved); }
   place(o) { const order = { id: this.next++, type: "limit", reduce: false, ...o }; this.orders.push(order); return order; }
   cancel(filter = () => true) { const gone = this.orders.filter(filter); if (gone.length) this.orders = this.orders.filter((o) => !gone.includes(o)); return gone.length; }
   equity(price = this.price) { return this.funds + this.cash + this.qty * (price - this.avg); }
-  watch(price, atr) { if (!this.qty) return; if (!this.atr) this.atr = atr; this.best = this.best ? (this.qty > 0 ? Math.max(this.best, price) : Math.min(this.best, price)) : price; }
+  // calm: the smallest reach of a candle since the entry. A stop measured by the storm of the first day stays too far for ever.
+  watch(price, atr) { if (!this.qty) { this.calm = 0; return; } if (!this.atr) this.atr = atr; if (atr) this.calm = Math.min(this.calm || this.atr || atr, atr); this.best = this.best ? (this.qty > 0 ? Math.max(this.best, price) : Math.min(this.best, price)) : price; }
   /* How far the price may go against a position of this worth, before the loss limit of the owner is reached. With leverage
      it always lies before the place where the exchange would take the position away. */
   far(maxLoss, worth) { return Math.max(0.005, Math.min(maxLoss, (this.funds * maxLoss + this.cash) / worth, (this.funds + this.cash) / worth - 0.015)); }
@@ -29,7 +30,7 @@ export class PaperBroker {
     const profit = close * (price - this.avg) * -sign;
     this.cash += profit - fee; this.fees += fee;
     const open = qty - close, before = Math.abs(this.qty) - close;
-    if (open > 0) { if (!before) { this.atr = 0; this.best = 0; this.aim = o.aim || null; } this.avg = (before * this.avg + open * price) / (before + open); if (!(before && o.hand)) this.tag = o.tag || null; this.last = price; }
+    if (open > 0) { if (!before) { this.atr = 0; this.calm = 0; this.best = 0; this.since = now; this.aim = o.aim || null; } this.avg = (before * this.avg + open * price) / (before + open); if (!(before && o.hand)) this.tag = o.tag || null; this.last = price; }
     this.qty = Number((this.qty + sign * qty).toFixed(9));
     if (!this.qty) { this.avg = this.last = this.atr = this.best = 0; this.tag = null; this.aim = null; }
     this.fills.push({ time: now, side: o.side, price, qty, fee, profit: close ? profit : null, role: o.role, type: o.type });
@@ -81,5 +82,5 @@ export class PaperBroker {
     }
     this.price = k.c;
   }
-  save() { const { funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next, limit, aim, took } = this; return { limit, aim, took, funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next }; }
+  save() { const { since, calm, funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next, limit, aim, took } = this; return { since, calm, limit, aim, took, funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next }; }
 }

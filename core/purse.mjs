@@ -1,4 +1,4 @@
-import { DEFAULTS, Engine, cleanConfig } from "./engine.mjs";
+import { DEFAULTS, Engine, MANY, cleanConfig } from "./engine.mjs";
 import { PaperBroker } from "./paper.mjs";
 /* The leverage that regulates itself: all of it while the money is at its highest, less and less after losses, and
    at `keep` of the highest money only the own money is left, no leverage. What a figure may cost shrinks with it. */
@@ -17,7 +17,7 @@ export class Purse {
   make(symbol, broker = this.broker(this.c.funds)) { const e = new Engine(broker, { ...this.c, symbol, funds: broker.funds }, (x) => this.log({ symbol, ...x })); e.room = () => { let x = this.money * this.c.lever; for (const o of this.engines.values()) if (o !== e) x -= Math.abs(o.broker.qty * o.broker.price); return Math.max(0, x); }; e.ease = () => this.ease; this.engines.set(symbol, e); return e; }
   // The autopilot gives every coin its part. Figures are rare, so there each coin may take from the whole purse.
   get parts() { return this.c.mode === "figure" ? 1 : this.active.length; }
-  get active() { return ["auto", "figure"].includes(this.c.mode) ? this.coins : [this.c.symbol]; }
+  get active() { return MANY.includes(this.c.mode) ? this.coins : [this.c.symbol]; }
   get held() { return [...this.engines.values()].some((e) => e.broker.qty); }
   // Every engine gets the settings of the purse; those that are not on the switch any more finish and go.
   sync() {
@@ -49,11 +49,13 @@ export class Purse {
     if (this.c.running && this.equity() <= this.c.funds * (1 - this.c.maxLoss)) this.flat("Достигнут предел убытка " + Math.round(this.c.maxLoss * 100) + "%");
     this.level();
     /* A coin that has lost half of its part must not stand aside for ever while the desk says "works". The autopilot begins
-       anew with it when its market has turned; the limit of the whole purse stays where it was. A way chosen by hand is
-       stopped openly: whether to go on is the owner's to say. */
+       anew with it when its market has turned; the limit of the whole purse stays where it was. UP and DOWN come back
+       when the price goes their way again. HOLD stops openly: there it is the owner's to say. */
     const lost = (e) => e?.halted && e.lost !== undefined && !e.broker.qty && !e.broker.busy;
-    if (this.c.running && this.active.length === 1 && !["auto", "figure"].includes(this.c.mode) && lost(this.engines.get(this.active[0]))) this.flat(this.engines.get(this.active[0]).halted + " от последней доли");
-    if (this.c.running) for (const s of this.active) { const e = this.engines.get(s); if (!lost(e) || !e.sky || e.sky.mode === e.lost || e.sky.mode === "wait") continue; this.log({ symbol: s, event: "back", why: e.halted }); this.done += e.broker.cash; e.broker.cash = 0; e.configure({ running: true, funds: Math.max(5, this.money / this.parts) }); }
+    const one = this.active.length === 1 && this.engines.get(this.active[0]);
+    if (this.c.running && lost(one) && (this.c.mode === "hold" || this.money < 5)) this.flat(this.money < 5 ? "Рабочие деньги кончились" + (this.box ? ", копилка цела" : "") : one.halted + " от последней доли");
+    const back = (e) => { if (this.c.mode === "knife") return e.now - e.lostAt > 864e5; const way = e.sky?.mode, s = e.view?.s, side = this.c.mode === "up" ? 1 : this.c.mode === "down" ? -1 : 0; return side ? way === this.c.mode && s?.ma && (e.view.price - s.ma) * side > 0 : way && way !== "wait" && way !== e.lost; };
+    if (this.c.running) for (const s of this.active) { const e = this.engines.get(s); if (!lost(e) || !back(e)) continue; this.log({ symbol: s, event: "back", why: e.halted }); this.done += e.broker.cash; e.broker.cash = 0; e.configure({ running: true, funds: Math.max(5, this.money / this.parts) }); }
     const active = this.active; for (const [symbol, e] of this.engines) if (!active.includes(symbol) && !e.broker.qty && !e.broker.busy) this.drop(symbol); }
   set(patch) {
     const c = { ...cleanConfig(this.c, patch), ...this.fixed }, coins = patch.coins === undefined ? this.coins : clean(patch.coins);
