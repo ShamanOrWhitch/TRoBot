@@ -1,3 +1,4 @@
+import { roundTo } from "./density.mjs";
 /* A broker with play money. It is stricter than the exchange: a limit order is filled only when the price has gone through
    it, because nobody knows our place in the queue. Position: qty > 0 long, < 0 short; last - the price of the last entry,
    atr - the reach of a candle when it was opened, best - the best price since. */
@@ -8,6 +9,16 @@ export class PaperBroker {
   cancel(filter = () => true) { const gone = this.orders.filter(filter); if (gone.length) this.orders = this.orders.filter((o) => !gone.includes(o)); return gone.length; }
   equity(price = this.price) { return this.funds + this.cash + this.qty * (price - this.avg); }
   watch(price, atr) { if (!this.qty) return; if (!this.atr) this.atr = atr; this.best = this.best ? (this.qty > 0 ? Math.max(this.best, price) : Math.min(this.best, price)) : price; }
+  /* How far the price may go against a position of this worth, before the loss limit of the owner is reached. With leverage
+     it always lies before the place where the exchange would take the position away. */
+  far(maxLoss, worth) { return Math.max(0.005, Math.min(maxLoss, (this.funds * maxLoss + this.cash) / worth, (this.funds + this.cash) / worth - 0.015)); }
+  last_resort(maxLoss, tick) { return roundTo(this.avg * (1 - Math.sign(this.qty) * this.far(maxLoss, Math.abs(this.qty) * this.avg)), tick); }
+  // The stop that lies at the exchange with every position; here it is only a price.
+  guard(at, low, high, now) {
+    if (!this.qty || !this.limit) return false;
+    const p = this.last_resort(this.limit, 1e-9), up = this.qty > 0; if (up ? low > p : high < p) return false;
+    const o = { side: up ? "Sell" : "Buy", reduce: true, role: "СТОП", type: "market" }; this.fill(o, (up ? Math.min(p, at) : Math.max(p, at)) * (up ? 1 - FEES.slip : 1 + FEES.slip), Math.abs(this.qty), true, now); this.cancel((x) => x.reduce); return true;
+  }
   // Every 8 hours the side with more money in it pays the other one.
   funding(rate, price) { const x = this.qty * price * rate; this.cash -= x; this.paid += x; }
   fill(o, price, qty, taker, now) {
@@ -18,9 +29,9 @@ export class PaperBroker {
     const profit = close * (price - this.avg) * -sign;
     this.cash += profit - fee; this.fees += fee;
     const open = qty - close, before = Math.abs(this.qty) - close;
-    if (open > 0) { if (!before) { this.atr = 0; this.best = 0; } this.avg = (before * this.avg + open * price) / (before + open); this.tag = o.tag || null; this.last = price; }
+    if (open > 0) { if (!before) { this.atr = 0; this.best = 0; this.aim = o.aim || null; } this.avg = (before * this.avg + open * price) / (before + open); this.tag = o.tag || null; this.last = price; }
     this.qty = Number((this.qty + sign * qty).toFixed(9));
-    if (!this.qty) { this.avg = this.last = this.atr = this.best = 0; this.tag = null; }
+    if (!this.qty) { this.avg = this.last = this.atr = this.best = 0; this.tag = null; this.aim = null; }
     this.fills.push({ time: now, side: o.side, price, qty, fee, profit: close ? profit : null, role: o.role, type: o.type });
     if (this.fills.length > this.keep) this.fills.shift();
   }
@@ -34,7 +45,7 @@ export class PaperBroker {
   onMarket(book, trades, now) {
     if (!book.a.length || !book.b.length) return;
     const ask = book.a[0][0], bid = book.b[0][0], low = trades.reduce((x, t) => Math.min(x, t.price), ask), high = trades.reduce((x, t) => Math.max(x, t.price), bid);
-    this.price = (ask + bid) / 2;
+    this.price = (ask + bid) / 2; this.guard(this.price, this.price, this.price, now);
     for (const o of [...this.orders]) {
       if (!this.orders.includes(o)) continue;
       const buy = o.side === "Buy";
@@ -53,6 +64,7 @@ export class PaperBroker {
   onBar(k, now) {
     const slip = (o, p) => p * (1 + (o.side === "Buy" ? 1 : -1) * FEES.slip), done = (o) => { this.orders = this.orders.filter((x) => x !== o); if (!this.qty) this.cancel((x) => x.reduce); };
     for (const o of [...this.orders]) if (this.orders.includes(o) && (o.type === "market" || o.type === "conditional" && (o.above ? k.o >= o.price : k.o <= o.price) || o.type === "limit" && !o.old && (o.side === "Buy" ? k.o < o.price : k.o > o.price))) { this.fill(o, slip(o, k.o), o.qty, true, now); done(o); }
+    this.guard(k.o, k.o, k.o, now);
     for (const o of this.orders) o.old = true;
     const down = this.qty ? this.qty > 0 : k.c > k.o, way = down ? [k.l, k.h, k.c] : [k.h, k.l, k.c];
     let at = k.o;
@@ -65,9 +77,9 @@ export class PaperBroker {
         const o = met.reduce((x, y) => (up ? y.price < x.price : y.price > x.price) ? y : x);
         this.fill(o, o.type === "limit" ? o.price : slip(o, o.price), o.qty, o.type !== "limit", now); done(o);
       }
-      at = to;
+      this.guard(at, to, to, now); at = to;
     }
     this.price = k.c;
   }
-  save() { const { funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next } = this; return { funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next }; }
+  save() { const { funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next, limit, aim, took } = this; return { limit, aim, took, funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next }; }
 }

@@ -7,19 +7,19 @@ import { Purse } from "./purse.mjs";
 /* The real exchange. The engine only says which orders should stand; here they are made to stand there. What the exchange
    says is the truth: every round first asks it for orders, fills and positions, and only then acts.
    The rules that never bend:
-   - all positions and opening orders together are not worth more than the money given to the bot, so there is no leverage;
+   - all positions and opening orders together are not worth more than the money of the bot times the leverage of the owner;
    - every opening order carries its stop with it and every position has one at the exchange: this computer loses its
      power without a warning, and nobody would be there to cut the loss;
    - an order is named before it is sent and the name is on the disk, so an answer that was lost never makes a second one;
    - a position that is not the bot's own stops the bot on that coin. */
 const ours = (link) => /^tb[0-9a-z]+$/.test(link || ""), name = () => "tb" + Date.now().toString(36) + randomBytes(4).toString("hex");
-const OVER = new Set(["Filled", "Cancelled", "Rejected", "PartiallyFilledCanceled", "Deactivated"]), LEVERAGE = "2", SOFT = [110025, 110043, 34040];
+const OVER = new Set(["Filled", "Cancelled", "Rejected", "PartiallyFilledCanceled", "Deactivated"]), SOFT = [110025, 110043, 34040];
 
 export class LiveBroker extends PaperBroker {
   // lq, lavg: the position as our fills make it; qty, avg: as the exchange says. gone: orders to be taken off there.
   // due: orders that are filled but whose fills have not come yet; until then nothing new is bought.
   constructor(funds, saved) { super(funds); Object.assign(this, { lq: 0, lavg: 0, gone: [], links: {}, due: {}, stop: 0, wait: null, ready: false, hold: false }, saved); }
-  place(o) { const order = { id: this.next++, type: "limit", reduce: false, link: name(), ...o }; this.orders.push(order); this.links[order.link] = { role: order.role, tag: order.tag || null, type: order.type }; const all = Object.keys(this.links); if (all.length > 300) for (const k of all.slice(0, all.length - 200)) if (!this.orders.some((x) => x.link === k)) delete this.links[k]; return order; }
+  place(o) { const order = { id: this.next++, type: "limit", reduce: false, link: name(), ...o }; this.orders.push(order); this.links[order.link] = { role: order.role, tag: order.tag || null, type: order.type, aim: order.aim || null }; const all = Object.keys(this.links); if (all.length > 300) for (const k of all.slice(0, all.length - 200)) if (!this.orders.some((x) => x.link === k)) delete this.links[k]; return order; }
   cancel(filter = () => true) { const out = this.orders.filter(filter); for (const o of out) if (o.asked) this.gone.push(o); this.orders = this.orders.filter((o) => !out.includes(o)); return out.length; }
   get busy() { return this.gone.length > 0 || this.orders.some((o) => o.asked); }
   onMarket(book) { this.price = (book.a[0][0] + book.b[0][0]) / 2; }
@@ -36,12 +36,10 @@ export class LiveBroker extends PaperBroker {
   // The position the exchange names. tag: how it was opened.
   see(p) {
     const old = this.qty, qty = p ? (p.side === "Sell" ? -1 : 1) * p.size : 0;
-    if (qty && Math.sign(qty) !== Math.sign(old)) { this.atr = 0; this.best = 0; const o = [...this.orders, ...this.gone].find((x) => !x.reduce && (x.side === "Buy") === qty > 0); this.tag = o?.tag || this.links[this.lastLink]?.tag || null; this.last ||= p.avg; }
+    if (qty && Math.sign(qty) !== Math.sign(old)) { this.atr = 0; this.best = 0; const o = [...this.orders, ...this.gone].find((x) => !x.reduce && (x.side === "Buy") === qty > 0); const l = this.links[o?.link] || this.links[this.lastLink]; this.tag = o?.tag || l?.tag || null; this.aim = l?.aim || null; this.last ||= p.avg; }
     this.qty = qty; this.avg = qty ? p.avg : 0; this.stop = p?.stop || 0; this.liq = p?.liq || 0;
-    if (!qty) { this.last = this.atr = this.best = 0; this.tag = null; }
+    if (!qty) { this.last = this.atr = this.best = 0; this.tag = null; this.aim = null; }
   }
-  // The price where the owner's limit of loss is reached: it lies at the exchange.
-  last_resort(maxLoss, tick) { const side = Math.sign(this.qty), far = Math.max(0.01, Math.min(maxLoss, (this.funds * maxLoss + this.cash) / (Math.abs(this.qty) * this.avg))); return roundTo(this.avg * (1 - side * far), tick); }
   save() { const { lq, lavg, gone, links, due, wait, lastLink } = this; return { ...super.save(), lq, lavg, gone, links, due, wait, lastLink }; }
 }
 
@@ -59,7 +57,9 @@ export class Account {
   async positions() { return new Map((await this.pages("/v5/position/list", { category: "linear", settleCoin: "USDT", limit: 200 })).filter((p) => Number(p.size) > 0).map((p) => [p.symbol, { side: p.side, size: Number(p.size), avg: Number(p.avgPrice), stop: Number(p.stopLoss) || 0, liq: Number(p.liqPrice) || 0 }])); }
   // Errors that only say "it is so already" are no errors.
   async soft(path, body) { try { await this.api.send(path, body); } catch (e) { if (!SOFT.includes(e.code)) throw e; } }
-  async prepare(symbol) { await this.soft("/v5/position/switch-mode", { category: "linear", symbol, mode: 0 }).catch((e) => { if (!e.code) throw e; }); await this.soft("/v5/position/set-leverage", { category: "linear", symbol, buyLeverage: LEVERAGE, sellLeverage: LEVERAGE }); }
+  /* The leverage at the exchange only says how much money lies under a position. It stands a little above the owner's, so that
+     the money is enough; how much is really bought is decided by the bot. */
+  async prepare(symbol, lever, most = 100) { const x = String(Math.min(most, Math.ceil(lever * 1.5) + 1)); await this.soft("/v5/position/switch-mode", { category: "linear", symbol, mode: 0 }).catch((e) => { if (!e.code) throw e; }); await this.soft("/v5/position/set-leverage", { category: "linear", symbol, buyLeverage: x, sellLeverage: x }); }
   create(symbol, o, stop) { return this.api.send("/v5/order/create", { ...Bybit.order(symbol, o, o.link), ...(stop ? { stopLoss: Bybit.text(stop), slTriggerBy: "LastPrice", tpslMode: "Full" } : {}) }); }
   cancel(symbol, link) { return this.api.send("/v5/order/cancel", { category: "linear", symbol, orderLinkId: link }); }
   stop(symbol, price) { return this.soft("/v5/position/trading-stop", { category: "linear", symbol, positionIdx: 0, tpslMode: "Full", stopLoss: Bybit.text(price), slTriggerBy: "LastPrice" }); }
@@ -130,7 +130,7 @@ export class Real extends Online {
   }
   // Now the orders that should stand are made to stand.
   async after(turn) {
-    const now = Date.now(), a = this.account, all = this.brokers, bad = [], c = this.purse.c;
+    const now = Date.now(), a = this.account, all = this.brokers, bad = [], c = this.purse.c, most = this.purse.money * c.lever * 1.02;
     // One old round may still be on its way when the new one begins; it must not send anything.
     const mine = () => turn === this.turn;
     for (const { symbol, b, e } of all) {
@@ -143,7 +143,7 @@ export class Real extends Online {
       if (o.asked || o.tryAt > now) continue;
       if (!o.reduce) {
         const more = o.qty * (o.type === "market" ? b.price : o.price);
-        if (!c.running || e.halted || b.hold || used + more > c.funds * 1.02) { if (used + more > c.funds * 1.02) o.poor = true; continue; }
+        if (!c.running || e.halted || b.hold || used + more > most) { if (used + more > most) o.poor = true; continue; }
         used += more;
       }
       o.asked = true; o.sentAt = now; send.push([symbol, b, o]);
@@ -154,8 +154,8 @@ export class Real extends Online {
       if (!mine()) return bad;
       const tick = this.data.get(symbol).rules.tick, from = o.type === "market" ? b.price : o.price, side = o.side === "Buy" ? 1 : -1;
       try {
-        if (!o.reduce && !b.ready) { await a.prepare(symbol); b.ready = true; }
-        await a.create(symbol, o, o.reduce ? 0 : roundTo(from * (1 - side * c.maxLoss), tick)); o.sent = true;
+        if (!o.reduce && b.ready !== c.lever) { await a.prepare(symbol, c.lever, this.data.get(symbol).rules.lever); b.ready = c.lever; }
+        await a.create(symbol, o, o.reduce ? 0 : roundTo(from * (1 - side * b.far(c.maxLoss, (o.qty + (b.qty * side > 0 ? Math.abs(b.qty) : 0)) * from)), tick)); o.sent = true;
       } catch (x) {
         if (x.code === 110072) { o.sent = true; continue; }
         bad.push(`${symbol} ${o.role}: ${why(x)}`); if (!x.code) continue;   // no answer: the next round looks it up by its name

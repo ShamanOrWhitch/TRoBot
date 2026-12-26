@@ -16,7 +16,7 @@ export class Bybit {
   async funding(symbol, startTime, endTime) { const r = await this.read("/v5/market/funding/history", { category: "linear", symbol, startTime, endTime, limit: 200 }); return r.list.map((f) => [+f.fundingRateTimestamp, +f.fundingRate]); }
   async candles(symbol, interval = "15", limit = 300) { const r = await this.read("/v5/market/kline", { category: "linear", symbol, interval, limit }); return r.list.map((k) => ({ t: +k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] })).reverse(); }
   async tickers() { const r = await this.read("/v5/market/tickers", { category: "linear" }); return r.list.map((t) => ({ symbol: t.symbol, price: +t.lastPrice, bid: +t.bid1Price, ask: +t.ask1Price, change: +t.price24hPcnt, turnover: +t.turnover24h, funding: +t.fundingRate })); }
-  async rules(symbol) { const r = (await this.read("/v5/market/instruments-info", { category: "linear", symbol })).list[0]; if (!r) throw Error("Нет такой монеты: " + symbol); return { tick: +r.priceFilter.tickSize, qtyStep: +r.lotSizeFilter.qtyStep, minWorth: Math.max(5, +r.lotSizeFilter.minNotionalValue || 5) }; }
+  async rules(symbol) { const r = (await this.read("/v5/market/instruments-info", { category: "linear", symbol })).list[0]; if (!r) throw Error("Нет такой монеты: " + symbol); return { tick: +r.priceFilter.tickSize, qtyStep: +r.lotSizeFilter.qtyStep, minWorth: Math.max(5, +r.lotSizeFilter.minNotionalValue || 5), lever: +r.leverageFilter?.maxLeverage || 100 }; }
 
   async send(path, body) {
     if (!this.key || !this.secret) throw Error("Нет ключа биржи");

@@ -1,4 +1,5 @@
 import { Engine, signals } from "./engine.mjs";
+import { read } from "./figures.mjs";
 import { PaperBroker } from "./paper.mjs";
 import { BASE, gather } from "./history.mjs";
 const DAY = 864e5;
@@ -9,6 +10,8 @@ export function prepare(candles, tf) {
   return { candles, tf, ms, bars, days, sig: new Array(bars.length), way: null, wayAt: -1 };
 }
 const upTo = (list, ms, now, from) => { let i = from; while (i < list.length && list[i].t + ms <= now) i += 1; return i; };
+// The figures of the whole history, read once. They are read candle by candle, so none knows what comes after it.
+function seenAt(x, i) { if (!x.seen) { x.seen = new Map(); for (const f of read(x.bars).figures) { if (!x.seen.has(f.t)) x.seen.set(f.t, []); x.seen.get(f.t).push(f); } } return x.seen.get(x.bars[i].t) || []; }
 export class Replay {
   constructor(data, config, { funding = [], rules, from = 0, engine } = {}) {
     Object.assign(this, { data, funding, rules, i: Math.max(0, data.candles.findIndex((k) => k.t >= from)), b: 0, d: 0, f: 0 });
@@ -29,7 +32,7 @@ export class Replay {
     if (this.b > 60 && (filled || x.bars[this.b - 1].t + x.ms === now)) {
       const s = x.sig[this.b - 1] ||= signals(x.bars.slice(Math.max(0, this.b - 300), this.b));
       if (x.wayAt !== this.d) { x.way = x.days.slice(Math.max(0, this.d - 201), this.d); x.wayAt = this.d; }
-      const none = { b: [], a: [] }; e.decide(s, x.way, k.c, none, none, this.rules, now, 0, x.bars[this.b - 1].t);
+      const none = { b: [], a: [] }; e.decide(e.c.mode === "figure" ? { ...s, seen: seenAt(x, this.b - 1) } : s, x.way, k.c, none, none, this.rules, now, 0, x.bars[this.b - 1].t);
     } else e.broker.watch(k.c, e.broker.atr);
     this.i += 1;
     return true;

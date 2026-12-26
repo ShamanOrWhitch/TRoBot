@@ -74,3 +74,18 @@ test("a clean sheet: the money begins anew, the settings stay, the bot does not 
   const w = new Online({}, { coins: ["AUSDT"], config: { funds: 200, symbol: "AUSDT", mode: "range" } }, () => {}, () => {}), b = w.purse.engines.get("AUSDT").broker; w.purse.set({ running: true }); Object.assign(b, { qty: 5, avg: 1, cash: -30, price: 1 }); w.restart(20);
   assert.equal(w.purse.equity(), 20); assert.equal(w.purse.held, false); assert.equal(w.purse.c.mode, "range"); assert.equal(w.purse.c.running, false); w.restart(); assert.equal(w.purse.c.funds, 20);
 });
+
+test("leverage: more is bought for the same money, and the loss limit comes before the exchange takes all", () => {
+  const buy = (lever, maxLoss = 0.5) => { const p = new Purse({ coins: ["AUSDT"], config: { funds: 100, lever, maxLoss, own: true, goal: 0, stop: 0 } }), e = p.engines.get("AUSDT"); p.set({ running: true }); feed(e, 1); feed(e, 1); return [p, e.broker]; };
+  const one = buy(1)[1].qty, [p, b] = buy(5); assert.ok(Math.abs(b.qty / one - 5) < 0.05, b.qty + " against " + one);
+  const far = b.far(0.5, b.qty * b.avg), all = b.funds / (b.qty * b.avg); assert.ok(far < all, "the stop lies behind the liquidation"); assert.ok(Math.abs(b.last_resort(0.5, 1e-6) - b.avg * (1 - far)) < 1e-5);
+  b.onBar({ o: 1, h: 1, l: 1 - far - 0.02, c: 1 }, 5); assert.equal(b.qty, 0); assert.equal(b.fills.at(-1).role, "СТОП"); p.sweep(); assert.ok(p.equity() > 48 && p.equity() <= 50.01, p.equity()); assert.match(p.engines.get("AUSDT").halted, /предел убытка/);
+  assert.ok(buy(10, 0.9)[1].last_resort(0.9, 1e-6) > 0.9, "ten times: a tenth down is the end");
+});
+test("what is earned works too, in all coins; a part of a new profit goes into the box and stays there", () => {
+  const make = (c) => { const p = new Purse({ coins: ["AUSDT", "BUSDT"], config: { funds: 100, ...c } }); p.engines.get("AUSDT").broker.cash = 20; p.sweep(); return p; };
+  let p = make({}); assert.equal(p.equity(), 120); assert.deepEqual([...p.engines.values()].map((e) => e.broker.funds), [60, 60]);
+  p = make({ save: 0.5 }); assert.equal(p.box, 10); assert.equal(p.equity(), 120); assert.equal(p.money, 110); p.sweep(); assert.equal(p.box, 10, "the same profit is saved twice");
+  p.engines.get("BUSDT").broker.cash -= 30; p.sweep(); assert.equal(p.box, 10); assert.equal(p.money, 80); const again = new Purse(JSON.parse(JSON.stringify(p.save()))); assert.equal(again.box, 10); assert.equal(again.equity(), 90); assert.equal(again.money, 80);
+  p = make({ grow: false }); assert.deepEqual([...p.engines.values()].map((e) => e.broker.funds), [50, 50]); assert.equal(p.equity(), 120);
+});

@@ -1,7 +1,8 @@
 import { atr, cmo, regime, rsi, second, sma, swings, touches } from "./indicators.mjs";
+import { read } from "./figures.mjs";
 import { IcebergWatch, WallWatch, ladder, roundTo, stands, walls } from "./density.mjs";
 
-export const MODES = ["up", "down", "range", "contra", "break", "auto"];
+export const MODES = ["up", "down", "range", "contra", "break", "figure", "auto"];
 /* Numbers of each way of trading, in ATR (the usual reach of one candle): goal - where the profit is taken, 0 - never;
    stop - where the loss is cut, 0 - it is sat out until the loss limit; trail - how far the stop follows behind the best
    price. Chosen by tools/lab.mjs on 2023 - June 2025, 4-hour candles, ten coins; see docs/LAB.md. */
@@ -13,16 +14,21 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   // sense: how fast the autopilot is, see compass(); shorts: may it sell in a falling market.
   // min, max: the prices the bot works between; empty: `reach` ATR to each side of the price.
   min: null, max: null, reach: 5, factor: 15, before: 2, kind: "owner", maxLoss: 0.5,
+  // lever: how many times more than the money may be in work; grow: what is earned works too; save: the part of a new
+  // profit that is put aside and never traded again.
+  lever: 1, grow: true, save: 0,
+  // risk: the part of the money that a figure may cost when it was wrong. How much is bought follows from its stop.
+  risk: 0.05,
   // own: the owner's own goal, stop and trail instead of the presets.
   own: false, goal: 3, stop: 6, trail: 0 };
-const LIMITS = { funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
+const LIMITS = { funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 10], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
 const WORDS = { order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"] };
 
 export function cleanConfig(old, patch) {
   const c = { ...DEFAULTS, ...old };
   for (const k of Object.keys(c)) if (!(k in DEFAULTS)) delete c[k];
   for (const [k, v] of Object.entries(patch || {})) {
-    if (k === "running" || k === "own" || k === "shorts") c[k] = v === true;
+    if (k === "running" || k === "own" || k === "shorts" || k === "grow") c[k] = v === true;
     else if (WORDS[k]) { if (WORDS[k].includes(v)) c[k] = v; }
     else if (k === "tf") { if ([15, 60, 240].includes(Number(v))) c.tf = Number(v); }
     else if (k === "symbol") { if (/^[A-Z0-9]{1,20}USDT$/.test(v)) c.symbol = v; }
@@ -57,6 +63,14 @@ export function compass(days, sense, old) {
   return { mode: up ? "up" : down ? "down" : "wait", n, avg, share, rsi: rsi(c.slice(-60)), cross: y === null ? null : Math.sign(sma(c, 50) - y) };
 }
 
+/* The figures that go with the days: a second bottom in a rising market, head and shoulders in a falling one. The others,
+   and the same ones against the days, have not earned on the history (docs/LAB.md); they are only drawn. */
+export const TRADED = { up: ["double", 1], down: ["head", -1] };
+export function fresh(candles, way, seen) {
+  const [kind, side] = TRADED[way] || [], last = candles?.at(-1); if (!kind || !seen && !(candles?.length >= 60)) return null;
+  return (seen || read(candles).figures.filter((f) => f.t === last.t)).find((f) => f.kind === kind && f.side === side) || null;
+}
+
 // May orders that open a position stand on this side (1 - buying)?
 export function may(mode, s, price, side) {
   if (s.ma === null || s.cmo === null || !s.atr) return false;
@@ -81,9 +95,21 @@ export function plan(c, mode, s, pos, m) {
     const side = mode === "up" ? 1 : mode === "down" && c.shorts ? -1 : 0, qty = side && qtyFor(c.funds * c.share, m.price);
     return side && qty * m.price >= m.minWorth ? [{ role: side > 0 ? "A+" : "A-", side: side > 0 ? "Buy" : "Sell", type: "market", price: m.price, qty, tag: "auto" }] : [];
   }
+  if (c.mode === "figure" && !held) {
+    const f = s.figure; if (!f || pos.took === f.t) return [];
+    // The price has run on since the figure was complete: what is left to win must still be worth the stop.
+    const lose = (m.price - f.stop) * f.side, win = (f.goal - m.price) * f.side; if (lose < m.price * 0.003 || win < lose * 0.5) return [];
+    const qty = qtyFor(Math.min(c.funds, m.room ?? Infinity, c.funds / c.lever * c.risk / (lose / m.price + 0.002)), m.price);
+    return qty * m.price >= m.minWorth ? [{ role: f.side > 0 ? "F+" : "F-", side: f.side > 0 ? "Buy" : "Sell", type: "market", price: m.price, qty, tag: "figure", aim: { t: f.t, kind: f.kind, stop: roundTo(f.stop, m.tick), goal: roundTo(f.goal, m.tick), until: f.t + 49 * c.tf * 60000 } }] : [];
+  }
+  if (held && was === "figure" && pos.aim) {
+    const close = { side: held > 0 ? "Sell" : "Buy", qty: Math.abs(pos.qty), reduce: true };
+    if (m.now > pos.aim.until) return [{ ...close, role: "TURN", type: "market" }];
+    return [{ ...close, role: "TP", type: "limit", price: pos.aim.goal }, { ...close, role: "SL", type: "conditional", above: held < 0, price: pos.aim.stop }];
+  }
   if (was === "auto" && c.mode === "auto" && mode !== (held > 0 ? "up" : "down") || against && c.turn === "close") return [{ role: "TURN", side: held > 0 ? "Sell" : "Buy", type: "market", qty: Math.abs(pos.qty), reduce: true }];
   for (const side of [1, -1]) {
-    if (against || was === "break" || was === "auto" || held * side < 0 || held && was !== mode || !may(mode, s, m.price, side)) continue;
+    if (against || was === "break" || was === "auto" || was === "figure" || held * side < 0 || held && was !== mode || !may(mode, s, m.price, side)) continue;
     // A range leans before it breaks: less money goes to the side that would be run over.
     const share = mode === "range" ? Math.max(0.35, Math.min(1, 1 + s.regime.lean * side)) : 1;
     const rungs = ladder(c.funds * share, { min: m.minWorth, kind: c.kind });
@@ -134,7 +160,7 @@ export function settle(broker, want, tick, now, rest = 5000) {
 
 export class Engine {
   constructor(broker, config, log = () => {}) { this.broker = broker; this.c = cleanConfig(DEFAULTS, config); this.log = log; this.reset(); }
-  reset() { this.wallWatch = new WallWatch(); this.ice = new IcebergWatch(); this.view = null; this.seen = 0; this.quiet = new Map(); this.auto = null; this.rest = undefined; this.lastFill = this.broker.fills.at(-1); }
+  reset() { this.wallWatch = new WallWatch(); this.ice = new IcebergWatch(); this.view = null; this.seen = 0; this.quiet = new Map(); this.auto = null; this.sky = null; this.rest = undefined; this.lastFill = this.broker.fills.at(-1); }
   configure(patch) {
     const old = this.c, c = cleanConfig(old, patch);
     if (c.symbol !== old.symbol && this.broker.qty) throw Error("Сначала закрой позицию по " + old.symbol);
@@ -165,15 +191,19 @@ export class Engine {
   // The fills since the last time, the switch, the loss limit and the orders. walls: { b, a }, all; proven: those to trust.
   decide(s, way, price, all, proven, rules, now, rest, stamp) {
     const c = this.c, b = this.broker;
-    if (c.mode === "auto") { const was = this.auto?.mode; this.auto = compass(way || [], c.sense, was); if (was && was !== this.auto.mode) this.log({ event: "switch", from: was, to: this.auto.mode }); } else this.auto = null;
+    const was = this.sky?.mode; this.sky = compass(way || [], c.sense, was);
+    if (c.mode === "auto") { this.auto = this.sky; if (was && was !== this.auto.mode) this.log({ event: "switch", from: was, to: this.auto.mode }); } else this.auto = null;
     const mode = this.auto ? this.auto.mode : c.mode;
     // After a stop the bot does not run back in within the same candle.
-    const out = b.fills.at(-1); if (out && out !== this.lastFill) { this.lastFill = out; if (out.role === "SL") this.rest = stamp; }
-    b.watch(price, s.atr);
+    const out = b.fills.at(-1); if (out && out !== this.lastFill) { this.lastFill = out; if (out.role === "SL" || out.role === "СТОП") this.rest = stamp; }
+    b.watch(price, s.atr); b.limit = c.maxLoss;
+    if (b.qty && b.tag === "figure" && b.aim) b.took = b.aim.t;
+    if (c.mode === "figure") { if (this.eyeAt !== stamp + this.sky.mode) { this.eyeAt = stamp + this.sky.mode; this.figure = fresh(s.candles, this.sky.mode, s.seen); } s = { ...s, figure: this.figure }; }
     if (c.running && b.equity(price) <= b.funds * (1 - c.maxLoss)) this.flat("Достигнут предел убытка " + Math.round(c.maxLoss * 100) + "%");
     const use = (k, book) => [...(c.levels === "chart" ? [] : book), ...(c.levels === "book" ? [] : s.levels.filter((l) => k === "b" ? l.price < price : l.price > price))];
-    const m = { price, ...rules, bids: use("b", proven.b), asks: use("a", proven.a) };
-    let want = plan(this.auto ? { ...this.c, share: this.auto.share } : this.c, mode, s, b, m).filter((w) => !(this.quiet.get(w.role) > now));
+    const m = { price, now, room: this.room?.(), ...rules, bids: use("b", proven.b), asks: use("a", proven.a) };
+    const work = { ...this.c, funds: c.funds * c.lever, share: this.auto?.share };
+    let want = plan(work, mode, s, b, m).filter((w) => !(this.quiet.get(w.role) > now));
     if (this.rest !== undefined && this.rest === stamp) want = want.filter((w) => w.reduce);
     // The switch has gone to other coins: this position is kept to its end, closed at its price, or closed at once.
     if (this.leaving) {
@@ -183,8 +213,8 @@ export class Engine {
     }
     if (!this.c.running) want = this.halted ? [] : want.filter((w) => w.reduce);
     if (!this.halted) settle(b, want, rules.tick, now, rest);
-    const need = Math.max(rules.minWorth, rules.qtyStep * price), first = this.auto ? c.funds * this.auto.share : Math.max(...ladder(c.funds, { min: rules.minWorth, kind: c.kind }), 0);
-    this.view = { price, s, mode, auto: this.auto, poor: first < need ? need : null, walls: all, from: c.min ?? price - c.reach * (s.atr || 0), to: c.max ?? price + c.reach * (s.atr || 0) };
+    const need = Math.max(rules.minWorth, rules.qtyStep * price), first = c.mode === "figure" ? work.funds : this.auto ? work.funds * this.auto.share : Math.max(...ladder(work.funds, { min: rules.minWorth, kind: c.kind }), 0);
+    this.view = { price, s: { ...s, candles: undefined, seen: undefined }, mode, sky: this.sky, auto: this.auto, poor: first < need ? need : null, walls: all, from: c.min ?? price - c.reach * (s.atr || 0), to: c.max ?? price + c.reach * (s.atr || 0) };
   }
   tick({ book, trades, candles, rules, way, stamp }, now) {
     this.now = now;
@@ -197,6 +227,6 @@ export class Engine {
     const span = { factor: c.factor, from: c.min ?? price - wide, to: c.max ?? price + wide };
     const all = { b: this.wallWatch.update("b", walls(book.b, span), now), a: this.wallWatch.update("a", walls(book.a, span), now) };
     for (const k of ["b", "a"]) all[k] = [...all[k].filter((w) => !ice[k].some((i) => i.price === w.price)), ...ice[k]];
-    this.decide(s, way, price, all, { b: this.wallWatch.proven(all.b), a: this.wallWatch.proven(all.a) }, rules, now, 5000, stamp);
+    this.decide({ ...s, candles }, way, price, all, { b: this.wallWatch.proven(all.b), a: this.wallWatch.proven(all.a) }, rules, now, 5000, stamp);
   }
 }

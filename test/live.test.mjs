@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Bybit } from "../core/bybit.mjs";
-import { Account, Real, recognise } from "../core/live.mjs";
+import { Account, LiveBroker, Real, recognise } from "../core/live.mjs";
 import { DEFAULTS, plan } from "../core/engine.mjs";
 import { Exchange } from "./exchange.mjs";
 
@@ -27,7 +27,7 @@ test("late fills do not open twice and are counted once", async () => {
 test("the power goes off: the exchange cuts the loss alone, and the bot learns it when it is back", async () => {
   const x = new Exchange(), w = world(x); await w.go(); w.on(); await w.go(4); const held = size(x), left = w.disk.state; assert.ok(held > 0);
   x.move(0.4); assert.equal(size(x), 0);
-  const back = world(x, left); await back.go(3); assert.equal(back.purse.c.running, false, "it does not start by itself"); const b = back.purse.engines.get("XRPUSDT").broker; assert.equal(b.qty, 0); assert.ok(b.cash < -held * 0.3); assert.ok(Math.abs(back.purse.equity() - x.cash) < 0.05); assert.equal(creates(x).filter((o) => !o.reduceOnly).length, 1);
+  const back = world(x, left); await back.go(3); assert.equal(back.purse.c.running, false, "it does not start by itself"); const b = back.purse.engines.get("XRPUSDT").broker; assert.equal(b.qty, 0); assert.ok(back.purse.closed < 20 - held * 0.3); assert.ok(Math.abs(back.purse.equity() - x.cash) < 0.05); assert.equal(creates(x).filter((o) => !o.reduceOnly).length, 1);
 });
 test("the emergency stop closes everything and takes the orders off", async () => {
   const x = new Exchange(), w = world(x); await w.go(); w.on(); await w.go(4); assert.ok(size(x) > 0); w.purse.flat("Стоп-кран"); await w.go(4); assert.equal(size(x), 0); assert.equal(x.open().length, 0); const n = x.sent.length; await w.go(3); assert.equal(x.sent.length, n);
@@ -62,4 +62,15 @@ test("the key tells by itself where it is from; one that can withdraw is refused
 test("the smallest rung is never smaller than the exchange takes", () => {
   const s = { ma: 1, cmo: 0, rsi: 50, atr: 0.02, regime: { kind: "range", lean: 0 }, levels: [], bottom: false, top: false }, bids = [0.8007, 0.79, 0.77].map((price) => ({ price, times: 50 }));
   for (const qtyStep of [0.1, 1]) { const out = plan({ ...DEFAULTS, funds: 20, mode: "range" }, "range", s, { qty: 0, avg: 0 }, { price: 0.805, tick: 0.0001, qtyStep, minWorth: 5, bids, asks: [] }); assert.ok(out.length); for (const o of out) assert.ok(o.qty * o.price >= 5, o.qty * o.price); }
+});
+
+test("leverage at the exchange: more is bought, never above the owner's number, and the stop is nearer", async () => {
+  const buy = async (lever) => { const x = new Exchange(), w = world(x, null, { lever }); await w.go(); w.on(); await w.go(6); return [x, w]; };
+  const [one] = await buy(1), [x, w] = await buy(3); assert.ok(size(x) > size(one) * 2.5, size(x) + " against " + size(one)); assert.ok(size(x) * x.price <= 60 * 1.02);
+  const far = (y) => 1 - y.signed("XRPUSDT").stop / y.signed("XRPUSDT").avg; assert.ok(far(x) < far(one) && far(x) * size(x) <= 20 * 0.5 * 1.05, "a stop may cost half of the money: " + far(x) * size(x));
+  const set = x.sent.find(([p]) => p === "position/set-leverage")[1]; assert.equal(set.buyLeverage, "6"); assert.ok(Math.abs(w.purse.equity() - x.cash) < 0.01);
+});
+test("a figure keeps its own stop and goal at the exchange, after a restart too", () => {
+  const b = new LiveBroker(20), o = b.place({ role: "F-", side: "Sell", type: "market", qty: 9, tag: "figure", aim: { t: 1, stop: 1.1, goal: 0.8, until: 9 } }); b.lastLink = o.link; b.drop(o); b.see({ side: "Sell", size: 9, avg: 1 });
+  assert.equal(b.tag, "figure"); assert.equal(b.aim.goal, 0.8); const again = new LiveBroker(20, JSON.parse(JSON.stringify(b.save()))); again.see({ side: "Sell", size: 9, avg: 1 }); assert.equal(again.aim.stop, 1.1); again.see(null); assert.equal(again.aim, null);
 });

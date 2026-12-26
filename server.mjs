@@ -9,6 +9,9 @@ import { BASE, History, gather } from "./core/history.mjs";
 import { Account, Real, recognise } from "./core/live.mjs";
 import { Offline, clamp } from "./core/offline.mjs";
 import { Online } from "./core/online.mjs";
+import { TRADED } from "./core/engine.mjs";
+import { nameOf, read } from "./core/figures.mjs";
+import { ODDS } from "./core/odds.mjs";
 import { Vault } from "./core/vault.mjs";
 
 const here = new URL("./", import.meta.url), port = Number(process.env.TROBOT_PORT) || 8377, dir = process.env.TROBOT_DATA || fileURLToPath(new URL("data", here));
@@ -57,7 +60,7 @@ function state(place) {
   const near = (l, sign) => { const out = new Array(BINS).fill(0), step = (sign > 0 ? to - price : price - from) / BINS; for (const [q, s] of l) { const i = Math.floor((q - price) * sign / step); if (i >= 0 && i < BINS) out[i] += q * s; } return out; };
   return { place, config: p.c, coins: p.coins, error: w.error, loading: loading.text, age: place === "offline" ? null : w.at ? Date.now() - w.at : null, net: w.net || null, wealth: w.balance?.equity ?? null, now: place === "offline" ? w.now : null, speed: w.speed, price,
     view: v && { ...v, s: { ...v.s, levels: undefined } }, levels: v?.s.levels || [], depth: v && pic.book ? { b: near(pic.book.b, -1), a: near(pic.book.a, 1) } : null,
-    account: { funds: p.c.funds, equity: p.equity(), fees: [...p.engines.values()].reduce((x, y) => x + y.broker.fees, 0) },
+    account: { funds: p.c.funds, equity: p.equity(), fees: [...p.engines.values()].reduce((x, y) => x + y.broker.fees, 0), box: p.box, worth: [...p.engines.values()].reduce((x, y) => x + Math.abs(y.broker.qty * y.broker.price), 0) }, odds: ODDS,
     position: b?.qty ? { qty: b.qty, avg: b.avg } : null, orders: b?.orders || [],
     basket: [...p.engines].map(([s, x]) => ({ symbol: s, price: x.view?.price || x.broker.price, qty: x.broker.qty, avg: x.broker.avg, open: x.broker.qty * (x.broker.price - x.broker.avg), auto: x.auto, mode: x.view?.mode, poor: x.view?.poor || null, halted: x.halted || null, leaving: x.leaving || null })),
     fills: [...p.engines].flatMap(([s, x]) => x.broker.fills.slice(-12).map((o) => ({ symbol: s, ...o }))).sort((x, y) => y.time - x.time).slice(0, 14),
@@ -83,12 +86,14 @@ function command(place, { do: what, patch, side, all, day, speed, sure, funds })
 /* What the picture asks for, whatever candles the bot itself decides by. */
 const TF = { 1: "1", 5: "5", 15: "15", 60: "60", 240: "240", 1440: "D" }, kept = new Map();
 async function keep(key, ms, ask) { const k = kept.get(key); if (k && Date.now() - k.at < ms) return k.value; const value = ask(); kept.set(key, { at: Date.now(), value }); if (kept.size > 60) kept.delete(kept.keys().next().value); try { return await value; } catch (e) { kept.delete(key); throw e; } }
+// The eyes look only at finished candles; the last one still grows.
+function seen(list, tf, whole) { const done = whole ? list : list.filter((k) => k.t + tf * 60000 <= Date.now()), r = read(done), first = done[0]?.t || 0; return { figures: r.figures.filter((f) => f.kind !== "doji").map((f) => ({ t: f.t, kind: f.kind, side: f.side, name: nameOf(f), stop: f.stop, goal: f.goal, traded: Object.values(TRADED).some(([k, s]) => k === f.kind && s === f.side), marks: f.marks })), ways: [{ t: first, way: 0 }, ...r.ways.map((w) => ({ t: w.t, way: w.way }))] }; }
 async function chart(place, tf) {
-  const w = worlds[place], symbol = w.purse.c.symbol, out = (list) => ({ symbol, tf, candles: list.map((k) => [k.t, k.o, k.h, k.l, k.c, k.v]) });
+  const w = worlds[place], symbol = w.purse.c.symbol, out = (list, whole) => ({ symbol, tf, ...seen(list, tf, whole), candles: list.map((k) => [k.t, k.o, k.h, k.l, k.c, k.v]) });
   if (place !== "offline") return out(await keep([w.net, symbol, tf].join(), tf < 15 ? 1500 : 4000, () => w.api.candles(symbol, TF[tf], 700)));
   if (tf < 15) throw Error("В истории свечи от 15 минут");
   const all = w.data.get(symbol + w.purse.c.tf)?.candles || []; let lo = 0, hi = all.length; while (lo < hi) { const m = lo + hi >> 1; if (all[m].t + BASE <= w.now) lo = m + 1; else hi = m; }
-  return out(gather(all.slice(Math.max(0, lo - 700 * tf / 15), lo), tf * 60000, true).slice(-700));
+  return out(gather(all.slice(Math.max(0, lo - 700 * tf / 15), lo), tf * 60000, true).slice(-700), true);
 }
 async function flow(place) {
   const w = worlds[place], symbol = w.purse.c.symbol; if (place === "offline") throw Error("В истории стакана нет");

@@ -3,9 +3,9 @@ const $ = (id) => document.getElementById(id), token = document.querySelector("m
 const num = (x, d = 2) => x === null || x === undefined || !Number.isFinite(x) ? "—" : x.toLocaleString("ru-RU", { minimumFractionDigits: d, maximumFractionDigits: d });
 const price = (x) => x === null || x === undefined ? "—" : String(Number(x.toPrecision(6)));
 const money = (x) => x >= 1e9 ? num(x / 1e9, 1) + " млрд" : x >= 1e6 ? num(x / 1e6, 1) + " млн" : num(x / 1e3, 1) + " тыс", sign = (x) => [(x > 0 ? "+" : "") + num(x), x < 0 ? "i" : "span"], coin = (s) => s.replace(/USDT$/, "");
-const NAME = { up: "ВВЕРХ", down: "ВНИЗ", range: "БОКОВИК", contra: "ПРОТИВ ТОЛПЫ", break: "ПРОБОЙ", wait: "ЖДЁТ" }, FORM = ["funds", "symbol", "coins", "tf", "levels", "kind", "min", "max", "factor", "before", "maxLoss", "goal", "stop", "trail"];
+const NAME = { up: "ВВЕРХ", down: "ВНИЗ", range: "БОКОВИК", contra: "ПРОТИВ ТОЛПЫ", break: "ПРОБОЙ", figure: "ФИГУРЫ", wait: "ЖДЁТ" }, FORM = ["funds", "symbol", "coins", "tf", "levels", "kind", "min", "max", "factor", "before", "maxLoss", "goal", "stop", "trail"];
 // What the laboratory has shown for a month in which the coin grew, stood, fell (docs/LAB.md, the exam).
-const HINT = { up: "На истории за месяц: монета росла +6,9%, стояла +0,2%, падала −6,8%", down: "На истории за месяц: монета росла −7,8%, стояла +0,8%, падала +7,0%", range: "На истории за месяц: монета росла +0,5%, стояла +2,3%, падала −3,2%", contra: "На истории слабее других: на экзамене −16% в год", break: "На истории в среднем ноль или минус: много ложных пробоев", auto: "На истории корзина дала +31% и +20% в год, просадка по дороге до 34%" };
+const HINT = { up: "На истории за месяц: монета росла +6,9%, стояла +0,2%, падала −6,8%", down: "На истории за месяц: монета росла −7,8%, стояла +0,8%, падала +7,0%", range: "На истории за месяц: монета росла +0,5%, стояла +2,3%, падала −3,2%", contra: "На истории слабее других: на экзамене −16% в год", break: "На истории в среднем ноль или минус: много ложных пробоев", figure: "Двойное дно, когда дни растут; голова и плечи, когда падают. Остальные фигуры только рисуются: на истории они не заработали", auto: "На истории корзина дала +31% и +20% в год, просадка по дороге до 34%" };
 let last = null, touched = false, place = "online"; try { place = ["offline", "real"].find((x) => x === localStorage.getItem("trobot-place")) || "online"; } catch { /* no memory, no matter */ }
 // Text from the exchange goes in as text only; a line is a list of [text, tag].
 function show(el, lines) { const f = document.createDocumentFragment(); lines.forEach((l, i) => { if (i) f.append("\n"); (Array.isArray(l) ? l : [l]).forEach((p) => { if (Array.isArray(p)) { const n = document.createElement(p[1]); n.textContent = p[0]; f.append(n); } else f.append(p); }); }); el.replaceChildren(f); }
@@ -23,7 +23,7 @@ function draw(s) {
     for (const id of ["top", "mode", "net", "account", "orders", "fills", "hint", "lamps"]) $(id).textContent = ""; $("basket").replaceChildren(); $("now").textContent = s.vault.open ? "Введи ключ биржи в разделе «Вход и биржа»." : "Биржа заперта. Войди в разделе «Вход и биржа»."; closedChart($("now").textContent); return;
   }
   const c = s.config, v = s.view, a = s.account, k = v?.s, off = place === "offline";
-  document.body.classList.toggle("off", off); $("time").hidden = !off; $("desert").hidden = off || place === "real"; $("anew").hidden = place !== "online"; $("autobox").hidden = c.mode !== "auto";
+  document.body.classList.toggle("off", off); $("time").hidden = !off; $("desert").hidden = off || place === "real"; $("anew").hidden = place !== "online"; $("autobox").hidden = !["auto", "figure"].includes(c.mode); $("shorts").closest("label").hidden = c.mode === "figure"; drawSky(s);
   each("[data-place]", (b) => { b.classList.toggle("on", b.dataset.place === place); b.setAttribute("aria-pressed", b.dataset.place === place); });
   each("[data-set]", (b) => { const [key, val] = b.dataset.set.split("="), on = c[key] === val; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
   show($("top"), [[[coin(c.symbol), "b"], " " + price(s.price)], off ? new Date(s.now).toLocaleDateString("ru-RU", { timeZone: "UTC" }) : s.age === null ? "жду рынок…" : num(s.age / 1000, 0) + " с назад"]);
@@ -31,12 +31,13 @@ function draw(s) {
   const total = a.equity - a.funds; show($("net"), [num(a.equity) + " USDT", [sign(total), " · " + num(total / a.funds * 100, 1) + "%"]]);
   if (c.running || Date.now() - ready > 6000) $("run").textContent = c.running ? "ПАУЗА" : "СТАРТ"; $("run").classList.toggle("on", c.running); $("hint").textContent = c.mode === "auto" && !c.shorts ? "На истории корзина только в лонг: +45% в год на росте и −5% в год на падении" : HINT[c.mode];
   if (document.activeElement !== $("sense")) $("sense").value = c.sense; $("days").textContent = "средняя за " + Math.round(200 * 0.1 ** $("sense").value) + " дн."; $("shorts").checked = c.shorts;
+  drawPower(c, s);
   if (!touched) { for (const n of FORM) { const el = $("form").elements[n], x = n === "coins" ? s.coins.map(coin).join(" ") : n === "symbol" ? coin(c.symbol) : c[n]; el.value = x === null ? "" : n === "maxLoss" ? Number((x * 100).toFixed(2)) : x; } $("form").elements.own.checked = c.own; }
-  show($("account"), [...(place === "real" ? ["На бирже " + num(s.wealth) + " USD"] : []), "Всего " + num(a.equity) + " из " + num(a.funds), ["Итог ", sign(total)], "Комиссии " + num(a.fees)]);
+  show($("account"), [...(place === "real" ? ["На бирже " + num(s.wealth) + " USD"] : []), "Всего " + num(a.equity) + " из " + num(a.funds), ["Итог ", sign(total)], "Комиссии " + num(a.fees), ...(a.box ? ["В копилке " + num(a.box)] : []), ...(a.worth ? ["В деле " + num(a.worth) + ", это ×" + num(a.worth / Math.max(0.01, a.equity - a.box), 1) + " к деньгам"] : [])]);
   $("basket").replaceChildren(...s.basket.map((x) => {
     const b = document.createElement("button"), l = document.createElement("span"), r = document.createElement("span"), way = x.auto?.mode || x.mode; b.className = "key" + (x.symbol === c.symbol ? " on" : "");
-    l.textContent = coin(x.symbol) + (x.leaving ? " уходит" : ""); r.textContent = x.halted || (x.qty ? (x.qty > 0 ? "лонг " : "шорт ") + num(Math.abs(x.qty * x.price), 1) + "  " + sign(x.open)[0] : x.poor && way !== "wait" ? "мало денег, надо " + num(x.poor, 0) : (way === "up" ? "▲ " : way === "down" ? "▼ " : "") + (way === "wait" ? "у средней" : x.auto ? "ждёт входа" : "ждёт уровня")); r.className = x.halted || x.open < 0 ? "down" : x.qty ? "up" : "";
-    b.append(l, r); b.onclick = () => { touched = false; if (c.mode === "auto") set({ symbol: x.symbol }); }; return b;
+    l.textContent = coin(x.symbol) + (x.leaving ? " уходит" : ""); r.textContent = x.halted || (x.qty ? (x.qty > 0 ? "лонг " : "шорт ") + num(Math.abs(x.qty * x.price), 1) + "  " + sign(x.open)[0] : x.poor && way !== "wait" ? "мало денег, надо " + num(x.poor, 0) : (way === "up" ? "▲ " : way === "down" ? "▼ " : "") + (way === "wait" ? "у средней" : x.auto ? "ждёт входа" : c.mode === "figure" ? "ждёт фигуру" : "ждёт уровня")); r.className = x.halted || x.open < 0 ? "down" : x.qty ? "up" : "";
+    b.append(l, r); b.onclick = () => { touched = false; if (c.mode === "auto" || c.mode === "figure") set({ symbol: x.symbol }); }; return b;
   }));
   $("which").textContent = coin(c.symbol);
   show($("orders"), s.orders.length ? [...s.orders].sort((x, y) => y.price - x.price).map((o) => [[o.role.padEnd(5), "b"], (o.side === "Buy" ? "куп " : "прод ") + price(o.price) + "  " + num(o.qty * o.price) + (o.type === "conditional" ? " жду" : "")]) : [c.running ? "Жду своих условий" : "Нет"]);
@@ -52,7 +53,7 @@ function draw(s) {
   $("leaders").textContent = s.scan.leaders.length ? "Сильнее всех выросли за сутки: " + s.scan.leaders.map((l) => coin(l.symbol) + " +" + num(l.change * 100, 1) + "%").join(", ") : "";
   // One sentence: what the bot does now.
   const held = s.basket.filter((x) => x.qty), waits = s.basket.filter((x) => !x.qty && !x.halted);
-  $("now").textContent = !off && s.age > 45000 ? `Нет связи с рынком уже ${num(s.age / 60000, 0)} мин. Бот ждёт её и сам продолжит.` : !c.running ? s.basket.some((x) => x.halted) ? s.basket.filter((x) => x.halted).map((x) => coin(x.symbol) + ": " + x.halted).join(". ") : place !== "real" ? "Бот стоит. Нажми СТАРТ, деньги учебные." : "Бот стоит, на биржу ничего не отправляет." + (held.length ? " Стопы открытых позиций лежат на бирже." : "") : held.length ? `Держит ${held.map((x) => coin(x.symbol) + (x.qty > 0 ? " на рост" : " на падение")).join(", ")}. Итог ${sign(total)[0]} USDT.` : waits.length ? "Работает и ждёт хорошей цены: " + waits.map((x) => coin(x.symbol)).join(", ") + "." : "Работает, но монет нет.";
+  $("now").textContent = !off && s.age > 45000 ? `Нет связи с рынком уже ${num(s.age / 60000, 0)} мин. Бот ждёт её и сам продолжит.` : !c.running ? s.basket.some((x) => x.halted) ? s.basket.filter((x) => x.halted).map((x) => coin(x.symbol) + ": " + x.halted).join(". ") : place !== "real" ? "Бот стоит. Нажми СТАРТ, деньги учебные." : "Бот стоит, на биржу ничего не отправляет." + (held.length ? " Стопы открытых позиций лежат на бирже." : "") : held.length ? `Держит ${held.map((x) => coin(x.symbol) + (x.qty > 0 ? " на рост" : " на падение")).join(", ")}. Итог ${sign(total)[0]} USDT.` : waits.length ? (c.mode === "figure" ? "Работает и ждёт фигуру, их бывает одна-две в месяц: " : "Работает и ждёт хорошей цены: ") + waits.map((x) => coin(x.symbol)).join(", ") + "." : "Работает, но монет нет.";
   paintChart(s);
 }
 /* On the exchange the money may be real: START asks once more and names the sum. */
@@ -74,6 +75,29 @@ $("load").onclick = () => act({ do: "history" });
 $("restart").onclick = () => act({ do: "restart", day: $("day").value });
 $("speed").oninput = () => { $("speedText").textContent = num(10 ** $("speed").value, 1); }; $("speed").onchange = () => { act({ do: "speed", speed: 10 ** $("speed").value }); $("speed").blur(); };
 $("sense").oninput = () => { $("days").textContent = "средняя за " + Math.round(200 * 0.1 ** $("sense").value) + " дн."; }; $("sense").onchange = () => { set({ sense: Number($("sense").value) }); $("sense").blur(); };
+/* Where the days go, what the bot does about it, and how often that has been right: counted on the history, not guessed. */
+function drawSky(s) {
+  const k = s.view?.sky, way = k?.mode, c = s.config, w = way === "up" ? "ТРЕНД ВВЕРХ ▲" : way === "down" ? "ТРЕНД ВНИЗ ▼" : k?.avg ? "ПЕРЕЛОМ, ЦЕНА У СРЕДНЕЙ" : "ТРЕНД: ЖДУ СВЕЧИ"; $("sky").className = way || ""; $("skyWay").textContent = w;
+  const does = { up: "только на рост", down: "только на падение", range: "боковик, в обе стороны", contra: "против толпы", break: "ждём пробоя", figure: way === "up" ? "ждём двойное дно, на рост" : way === "down" ? "ждём голову и плечи, на падение" : "ждём тренда", auto: way === "up" ? "на рост" : way === "down" && c.shorts ? "на падение" : "ждём" }[c.mode], against = c.mode === "up" && way === "down" || c.mode === "down" && way === "up";
+  $("skyDo").textContent = "Торгуем: " + does + (against ? ". ПРОТИВ ТРЕНДА!" : ""); const o = s.odds?.sky?.[way]; $("skyOdds").textContent = o ? `Через неделю цена была ${way === "up" ? "выше" : "ниже"} в ${o.hit} случаях из 100. Угаданный ход ${num(o.win, 1)}%, ошибочный ${num(o.lose, 1)}%` : "";
+}
+/* Leverage: what it has done to twenty dollars on the history stands right under it. */
+const leverWord = (x) => x === 1 ? "нет, только свои" : "×" + num(x, x % 1 ? 1 : 0), saveWord = (x) => x ? num(x * 100, 0) + "%" : "ничего";
+let held = null;
+function drawPower(c, s) {
+  $("risky").hidden = c.mode !== "figure"; for (const id of ["lever", "save", "risk"]) if (held !== id) $(id).value = c[id];
+  $("riskText").textContent = num($("risk").value * 100, 0) + "% денег, если фигура обманула";
+  $("leverText").textContent = leverWord(Number($("lever").value)); $("saveText").textContent = saveWord(Number($("save").value)); $("grow").checked = c.grow; $("boxed").hidden = !c.grow; $("odds").textContent = oddsText(c, s.odds, Number($("lever").value));
+}
+function oddsText(c, odds, lever) {
+  const t = odds?.[c.mode]; if (!t) return "С плечом быстрее растёт и прибыль, и убыток. Для этого положения история с плечом не считалась.";
+  // The nearest case that was counted.
+  const x = c.mode === "auto" ? lever : Number($("risk").value), k = Object.keys(t.rows).sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0], o = t.rows[k];
+  if (c.mode === "figure") return `Цена ошибки ${num(k * 100, 0)}%, плечо по надобности, самое большее: ${leverWord(lever)}. Расчёт на год по ${t.deals} сделкам на чужих монетах, из 100 счетов по $20: до $100 дошли ${o.goal}, хотя бы раз были на $40 ${o.twice}, потеряли половину ${o.half}. Обычный конец года $${o.mid}, обычное падение по дороге ${o.fall}%.`;
+  return `История с плечом ×${k}, ${odds.starts} стартов с $20 на год. Из 100 счетов: до $100 дошли ${o.goal}, хотя бы раз были на $40 ${o.twice}, закончили с половиной или меньше ${o.half}. Обычный конец года $${o.mid}, обычное падение по дороге ${o.fall}%. Монеты ${t.coins.join(", ")}.`;
+}
+for (const id of ["lever", "save", "risk"]) { $(id).oninput = () => { held = id; if (last) drawPower(last.config, last); }; $(id).onchange = async () => { await set({ [id]: Number($(id).value) }); held = null; $(id).blur(); if (last) drawPower(last.config, last); }; }
+$("grow").onchange = () => set({ grow: $("grow").checked });
 $("shorts").onchange = () => set({ shorts: $("shorts").checked });
 each("[data-place]", (b) => { b.onclick = () => { place = b.dataset.place; try { localStorage.setItem("trobot-place", place); } catch { /* no memory, no matter */ } touched = false; $("msg").textContent = ""; $("coins").dataset.v = ""; ready = 0; load(); }; });
 each("[data-set]", (b) => { b.onclick = () => { const [k, v] = b.dataset.set.split("="); set({ [k]: v }); }; });

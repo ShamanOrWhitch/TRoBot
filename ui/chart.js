@@ -1,7 +1,7 @@
 "use strict";
 /* The picture: candles with prices and time, the indicators under them, and the order book with the tape beside them.
    The scale of the picture is the owner's; the candles the bot decides by are set apart, in the fine settings. */
-const Chart = { tf: 60, parts: { ma: true, vol: true, rsi: true, cmo: false, walls: true, flow: true }, step: 1, count: 120, off: 0, data: null, flow: null, state: null, at: null, busy: false, error: "" };
+const Chart = { tf: 60, parts: { ma: true, figs: true, vol: true, rsi: true, cmo: false, walls: true, flow: true }, step: 1, count: 120, off: 0, data: null, flow: null, state: null, at: null, busy: false, error: "" };
 try { const k = JSON.parse(localStorage.getItem("trobot-chart")); if (k) { if ([1, 5, 15, 60, 240, 1440].includes(k.tf)) Chart.tf = k.tf; if ([1, 5, 10, 50].includes(k.step)) Chart.step = k.step; for (const p in Chart.parts) if (typeof k.parts?.[p] === "boolean") Chart.parts[p] = k.parts[p]; } } catch { /* the first time */ }
 const COLOR = { up: "#3dff7c", down: "#ff5a36", grid: "#12302f", text: "#8fb8a8", bright: "#e8dfae", ma: "#ffc14a", slow: "#5cc8ff", back: "#061014" };
 const MONTH = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
@@ -55,6 +55,7 @@ function paintChart(s) {
   const ma = smaLine(closes, 50), slow = smaLine(closes, 200);
   ks.forEach((k, i) => { const up = k[4] >= k[1]; g.fillStyle = up ? COLOR.up : COLOR.down; g.fillRect(Math.round(X(i)) - (w > 6 ? 1 : 0), y(k[2]), w > 6 ? 2 : 1, Math.max(1, y(k[3]) - y(k[2]))); g.fillRect(i * w + w * 0.14, y(Math.max(k[1], k[4])), Math.max(1, w * 0.72), Math.max(1.5, Math.abs(y(k[1]) - y(k[4])))); });
   if (Chart.parts.ma) { path(ma, COLOR.ma, y); path(slow, COLOR.slow, y); }
+  if (Chart.parts.figs && d.ways) paintEyes(g, { d, ks, X, y, w, right, bottom });
   // What the bot has done: a triangle at its candle.
   for (const f of s.fills) if (f.symbol === s.config.symbol) { const i = ks.findIndex((k, j) => f.time >= k[0] && (j === ks.length - 1 ? f.time < k[0] + Chart.tf * 6e4 : f.time < ks[j + 1][0])); if (i < 0) continue; const up = f.side === "Buy", py = y(f.price), q = up ? 1 : -1; g.fillStyle = up ? "#fff" : COLOR.ma; g.strokeStyle = "#000"; g.beginPath(); g.moveTo(X(i), py); g.lineTo(X(i) - 6, py + 11 * q); g.lineTo(X(i) + 6, py + 11 * q); g.closePath(); g.fill(); g.stroke(); }
   g.restore();
@@ -88,6 +89,19 @@ function paintChart(s) {
     const t = `${c.d} ${MONTH[c.m]}${Chart.tf < 1440 ? " " + c.hm : ""}`, wide = g.measureText(t).width + 12, x = Math.max(0, Math.min(right - wide, X(over) - wide / 2)); g.fillStyle = COLOR.bright; g.fillRect(x, H - 20, wide, 19); g.fillStyle = COLOR.back; g.fillText(t, x + 6, H - 10);
   }
   if (!$("side").hidden) paintFlow();
+}
+
+/* Where the market went, as the eye reads it: a strip under the candles, green up, red down, grey neither. And the figures
+   with their names; those the bot trades are bright. */
+function paintEyes(g, { d, ks, X, y, w, right, bottom }) {
+  const at = (t) => { let lo = 0, hi = ks.length; while (lo < hi) { const m = lo + hi >> 1; if (ks[m][0] < t) lo = m + 1; else hi = m; } return lo; }, first = ks[0][0];
+  let j = 0; ks.forEach((k, i) => { while (j + 1 < d.ways.length && d.ways[j + 1].t <= k[0]) j += 1; const way = d.ways[j].way; g.fillStyle = way > 0 ? "#1fbf5c" : way < 0 ? "#d8401f" : "#40524e"; g.fillRect(i * w, bottom - 6, Math.ceil(w), 6); });
+  const taken = []; for (const f of [...d.figures].reverse()) {
+    if (f.kind === "cross" || f.t < first || f.t > ks.at(-1)[0]) continue; const color = f.traded ? "#ffffff" : "#8fb8a8", pts = f.marks.map((m) => [X(at(m.t)), y(m.price)]), end = [X(at(f.t)), y(ks[at(f.t)][4])];
+    g.strokeStyle = color; g.lineWidth = f.traded ? 2 : 1; g.beginPath(); pts.forEach(([x, q], i) => i && f.kind !== "break" ? g.lineTo(x, q) : g.moveTo(x, q)); if (f.kind === "break") g.lineTo(...pts.at(-1)); g.lineTo(...end); g.stroke(); g.lineWidth = 1; for (const [x, q] of pts) { g.fillStyle = color; g.fillRect(x - 2, q - 2, 5, 5); }
+    const text = (f.side > 0 ? "▲ " : "▼ ") + f.name, wide = g.measureText(text).width + 8, x = Math.max(2, Math.min(right - wide - 2, end[0] - wide / 2)), q = f.side > 0 ? Math.min(bottom - 18, Math.max(...pts.map((p) => p[1])) + 16) : Math.max(30, Math.min(...pts.map((p) => p[1])) - 16);
+    if (taken.some((b) => Math.abs(b[1] - q) < 16 && x < b[0] + b[2] && b[0] < x + wide)) continue; taken.push([x, q, wide]); g.fillStyle = "#061014dd"; g.fillRect(x, q - 8, wide, 16); g.fillStyle = f.side > 0 ? COLOR.up : COLOR.down; g.fillText(text, x + 4, q);
+  }
 }
 
 /* The order book as a ladder of prices. Left of a price: what was bought and sold there by the last trades (the cluster);
