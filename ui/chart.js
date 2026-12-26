@@ -29,14 +29,14 @@ function paintChart(s) {
   if (all.length < 2) { g.fillStyle = COLOR.up; g.fillText(Chart.error || s.error || (off ? "НЕТ ИСТОРИИ: нажми СКАЧАТЬ" : "ЖДУ РЫНОК…"), 20, 28); if (!$("side").hidden) paintFlow(); return; }
   Chart.count = Math.max(20, Math.min(all.length, Chart.count)); Chart.off = Math.max(0, Math.min(all.length - Chart.count, Chart.off));
   const end = all.length - Math.round(Chart.off), start = Math.max(0, end - Math.round(Chart.count)), ks = all.slice(start, end), closes = all.map((k) => k[4]);
-  const right = W - 74, low = ["rsi", "cmo"].filter((p) => Chart.parts[p]), band = Math.min(96, Math.round(H * 0.17)), bottom = H - 22 - low.length * band, w = right / ks.length, X = (i) => i * w + w / 2;
+  const right = W - 74, low = ["rsi", "cmo"].filter((p) => Chart.parts[p]), band = Math.min(96, Math.round(H * 0.17)), bottom = H - 22 - low.length * band, w = (right - 34) / ks.length, X = (i) => i * w + w / 2;
   // The price scale is made by the candles; the bot's own lines may widen it a little, never squeeze them.
   let top = Math.max(...ks.map((k) => k[2])), base = Math.min(...ks.map((k) => k[3])); const tall = top - base || top * 0.001;
   for (const p of [s.position?.avg, ...s.orders.map((o) => o.price)]) if (p && p < top + tall * 0.35 && p > base - tall * 0.35) { top = Math.max(top, p); base = Math.min(base, p); }
   const span = top - base || top * 0.001, room = bottom - 46, y = (p) => 26 + (top - p) / span * room, value = (py) => top - (py - 26) / room * span;
   // Prices.
-  const step = niceStep(span, room / 46), n = places(step), fix = (p) => p.toFixed(Math.max(n, 0));
-  g.lineWidth = 1; for (let p = Math.ceil(base / step) * step; p <= top + step * 0.01; p += step) { g.fillStyle = COLOR.grid; g.fillRect(0, Math.round(y(p)), right, 1); g.fillStyle = COLOR.text; g.fillText(fix(p), right + 6, y(p)); }
+  const step = niceStep(span, room / 46), n = places(step), fix = (p) => p.toFixed(Math.max(n, 0)), now = s.price ?? closes.at(-1), nowY = Math.max(10, Math.min(bottom - 8, y(now)));
+  g.lineWidth = 1; for (let p = Math.ceil(base / step) * step; p <= top + step * 0.01; p += step) { g.fillStyle = COLOR.grid; g.fillRect(0, Math.round(y(p)), right, 1); if (Math.abs(y(p) - nowY) > 16) { g.fillStyle = COLOR.text; g.fillText(fix(p), right + 6, y(p)); } }   // the price of this moment is never covered
   // Time: a new day is said with its date, a new month in the big scales.
   let last = -1e9, was = start > 0 ? clockOf(all[start - 1][0], off) : null;
   ks.forEach((k, i) => {
@@ -74,9 +74,10 @@ function paintChart(s) {
   if (Chart.parts.walls && v && !off) for (const [l, color] of [[v.walls.a, "#b8442c"], [v.walls.b, "#1f9e52"]]) for (const x of [...l].filter((p) => y(p.price) > 18 && y(p.price) < bottom).sort((p, q) => !!q.iceberg - !!p.iceberg || q.times - p.times).filter((p, i, a) => !a.slice(0, i).some((q) => Math.abs(y(q.price) - y(p.price)) < 15)).slice(0, 4)) line(x.price, color, x.iceberg ? "айсберг" : "плотн ×" + Math.round(x.times), [2, 5]);
   for (const o of s.orders) line(o.price, COLOR.ma, { TP: "цель", SL: "стоп" }[o.role] || o.role, [10, 3]);
   if (s.position) line(s.position.avg, "#ffffff", "вход", []);
-  const now = s.price ?? closes.at(-1); g.strokeStyle = COLOR.up; g.setLineDash([1, 3]); g.beginPath(); g.moveTo(0, y(now)); g.lineTo(right, y(now)); g.stroke(); g.setLineDash([]);
-  tags.sort((a, b) => a.at - b.at).forEach((t, i) => { if (i) t.at = Math.max(t.at, tags[i - 1].at + 15); const wide = g.measureText(t.text).width + 8; g.fillStyle = "#061014dd"; g.fillRect(right - wide - 2, t.at - 8, wide, 15); g.fillStyle = t.color; g.fillText(t.text, right - wide + 2, t.at); });
-  const nowY = Math.max(10, Math.min(bottom - 8, y(now))); g.fillStyle = COLOR.up; g.fillRect(right, nowY - 9, 74, 18); g.fillStyle = COLOR.back; g.fillText(price(now), right + 6, nowY);
+  g.strokeStyle = COLOR.up; g.setLineDash([1, 3]); g.beginPath(); g.moveTo(0, y(now)); g.lineTo(right, y(now)); g.stroke(); g.setLineDash([]);
+  // The words stand on the left: on the right there is only the price of now.
+  tags.sort((a, b) => a.at - b.at).forEach((t, i) => { t.at = Math.max(t.at, 29); if (i) t.at = Math.max(t.at, tags[i - 1].at + 15); const wide = g.measureText(t.text).width + 8; g.fillStyle = "#061014dd"; g.fillRect(2, t.at - 8, wide, 15); g.fillStyle = t.color; g.fillText(t.text, 6, t.at); });
+  g.fillStyle = COLOR.up; g.fillRect(right, nowY - 9, 74, 18); g.fillStyle = COLOR.back; g.fillText(price(now), right + 6, nowY);
   // The indicators, each in its own band.
   const lines = { rsi: Chart.parts.rsi ? rsiLine(closes) : null, cmo: Chart.parts.cmo ? cmoLine(closes) : null };
   low.forEach((name, i) => {
@@ -157,6 +158,9 @@ async function pressLadder(e) {
 }
 
 const again = () => { if (Chart.state && last && !last.closed && Chart.state.place === place) paintChart(last); };
+// p: what stays in its place, 0 the left edge, 1 the right one.
+function zoom(k, p = 1) { const old = Chart.count; Chart.count = Math.max(20, Math.min(Chart.data?.candles.length || 300, old * k)); Chart.off = Math.max(0, Chart.off + (old - Chart.count) * (1 - p)); again(); }
+const slide = (way) => { Chart.off = Math.max(0, Chart.off + way * Chart.count / 8); again(); };
 const remember = () => { try { localStorage.setItem("trobot-chart", JSON.stringify({ tf: Chart.tf, step: Chart.step, parts: Chart.parts })); } catch { /* no memory, no matter */ } };
 async function fetchChart() {
   if (Chart.busy || !last || last.closed || document.hidden) return; Chart.busy = true; const from = place;
@@ -172,9 +176,16 @@ addEventListener("DOMContentLoaded", () => {
   $("ladder").addEventListener("click", pressLadder); $("ladder").addEventListener("pointermove", (e) => { if (e.pointerType !== "mouse") return; Chart.hover = e.clientY - $("ladder").getBoundingClientRect().top - $("ladder").clientTop; if (Chart.share) paintFlow(); }); $("ladder").addEventListener("pointerleave", () => { Chart.hover = null; });
   const el = $("crt"); let drag = null; const spot = (e) => { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left - el.clientLeft, y: e.clientY - r.top - el.clientTop }; };
   el.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, off: Chart.off }; el.setPointerCapture(e.pointerId); });
-  el.addEventListener("pointermove", (e) => { Chart.at = spot(e); if (drag) Chart.off = Math.max(0, drag.off + (e.clientX - drag.x) / ((el.clientWidth - 74) / Chart.count)); again(); });
+  el.addEventListener("pointermove", (e) => { Chart.at = spot(e); if (drag) Chart.off = Math.max(0, drag.off + (e.clientX - drag.x) / ((el.clientWidth - 108) / Chart.count)); again(); });
   for (const n of ["pointerup", "pointercancel"]) el.addEventListener(n, () => { drag = null; }); el.addEventListener("pointerleave", () => { Chart.at = null; again(); });
-  el.addEventListener("wheel", (e) => { e.preventDefault(); const p = spot(e).x / Math.max(1, el.clientWidth - 74), old = Chart.count; Chart.count = Math.max(20, Math.min(Chart.data?.candles.length || 300, old * (e.deltaY > 0 ? 1.15 : 1 / 1.15))); Chart.off = Math.max(0, Chart.off + (old - Chart.count) * (1 - p)); again(); }, { passive: false });
+  el.addEventListener("wheel", (e) => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, Math.min(1, spot(e).x / Math.max(1, el.clientWidth - 108))); }, { passive: false });
+  each("[data-zoom]", (b) => { b.onclick = () => zoom(b.dataset.zoom === "in" ? 1 / 1.3 : 1.3); });
+  // The same without a wheel: plus and minus make it bigger and smaller, the arrows go through the time.
+  addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.("input,select,textarea,dialog") || !Chart.data) return;
+    const go = e.key === "+" || ["Equal", "NumpadAdd"].includes(e.code) ? () => zoom(1 / 1.15) : e.key === "-" || ["Minus", "NumpadSubtract"].includes(e.code) ? () => zoom(1.15) : e.key === "ArrowLeft" ? () => slide(1) : e.key === "ArrowRight" ? () => slide(-1) : null;
+    if (go) { e.preventDefault(); go(); }
+  });
   el.addEventListener("dblclick", () => { Chart.count = 120; Chart.off = 0; again(); });
   (async function loop() { await fetchChart(); setTimeout(loop, place === "offline" ? last?.config.running ? 400 : 1500 : 2000); })();
   (async function loop() { await fetchFlow(); setTimeout(loop, Chart.flow?.wire ? 250 : 700); })();
