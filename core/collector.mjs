@@ -1,20 +1,13 @@
 import { inside } from "./orca.mjs";
 import { readSafe, writeSafe } from "./disk.mjs";
+import { WIDE, middle, wanted } from "./wide.mjs";
+export { WIDE, middle, wanted };
 /* The owner's own collector, with play money for now: it gives both tokens to a pool of Orca inside a range and gathers the
    fee others pay for changing them. The price and the fees are the real ones, read from the pool; only the money is not.
    rule: "stay" - the range stands where it was put; "follow" - after a day outside it is put anew around the price.
    A jump is not followed at once: on the history that lost up to a third in sixty days (docs/LAB.md). */
 export const POOLS = { "6jYALVrSAEw4oFXHnH5uSnx5Sgs2b6hCZgc9eequnTDy": "0,3%", "9HfmWsAwjZpCMCfqFZz3iLtd5K6vxFAY9SmM2XbtUVbZ": "1%" };
 export const WIDTHS = [0.15, 0.3, 0.6, 1.5], DAY = 864e5, OPERATION = 0.02, REINVEST = 0.5;   // dollars: what one operation costs in the net, and the fee worth putting back
-/* The wide way (the owner, 27.12.2026: "one has to learn to work with a wide sideways market; ATLAS and POLIS are the best
-   example", and before: "the further from the middle, the more is taken"). Half and half at the usual price of the last 90
-   days; the dearer one of the two becomes, the more of it is given for the other. Counted in tokens. In 2021-2026 one POLIS
-   went between 47 and 145 ATLAS and came back every time (docs/LAB.md). shapes: how many times the price must go from the
-   usual one to give all away, and how much of it is kept for the edge: "edge" is the owner's own layout, little in the
-   middle and most at the very edge; gap: a smaller shift is let be, cost: what an exchange over several pools takes. */
-export const WIDE = { days: 90, shapes: { edge: [2, 2], even: [1.7, 1] }, gap: 0.1, cost: 0.01, least: 40 };
-export const middle = (l) => { const s = [...l].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : null; };
-export function wanted(price, usual, shape = "edge") { const [edge, steep] = WIDE.shapes[shape] || WIDE.shapes.edge, x = Math.log(price / usual); return 0.5 - Math.sign(x) * 0.5 * Math.min(1, (Math.abs(x) / Math.log(edge)) ** steep); }
 /** The mean price of an exchange in this very pool: what is big for it moves it. buy: ATLAS is paid for POLIS; b: how much ATLAS it is about. */
 export function inPool(m, b, buy) { const s = m.sqrt, raw = b * 10 ** m.dec[1], end = buy ? s + raw / m.L : 1 / (1 / s + raw / s ** 2 / m.L); return s * end * 10 ** (m.dec[0] - m.dec[1]) * (buy ? 1 / (1 - m.rate) : 1 - m.rate); }
 const BIG = 1n << 128n, tickOf = (price) => Math.log(price) / Math.log(1.0001);

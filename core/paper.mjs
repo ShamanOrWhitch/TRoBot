@@ -26,7 +26,7 @@ export class PaperBroker {
     const sign = o.side === "Buy" ? 1 : -1;
     if (o.reduce) qty = Math.min(qty, this.qty * sign < 0 ? Math.abs(this.qty) : 0);
     if (!(qty > 0)) return;
-    const fee = price * qty * (taker ? FEES.taker : FEES.maker), close = this.qty * sign < 0 ? Math.min(qty, Math.abs(this.qty)) : 0;
+    const fee = price * qty * ((taker ? FEES.taker : FEES.maker) + (this.toll || 0)), close = this.qty * sign < 0 ? Math.min(qty, Math.abs(this.qty)) : 0;
     const profit = close * (price - this.avg) * -sign;
     this.cash += profit - fee; this.fees += fee;
     const open = qty - close, before = Math.abs(this.qty) - close;
@@ -82,5 +82,5 @@ export class PaperBroker {
     }
     this.price = k.c;
   }
-  save() { const { since, calm, funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next, limit, aim, took } = this; return { since, calm, limit, aim, took, funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next }; }
+  save() { const { born, since, calm, funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next, limit, aim, took } = this; return { born, since, calm, limit, aim, took, funds, cash, qty, avg, last, atr, best, price, fees, paid, tag, orders, fills, next }; }
 }

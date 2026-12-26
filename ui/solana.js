@@ -1,6 +1,6 @@
 "use strict";
 /* The owner's positions on Orca. Only what is there: nothing on this page can move them. */
-const many = (x) => x === null || x === undefined ? "—" : x.toLocaleString("ru-RU", { maximumFractionDigits: x >= 1000 ? 0 : x >= 10 ? 1 : 2 }), usd = (x) => x === null || x === undefined ? "" : x > 0 && x < 0.01 ? "меньше $0,01" : "$" + num(x);
+const usd = (x) => x === null || x === undefined ? "" : x > 0 && x < 0.01 ? "меньше $0,01" : "$" + num(x);
 function box(tag, name, text) { const e = document.createElement(tag); if (name) e.className = name; if (text !== undefined) e.textContent = text; return e; }
 const both = (x, names) => x ? `${many(x[0])} ${names[0]} + ${many(x[1])} ${names[1]}` : "—";
 /* Tokens first: the owner gathers ATLAS and POLIS, the dollar is only a small word at the end. */
@@ -42,7 +42,7 @@ function drawOwn(o) {
     const off = box("button", "key", "УБРАТЬ"); off.onclick = () => askSolana({ do: "stop", id: b.id }); card.append(off); return card;
   }));
 }
-const ownKind = () => { const wide = $("ownRule").value === "wide"; $("ownWidth").closest("label").hidden = wide; $("ownShape").closest("label").hidden = !wide; $("ownHint").hidden = !wide; if (wide) $("ownHint").textContent = "Чем дальше цена от обычной, тем больше меняет. За 5 лет истории: " + ($("ownShape").value === "edge" ? "ATLAS ×3 · POLIS ×1,5" : "ATLAS ×5 · POLIS ×1,8, но провалы вдвое глубже"); }; $("ownShape").onchange = () => ownKind(); $("ownRule").onchange = ownKind; ownKind();
+const ownKind = () => { const wide = $("ownRule").value === "wide"; $("ownWidth").closest("label").hidden = wide; $("ownShape").closest("label").hidden = !wide; $("ownHint").hidden = !wide; if (wide) $("ownHint").textContent = "Чем дальше цена от обычной, тем больше меняет. За 5 лет истории: " + ($("ownShape").value === "edge" ? "ATLAS ×2,4 · POLIS ×1,7" : "ATLAS ×4,7 · POLIS ×2,1, но обменов втрое больше"); }; $("ownShape").onchange = () => ownKind(); $("ownRule").onchange = ownKind; ownKind();
 $("ownForm").onsubmit = async (e) => { e.preventDefault(); $("ownMsg").textContent = "Запускаю…"; const ok = await askSolana({ do: "start", pool: $("ownPool").value, width: Number($("ownWidth").value), rule: $("ownRule").value, shape: $("ownShape").value, money: Number($("ownMoney").value.replace(",", ".")) }, "ownMsg"); if (ok) $("ownMsg").textContent = ""; };
 async function askSolana(body, where = "solMsg") { try { const r = await fetch("/api/solana", { method: "POST", headers: { "content-type": "application/json", "x-trobot": token }, body: JSON.stringify(body) }), j = await r.json(); $(where).textContent = r.ok ? where === "solMsg" ? "Только просмотр. Секретную фразу и ключ сюда не вводи." : "" : j.error; $(where).className = r.ok ? "" : "bad"; if (r.ok && place === "solana") draw(j); return r.ok; } catch { $("dead").hidden = false; return false; } }
 $("solForm").onsubmit = async (e) => { e.preventDefault(); const text = $("solAddress").value; $("solAddress").value = ""; await askSolana({ do: "address", address: text }); };   // a mistake may have been a secret: the field is always emptied

@@ -1,5 +1,6 @@
 import { DEFAULTS, Engine, MANY, cleanConfig } from "./engine.mjs";
 import { PaperBroker } from "./paper.mjs";
+import { isPair, isSymbol } from "./pair.mjs";
 /* The leverage that regulates itself: all of it while the money is at its highest, less and less after losses, and
    at `keep` of the highest money only the own money is left, no leverage. What a figure may cost shrinks with it. */
 export const SMART = { keep: 0.5 };
@@ -11,7 +12,7 @@ export class Purse {
   constructor(saved, log = () => {}, fixed = {}, broker = (funds, was) => new PaperBroker(funds, was)) {
     this.broker = broker; this.log = log; this.fixed = fixed; this.engines = new Map(); this.done = Number(saved?.done) || 0; this.box = Number(saved?.box) || 0; this.top = Number(saved?.top) || 0; this.peak = Number(saved?.peak) || 0;
     this.coins = clean(saved?.coins) || BASKET; this.c = { ...cleanConfig(DEFAULTS, saved?.config), running: false, ...fixed };
-    for (const [symbol, b] of Object.entries(saved?.brokers || {})) if (/^[A-Z0-9]{1,20}USDT$/.test(symbol)) { const e = this.make(symbol, broker(b.funds, b)); e.leaving = b.leaving || null; }
+    for (const [symbol, b] of Object.entries(saved?.brokers || {})) if (isSymbol(symbol)) { const e = this.make(symbol, broker(b.funds, b)); e.leaving = b.leaving || null; }
     this.sync();
   }
   make(symbol, broker = this.broker(this.c.funds)) { const e = new Engine(broker, { ...this.c, symbol, funds: broker.funds }, (x) => this.log({ symbol, ...x })); e.room = () => { let x = this.money * this.c.lever; for (const o of this.engines.values()) if (o !== e) x -= Math.abs(o.broker.qty * o.broker.price); return Math.max(0, x); }; e.ease = () => this.ease; this.engines.set(symbol, e); return e; }
@@ -71,6 +72,6 @@ export class Purse {
 export function clean(list) {
   if (typeof list === "string") list = list.toUpperCase().split(/[\s,;]+/).filter(Boolean);
   if (!Array.isArray(list)) return null;
-  const out = [...new Set(list.map((s) => String(s).endsWith("USDT") ? String(s) : s + "USDT"))];
-  return out.length && out.length <= 12 && out.every((s) => /^[A-Z0-9]{1,20}USDT$/.test(s)) ? out : null;
+  const out = [...new Set(list.map((s) => isPair(s) || String(s).endsWith("USDT") ? String(s) : s + "USDT"))];
+  return out.length && out.length <= 12 && out.every(isSymbol) ? out : null;
 }

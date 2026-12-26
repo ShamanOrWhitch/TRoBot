@@ -2,8 +2,8 @@
 const $ = (id) => document.getElementById(id), token = document.querySelector("meta[name=trobot]").content, each = (sel, f) => document.querySelectorAll(sel).forEach(f);
 const num = (x, d = 2) => x === null || x === undefined || !Number.isFinite(x) ? "—" : x.toLocaleString("ru-RU", { minimumFractionDigits: d, maximumFractionDigits: d });
 const price = (x) => x === null || x === undefined ? "—" : String(Number(x.toPrecision(6)));
-const money = (x) => x >= 1e9 ? num(x / 1e9, 1) + " млрд" : x >= 1e6 ? num(x / 1e6, 1) + " млн" : num(x / 1e3, 1) + " тыс", sign = (x) => [(x > 0 ? "+" : "") + num(x), x < 0 ? "i" : "span"], coin = (s) => s.replace(/USDT$/, "");
-const NAME = { up: "ВВЕРХ", down: "ВНИЗ", range: "БОКОВИК", contra: "ПРОТИВ ТОЛПЫ", break: "ПРОБОЙ", figure: "ФИГУРЫ", hold: "ДЕРЖИ", knife: "НОЖИ", buyer: "ЗА ПОКУПАТЕЛЕМ", wait: "ЖДЁТ" }, FORM = ["funds", "symbol", "coins", "tf", "levels", "kind", "min", "max", "factor", "before", "maxLoss", "goal", "stop", "trail"];
+const money = (x) => x >= 1e9 ? num(x / 1e9, 1) + " млрд" : x >= 1e6 ? num(x / 1e6, 1) + " млн" : num(x / 1e3, 1) + " тыс", sign = (x) => [(x > 0 ? "+" : "") + num(x), x < 0 ? "i" : "span"], coin = (s) => s === "POLISATLAS" ? "POLIS/ATLAS" : s.replace(/USDT$/, ""), unit = (s) => s === "POLISATLAS" ? "ATLAS" : "USDT";
+const NAME = { up: "ВВЕРХ", down: "ВНИЗ", range: "БОКОВИК", contra: "ПРОТИВ ТОЛПЫ", break: "ПРОБОЙ", figure: "ФИГУРЫ", hold: "ДЕРЖИ", knife: "НОЖИ", buyer: "ЗА ПОКУПАТЕЛЕМ", wide: "ШИРОКИЙ ХОД", wait: "ЖДЁТ" }, FORM = ["funds", "symbol", "coins", "tf", "levels", "kind", "min", "max", "factor", "before", "maxLoss", "goal", "stop", "trail"];
 // What the laboratory has shown for a month in which the coin grew, stood, fell (docs/LAB.md, the exam).
 // One short line of what it does, one of what the history gave; how it was counted is in docs/LAB.md.
 const HINT = {
@@ -16,6 +16,7 @@ const HINT = {
   hold: "Купил на всё и держишь.\nИз $20 за год, ×1,5: рост 48 · стоит 16 · падение 11",
   knife: "Лимитки на 5, 8 и 12% ниже, выход на отскоке.\n10 монет: +17…31% в год · 16 чужих: около нуля",
   buyer: "Ждёт падения на 15% и сильного покупателя по объёму, берёт вместе с ним.\n10 монет: +8…16% в год · 16 чужих: +2…14%",
+  wide: "Меняет туда-сюда: чем дальше от обычной цены, тем больше.\nATLAS/POLIS за 5 лет: ×2 к хранению · растущие монеты к доллару: хуже хранения",
   auto: "Идёт за трендом корзиной монет.\n+20…31% в год, просадка до 34%",
 };
 let last = null, touched = false, place = "online"; try { place = ["offline", "real", "solana"].find((x) => x === localStorage.getItem("trobot-place")) || "online"; } catch { /* no memory, no matter */ }
@@ -42,12 +43,12 @@ function draw(s) {
   each("[data-set]", (b) => { const [key, val] = b.dataset.set.split("="), on = c[key] === val; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
   show($("top"), [[[coin(c.symbol), "b"], " " + price(s.price)], off ? new Date(s.now).toLocaleDateString("ru-RU", { timeZone: "UTC" }) : s.age === null ? "жду рынок…" : num(s.age / 1000, 0) + " с назад"]);
   show($("mode"), [NAME[c.mode] || "АВТОПИЛОТ", s.loading || (s.error ? [[s.error, "i"]] : c.running ? "работает" : "стоит")]);
-  const total = a.equity - a.funds; show($("net"), [num(a.equity) + " USDT", [sign(total), " · " + num(total / a.funds * 100, 1) + "%"]]);
+  const total = a.equity - a.funds; show($("net"), [num(a.equity) + " " + unit(c.symbol), [sign(total), " · " + num(total / a.funds * 100, 1) + "%"]]);
   if (c.running || Date.now() - ready > 6000) $("run").textContent = c.running ? "ПАУЗА" : "СТАРТ"; $("run").classList.toggle("on", c.running); $("hint").textContent = c.mode === "auto" && !c.shorts ? "Идёт за трендом, только на рост.\nРынок рос: +45% в год · падал: −5%" : HINT[c.mode];
   if (document.activeElement !== $("sense")) $("sense").value = c.sense; $("days").textContent = "средняя за " + Math.round(200 * 0.1 ** $("sense").value) + " дн."; $("shorts").checked = c.shorts;
-  drawPower(c, s);
+  drawPower(c, s); $("power").hidden = c.mode === "wide"; $("widebox").hidden = c.mode !== "wide"; if (document.activeElement !== $("shape")) $("shape").value = c.shape; drawTries(s);
   if (!touched) { for (const n of FORM) { const el = $("form").elements[n], x = n === "coins" ? s.coins.map(coin).join(" ") : n === "symbol" ? coin(c.symbol) : c[n]; el.value = x === null ? "" : n === "maxLoss" ? Number((x * 100).toFixed(2)) : x; } $("form").elements.own.checked = c.own; }
-  show($("account"), [...(place === "real" ? ["На бирже " + num(s.wealth) + " USD"] : []), "Всего " + num(a.equity) + " из " + num(a.funds), ["Итог ", sign(total)], "Комиссии " + num(a.fees), ...(Math.abs(a.paid) >= 0.01 ? [["Плата за удержание ", sign(-a.paid)]] : []), ...(a.box ? ["В копилке " + num(a.box)] : []), ...(a.worth ? ["В деле " + num(a.worth) + ", это ×" + num(a.worth / Math.max(0.01, a.equity - a.box), 1) + " к деньгам"] : [])]);
+  show($("account"), [...(place === "real" ? ["На бирже " + num(s.wealth) + " USD"] : []), "Всего " + num(a.equity) + " из " + num(a.funds), ...(s.wide ? [`${many(s.wide.a)} ${c.symbol === "POLISATLAS" ? "POLIS" : coin(c.symbol)} + ${many(s.wide.b)} ${unit(c.symbol)}`, ["К хранению обеих ", [(s.wide.more > 0 ? "+" : "") + num(s.wide.more * 100, 1) + "%", s.wide.more < 0 ? "i" : "span"]]] : []), ["Итог ", sign(total)], "Комиссии " + num(a.fees), ...(Math.abs(a.paid) >= 0.01 ? [["Плата за удержание ", sign(-a.paid)]] : []), ...(a.box ? ["В копилке " + num(a.box)] : []), ...(a.worth ? ["В деле " + num(a.worth) + ", это ×" + num(a.worth / Math.max(0.01, a.equity - a.box), 1) + " к деньгам"] : [])]);
   $("basket").replaceChildren(...s.basket.map((x) => {
     const b = document.createElement("button"), l = document.createElement("span"), r = document.createElement("span"), way = x.auto?.mode || x.mode; b.className = "key" + (x.symbol === c.symbol ? " on" : "");
     l.textContent = coin(x.symbol) + (x.leaving ? " уходит" : ""); r.textContent = x.halted || (x.qty ? (x.qty > 0 ? "лонг " : "шорт ") + num(Math.abs(x.qty * x.price), 1) + "  " + sign(x.open)[0] : x.poor && way !== "wait" ? "мало денег, надо " + num(x.poor, 0) : (way === "up" ? "▲ " : way === "down" ? "▼ " : "") + (way === "wait" ? "у средней" : x.auto ? "ждёт входа" : c.mode === "figure" ? "ждёт фигуру" : "ждёт уровня")); r.className = x.halted || x.open < 0 ? "down" : x.qty ? "up" : "";
@@ -69,6 +70,14 @@ function draw(s) {
   const held = s.basket.filter((x) => x.qty), waits = s.basket.filter((x) => !x.qty && !x.halted);
   $("now").textContent = !off && s.age > 45000 ? `Нет связи с рынком уже ${num(s.age / 60000, 0)} мин. Бот ждёт её и сам продолжит.` : !c.running ? s.basket.some((x) => x.halted) ? s.basket.filter((x) => x.halted).map((x) => coin(x.symbol) + ": " + x.halted).join(". ") : place !== "real" ? "Бот стоит. Нажми СТАРТ, деньги учебные." : "Бот стоит, на биржу ничего не отправляет." + (held.length ? " Стопы открытых позиций лежат на бирже." : "") : held.length ? `Держит ${held.map((x) => coin(x.symbol) + (x.qty > 0 ? " на рост" : " на падение")).join(", ")}. Итог ${sign(total)[0]} USDT.${sits(s)}` : waits.length ? s.basket.some((x) => x.halted) && !waits.length ? "" : (c.mode === "buyer" ? "Ждёт падения и сильного покупателя: " : c.mode === "knife" ? s.orders.some((o) => /^K/.test(o.role)) ? "Лимитки стоят далеко внизу, ждёт обвала: " : "Смотрит на цену, лимитки поставит минут через 45: " : c.mode === "figure" ? "Работает и ждёт фигуру, их бывает одна-две в месяц: " : "Работает и ждёт хорошей цены: ") + waits.map((x) => coin(x.symbol)).join(", ") + "." : s.basket.some((x) => x.halted) ? "Отдыхает после убытка: " + s.basket.filter((x) => x.halted).map((x) => coin(x.symbol)).join(", ") + ". Вернётся сам, когда рынок " + (c.mode === "knife" || c.mode === "buyer" ? "сутки отстоится" : c.mode === "up" ? "снова пойдёт вверх" : c.mode === "down" ? "снова пойдёт вниз" : "развернётся") + "." : "Работает, но монет нет.";
   drawIce(s.tape); paintChart(s);
+}
+const many = (x) => x === null || x === undefined ? "—" : x.toLocaleString("ru-RU", { maximumFractionDigits: x >= 1000 ? 0 : x >= 10 ? 1 : 2 });
+/* The coins of this disk and how the owner's runs have ended: the same stretch with other settings, one under another. */
+function drawTries(s) {
+  $("tries").hidden = !s.tries?.length; if (!s.tries) return; const v = JSON.stringify([s.stock, s.config.symbol, s.tries.length]); if ($("tries").dataset.v === v) return; $("tries").dataset.v = v;
+  const pick = $("pick"); pick.replaceChildren(...s.stock.map((x) => { const o = document.createElement("option"); o.value = x; o.textContent = coin(x); return o; })); if (![...s.stock].includes(s.config.symbol)) { const o = document.createElement("option"); o.value = s.config.symbol; o.textContent = coin(s.config.symbol); pick.append(o); } pick.value = s.config.symbol; $("day").min = new Date(s.first).toISOString().slice(0, 10);
+  const day = (t) => new Date(t).toLocaleDateString("ru-RU", { timeZone: "UTC" }), good = (x) => x.end / x.start, best = [...s.tries].sort((a, b) => good(b) - good(a))[0], cell = (t, name) => { const e = document.createElement("td"); e.textContent = t; if (name) e.className = name; return e; }, row = (x) => { const r = document.createElement("tr"); if (x === best) r.className = "best"; r.append(cell((NAME[x.mode] || "АВТОПИЛОТ") + (x.mode === "wide" ? x.shape === "even" ? ", поровну" : ", у края" : "") + (x.mixed ? " *" : "")), cell(x.coins.map(coin).join(" ")), cell(x.mode === "wide" ? "—" : "×" + num(x.lever, x.lever % 1 ? 1 : 0)), cell(day(x.from) + " – " + day(x.to)), cell("×" + num(good(x), 2), good(x) >= 1 ? "good" : "bad"), cell(x.hold ? "×" + num(x.hold, 2) : "—"), cell("−" + num(x.fall * 100, 0) + "%"), cell(x.why)); return r; };
+  const table = document.createElement("table"), head = document.createElement("tr"); for (const t of ["Режим", "Монеты", "Плечо", "Отрезок", "Деньги", "Просто держать", "Провал", "Чем кончилась"]) { const e = document.createElement("th"); e.textContent = t; head.append(e); } const list = s.tries.slice(-12).reverse(); table.append(head, ...(list.includes(best) || !best ? list : [best, ...list]).map(row)); $("triesList").replaceChildren(table);
 }
 /* A position that waits long is no broken bot; it is said what it waits for. */
 function sits(s) {
@@ -102,14 +111,16 @@ $("anew").onclick = async () => {
 };
 $("scan").onclick = () => act({ do: "scan" });
 $("load").onclick = () => act({ do: "history" });
+$("pick").onchange = () => { if ($("pick").value === "POLISATLAS") { $("day").min = "2021-12-08"; $("day").value = "2021-12-08"; } else if ($("day").value < "2022-12-20") $("day").value = "2022-12-20"; act({ do: "coin", symbol: $("pick").value, day: $("day").value }); }; $("shape").onchange = () => set({ shape: $("shape").value });
+$("add").onclick = async () => { const t = $("other").value.trim().toUpperCase().replace(/USDT$/, ""); if (!t) return; $("add").disabled = true; $("msg").textContent = "Качаю " + t + "…"; if (await act({ do: "coin", symbol: t + "USDT", day: $("day").value })) $("other").value = ""; $("add").disabled = false; };
 $("restart").onclick = () => act({ do: "restart", day: $("day").value });
 $("speed").oninput = () => { $("speedText").textContent = num(10 ** $("speed").value, 1); }; $("speed").onchange = () => { act({ do: "speed", speed: 10 ** $("speed").value }); $("speed").blur(); };
 $("sense").oninput = () => { $("days").textContent = "средняя за " + Math.round(200 * 0.1 ** $("sense").value) + " дн."; }; $("sense").onchange = () => { set({ sense: Number($("sense").value) }); $("sense").blur(); };
 /* Where the days go, what the bot does about it, and how often that has been right: counted on the history, not guessed. */
 function drawSky(s) {
   const k = s.view?.sky, way = k?.mode, c = s.config, w = way === "up" ? "ТРЕНД ВВЕРХ ▲" : way === "down" ? "ТРЕНД ВНИЗ ▼" : k?.avg ? "ПЕРЕЛОМ, ЦЕНА У СРЕДНЕЙ" : "ТРЕНД: ЖДУ СВЕЧИ"; $("sky").className = way || ""; $("skyWay").textContent = w;
-  const does = { up: "только на рост", down: "только на падение", range: "боковик, в обе стороны", contra: "против толпы", break: "ждём пробоя", hold: "купил и держи", knife: "ждём обвала, лимитки далеко внизу", buyer: "ждём сильного покупателя", figure: way === "up" ? "ждём двойное дно, на рост" : way === "down" ? "ждём голову и плечи, на падение" : "ждём тренда", auto: way === "up" ? "на рост" : way === "down" && c.shorts ? "на падение" : "ждём" }[c.mode], against = (c.mode === "up" || c.mode === "hold") && way === "down" || c.mode === "down" && way === "up";
-  $("skyDo").textContent = "Торгуем: " + does + (against ? ". ПРОТИВ ТРЕНДА!" : ""); const o = s.odds?.sky?.[way]; $("skyOdds").textContent = o ? `Через неделю сбывалось ${o.hit} раз из 100: ${num(o.win, 1)}% или ${num(o.lose, 1)}%` : "";
+  const does = { up: "только на рост", down: "только на падение", range: "боковик, в обе стороны", contra: "против толпы", break: "ждём пробоя", hold: "купил и держи", knife: "ждём обвала, лимитки далеко внизу", buyer: "ждём сильного покупателя", wide: "меняем на широком ходе", figure: way === "up" ? "ждём двойное дно, на рост" : way === "down" ? "ждём голову и плечи, на падение" : "ждём тренда", auto: way === "up" ? "на рост" : way === "down" && c.shorts ? "на падение" : "ждём" }[c.mode], against = (c.mode === "up" || c.mode === "hold") && way === "down" || c.mode === "down" && way === "up";
+  $("skyDo").textContent = "Торгуем: " + does + (against ? ". ПРОТИВ ТРЕНДА!" : ""); const o = c.symbol === "POLISATLAS" ? null : s.odds?.sky?.[way]; $("skyOdds").textContent = o ? `Через неделю сбывалось ${o.hit} раз из 100: ${num(o.win, 1)}% или ${num(o.lose, 1)}%` : "";
 }
 /* Leverage: what it has done to twenty dollars on the history stands right under it. */
 const leverWord = (x) => x === 1 ? "нет, только свои" : "×" + num(x, x % 1 ? 1 : 0), saveWord = (x) => x ? num(x * 100, 0) + "%" : "ничего";
@@ -140,7 +151,7 @@ $("form").onsubmit = async (e) => {
   const patch = { own: $("form").elements.own.checked }, bad = [];
   for (const n of FORM) {
     const el = $("form").elements[n], t = el.value.trim().replace(",", ".");
-    if (n === "coins") patch.coins = el.value; else if (n === "symbol") patch.symbol = coin(t.toUpperCase()) + "USDT"; else if (n === "kind" || n === "levels") patch[n] = t;
+    if (n === "coins") patch.coins = el.value.replace(/POLIS.?ATLAS/gi, "POLISATLAS"); else if (n === "symbol") patch.symbol = /^POLIS.?ATLAS$/i.test(t) ? "POLISATLAS" : coin(t.toUpperCase()) + "USDT"; else if (n === "kind" || n === "levels") patch[n] = t;
     else if ((n === "min" || n === "max") && !t) patch[n] = null; else if (!t || !Number.isFinite(Number(t))) bad.push(el.closest("label").firstChild.textContent); else patch[n] = n === "maxLoss" ? Number(t) / 100 : Number(t);
   }
   if (bad.length) { $("msg").textContent = "Нужно число: " + bad.join(", "); return; }

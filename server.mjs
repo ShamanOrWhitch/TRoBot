@@ -13,7 +13,8 @@ import { TRADED } from "./core/engine.mjs";
 import { nameOf, read } from "./core/figures.mjs";
 import { ODDS } from "./core/odds.mjs";
 import { Collector } from "./core/collector.mjs";
-const ATLAS = "ATLASXmbPQxBUYbxPsV97usA3fPQYEqzQBUHgiFCUsXx", POLIS = "poLisWXnNRwC6oBu1vHiuKQzFjGL4XDSu4g9qjz9qVk";
+import { MINTS, PAIR, drawn, isPair, isSymbol } from "./core/pair.mjs";
+const { ATLAS, POLIS } = MINTS;
 import { OrcaWatch } from "./core/orca.mjs";
 import { Recorder } from "./core/recorder.mjs";
 import { Feed, STREAMS } from "./core/stream.mjs";
@@ -27,7 +28,7 @@ const api = new Bybit(), history = new History(join(dir, "history"), api), save 
 worlds.online = new Online(api, readSafe(join(dir, "online.json")), log("online"), save.online); worlds.online.feed = new Feed(api, STREAMS.live);
 // After a power cut the play account goes on by itself. The real exchange never does: there START is the owner's alone.
 if (readSafe(join(dir, "online.json"))?.config?.running === true) worlds.online.purse.set({ running: true });
-worlds.offline = new Offline(history, readSafe(join(dir, "offline.json")), log("offline"), save.offline);
+worlds.offline = new Offline(history, readSafe(join(dir, "offline.json")), log("offline"), save.offline, { list: readSafe(join(dir, "tries.json"))?.list || [], save() { try { writeSafe(join(dir, "tries.json"), JSON.stringify({ list: this.list })); } catch (e) { console.error(e.message); } } });
 const tape = new Recorder({ file: join(dir, "tape.json"), journal: join(dir, "ice.jsonl"), players: join(dir, "players.jsonl"), dir: join(dir, "tape") });
 // The owner's positions on Orca: only looked at, by a public address that stays on this disk.
 const orca = new OrcaWatch({ file: join(dir, "solana.json"), journal: join(dir, "solana.jsonl") });
@@ -35,6 +36,7 @@ const orca = new OrcaWatch({ file: join(dir, "solana.json"), journal: join(dir, 
 async function years() { const key = [POLIS, ATLAS].map((m) => "solana:" + m), got = await Promise.all(key.map(async (k) => new Map(Object.values((await (await fetch(`https://coins.llama.fi/chart/${k}?start=${Math.floor(Date.now() / 1000) - 91 * 86400}&span=92&period=1d&searchWidth=6h`, { signal: AbortSignal.timeout(20000) })).json()).coins)[0].prices.map((p) => [Math.floor(p.timestamp / 86400), p.price])))); return [...got[0]].filter(([d]) => got[1].has(d)).map(([d, p]) => [d, p / got[1].get(d)]).sort((a, b) => a[0] - b[0]); }
 const collector = new Collector({ file: join(dir, "collector.json"), ask: (path) => orca.ask(path), past: years }), solana = () => ({ ...orca.view(), own: collector.view() });
 const loading = { text: null };
+async function another(symbol, day) { if (!isSymbol(symbol)) throw Error("Напиши монету, например SOL"); if (!history.has(symbol)) { if (loading.text) throw Error(loading.text); await fetchHistory([symbol]); if (!history.has(symbol)) throw Error(worlds.offline.error || "Такой монеты на Bybit нет"); } worlds.offline.pick(symbol, day); save.offline(true); }
 async function fetchHistory(list) {
   if (loading.text) return;
   try { for (const [i, c] of list.entries()) { loading.text = `Качаю ${c}, ${i + 1} из ${list.length}`; await history.update(c); worlds.offline.forget(c); } loading.text = null; } catch (e) { loading.text = null; worlds.offline.error = "История не скачалась: " + e.message; }
@@ -77,6 +79,8 @@ function state(place) {
     hand: place === "online" && e?.rules ? e.purse : null, position: b?.qty ? { qty: b.qty, avg: b.avg } : null, orders: b?.orders || [],
     basket: [...p.engines].map(([s, x]) => ({ symbol: s, price: x.view?.price || x.broker.price, qty: x.broker.qty, avg: x.broker.avg, open: x.broker.qty * (x.broker.price - x.broker.avg), auto: x.auto, mode: x.view?.mode, poor: x.view?.poor || null, halted: x.halted || null, leaving: x.leaving || null })),
     fills: [...p.engines].flatMap(([s, x]) => x.broker.fills.slice(-12).map((o) => ({ symbol: s, ...o }))).sort((x, y) => y.time - x.time).slice(0, 14),
+    ...(place === "offline" ? { tries: w.tries.list, stock: [...new Set([PAIR, ...history.coins])], first: w.first() } : {}),
+    wide: b?.born && v ? { a: b.qty, b: b.equity(price) - b.qty * price, more: b.equity(price) / (b.born.all * (0.5 + 0.5 * price / b.born.price)) - 1, usual: v.s.usual || null } : null,
     scan: { coins: (place === "real" ? worlds.online : w).coins, leaders: (place === "real" ? worlds.online : w).leaders, busy: !!w.scanning, history: place === "offline" ? p.active.filter((s) => !history.has(s)) : [] } };
 }
 function command(place, { do: what, patch, side, all, day, speed, sure, funds, price, share, id }) {
@@ -109,7 +113,7 @@ async function chart(place, tf) {
   if (place !== "offline") return out(await keep([w.net, symbol, tf].join(), tf < 15 ? 1500 : 4000, () => w.api.candles(symbol, TF[tf], 700)));
   if (tf < 15) throw Error("В истории свечи от 15 минут");
   const all = w.data.get(symbol + w.purse.c.tf)?.candles || []; let lo = 0, hi = all.length; while (lo < hi) { const m = lo + hi >> 1; if (all[m].t + BASE <= w.now) lo = m + 1; else hi = m; }
-  return out(gather(all.slice(Math.max(0, lo - 700 * tf / 15), lo), tf * 60000, true).slice(-700), true);
+  const part = all.slice(Math.max(0, lo - 700 * tf / 15), lo); return out(gather(isPair(symbol) ? drawn(part) : part, tf * 60000, true).slice(-700), true);
 }
 async function flow(place) {
   const w = worlds[place], symbol = w.purse.c.symbol; if (place === "offline") throw Error("В истории стакана нет");
@@ -132,7 +136,7 @@ const server = createServer((q, r) => {
     if (q.headers["x-trobot"] !== token) return send(403, '{"error":"Обнови страницу"}');
     let text = "";
     q.on("data", (d) => { text += d; if (text.length > 4096) q.destroy(); });
-    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } if (place === "solana") { const { do: what, address, pool, width, rule, shape, money, id } = JSON.parse(text); if (what === "address") orca.set(address); else if (what === "look") { orca.look(); collector.look(); } else if (what === "start") await collector.start({ pool, width, rule, shape, money }); else if (what === "stop") collector.stop(id); else if (what === "forget") orca.forget(); else throw Error("Неизвестная команда"); return send(200, JSON.stringify(solana())); } command(place, JSON.parse(text)); send(200, JSON.stringify(state(place))); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
+    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } const o = JSON.parse(text); if (place === "offline" && o.do === "coin") { await another(String(o.symbol || "").toUpperCase(), o.day); return send(200, JSON.stringify(state(place))); } if (place === "solana") { const { do: what, address, pool, width, rule, shape, money, id } = JSON.parse(text); if (what === "address") orca.set(address); else if (what === "look") { orca.look(); collector.look(); } else if (what === "start") await collector.start({ pool, width, rule, shape, money }); else if (what === "stop") collector.stop(id); else if (what === "forget") orca.forget(); else throw Error("Неизвестная команда"); return send(200, JSON.stringify(solana())); } command(place, JSON.parse(text)); send(200, JSON.stringify(state(place))); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
     return;
   }
   send(404, "{}");

@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Bybit } from "./bybit.mjs";
 import { readSafe, writeSafe } from "./disk.mjs";
+import { RULES, isPair, pairCandles } from "./pair.mjs";
 export const BASE = 15 * 60000, START = Date.UTC(2022, 5, 1);
 /* The market of the last years on this disk: 15-minute candles, funding and the rules of a coin. What is here is read
    without the net. Candles are six numbers in a row. */
@@ -9,6 +10,8 @@ export class History {
   constructor(dir, api = new Bybit()) { this.dir = dir; this.api = api; mkdirSync(dir, { recursive: true }); }
   path(symbol, what) { if (!/^[A-Z0-9]+$/.test(symbol)) throw Error("symbol"); return join(this.dir, symbol + what); }
   has(symbol) { return existsSync(this.path(symbol, "-15.bin")); }
+  get coins() { return readdirSync(this.dir).filter((f) => f.endsWith("-15.bin")).map((f) => f.slice(0, -7)).sort(); }
+  write(symbol, all) { const x = new Float64Array(all.length * 6); let j = 0; for (const k of all) { x[j++] = k.t; x[j++] = k.o; x[j++] = k.h; x[j++] = k.l; x[j++] = k.c; x[j++] = k.v; } writeSafe(this.path(symbol, "-15.bin"), Buffer.from(x.buffer)); }
   candles(symbol) {
     if (!this.has(symbol)) return [];
     const b = readFileSync(this.path(symbol, "-15.bin")), n = Math.floor(b.length / 48), x = new Float64Array(b.buffer.slice(b.byteOffset, b.byteOffset + n * 48)), out = new Array(n);
@@ -17,12 +20,13 @@ export class History {
   }
   info(symbol) { return readSafe(this.path(symbol, "-info.json")) || { funding: [], rules: null }; }
   async update(symbol, from = START, now = Date.now()) {
+    if (isPair(symbol)) { const old = this.candles(symbol), all = await pairCandles(old, now); if (!all.length) throw Error("архив цен пуст"); if (all.length > old.length) this.write(symbol, all); writeSafe(this.path(symbol, "-info.json"), JSON.stringify({ rules: RULES, funding: [] })); return { candles: all.length, added: all.length - old.length, holes: 0, from: all[0].t, funding: 0 }; }
     const old = this.candles(symbol), first = old.length ? old.at(-1).t + BASE : from, end = Math.floor(now / BASE) * BASE, jobs = [], got = [];
     for (let t = first; t < end; t += 1000 * BASE) jobs.push(t);
     const work = async () => { for (let t; (t = jobs.shift()) !== undefined;) got.push(...await again(() => this.api.klines(symbol, "15", t, Math.min(end, t + 1000 * BASE) - 1))); };
     await Promise.all(Array.from({ length: 5 }, work));
     const seen = new Set(old.map((k) => k.t)), all = [...old, ...got.filter((k) => k.t < end && !seen.has(k.t) && seen.add(k.t))].sort((a, b) => a.t - b.t);
-    if (all.length > old.length) { const x = new Float64Array(all.length * 6); let j = 0; for (const k of all) { x[j++] = k.t; x[j++] = k.o; x[j++] = k.h; x[j++] = k.l; x[j++] = k.c; x[j++] = k.v; } writeSafe(this.path(symbol, "-15.bin"), Buffer.from(x.buffer)); }
+    if (all.length > old.length) this.write(symbol, all);
     const info = this.info(symbol), last = info.funding.at(-1)?.[0] || from - 1; let to = now; const pay = [];
     while (to > last) { const l = await again(() => this.api.funding(symbol, last + 1, to)); pay.push(...l); if (l.length < 200) break; to = Math.min(...l.map((f) => f[0])) - 1; }
     writeSafe(this.path(symbol, "-info.json"), JSON.stringify({ rules: await again(() => this.api.rules(symbol)), funding: [...info.funding, ...pay.sort((a, b) => a[0] - b[0])] }));
