@@ -38,7 +38,7 @@ export class Collector {
       const about = all * 0.03, best = buy ? Math.min(market, inPool(m, about, true)) : Math.max(market, inPool(m, about, false)), level = levelAt(best, usual, was, b.step); if (buy ? level >= was : level <= was) continue;
       const whole = b.coins[1] + b.coins[0] * best, shift = shareAt(level, b.step, b.shape) - b.coins[0] * best / whole, sum = Math.min(Math.abs(shift) * whole, buy ? b.coins[1] : b.coins[0] * best); if ((shift > 0) !== buy || sum * m.usd[1] < 0.02) { b.level = level; return; }
       const there = inPool(m, sum, buy), price = buy ? Math.min(market / (1 - WIDE.cost), there) : Math.max(market * (1 - WIDE.cost), there), coins = sum / price;
-      b.coins = buy ? [b.coins[0] + coins, b.coins[1] - sum] : [Math.max(0, b.coins[0] - coins), b.coins[1] + sum]; b.level = level; b.moves += 1; b.spent += OPERATION; b.deals = [...(b.deals || []), { t, buy, price, coins, sum, level, jerk: price === there }].slice(-30); return;
+      b.coins = buy ? [b.coins[0] + coins, b.coins[1] - sum] : [Math.max(0, b.coins[0] - coins), b.coins[1] + sum]; b.level = level; b.moves += 1; b.spent += OPERATION; b.deals = [...(b.deals || []), { t, buy, price, coins, sum, level, jerk: price === there && Math.abs(Math.log(there / market)) > 0.05 }].slice(-30); return;
     }
   }
   async start({ pool, width, rule, money, shape = "edge", step = 0.05 }) {
