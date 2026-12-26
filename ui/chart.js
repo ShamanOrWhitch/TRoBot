@@ -111,6 +111,27 @@ function paintEyes(g, { d, ks, X, y, w, right, bottom }) {
   }
 }
 
+/* What has happened to the big orders since the last look: a new one stood up, one was eaten by trades, one was taken away.
+   Big is five times the usual row; it stays big until it is under two and a half, so the edge does not blink. A price that
+   has only come into sight is not news, nor is one that has stood less than two seconds: on BTC those come every second.
+   Where most rows are nearly empty, the usual one says little: a big order is also three times the mean of the rows. rows: {k, ask, q}; best: the nearest rows {a, b}; trades: [time, , , up] with k and v. */
+const NEWS = { fresh: "новая", eaten: "съели", gone: "сняли" }, NEWS_MS = 4000, STOOD_MS = 2000;
+function watchWalls(old, { key, rows, best, usual, trades, now }) {
+  const start = !old || old.key !== key || now - old.now > 5000, w = start ? { key, seen: new Map(), news: new Map(), t: 0 } : old, id = (k, ask) => (ask ? "a" : "b") + k, here = new Map(), mean = rows.reduce((x, r) => x + r.q, 0) / (rows.length || 1);
+  if (!start) for (const x of trades) if (x.t > w.t) { const o = w.seen.get(id(x.k, x.up)); if (o?.wall) o.hit += x.v; }
+  for (const x of trades) w.t = Math.max(w.t, x.t);
+  const end = (o, left) => o.told && w.news.set(o.k, { kind: o.hit >= (o.peak - left) / 2 ? "eaten" : "gone", at: now, ask: o.ask });
+  for (const { k, ask, q } of rows) {
+    const o = w.seen.get(id(k, ask)), wall = q > Math.max(usual * 5, mean * 3) * (o?.wall ? 0.5 : 1), n = wall && o?.wall ? { ...o, peak: Math.max(o.peak, q) } : { k, ask, wall, peak: q, hit: 0, since: now, quiet: !o, told: false };
+    if (wall && !n.told && now - n.since >= STOOD_MS) { n.told = true; if (!n.quiet) w.news.set(k, { kind: "fresh", at: now, ask }); } else if (o?.wall && !wall && q < o.peak / 2) end(o, q);
+    here.set(id(k, ask), n);
+  }
+  // The price has gone through a big order: its row is not on that side any more.
+  for (const [i, o] of w.seen) if (o.wall && !here.has(i) && (o.ask ? o.k < best.a : o.k > best.b)) end(o, 0);
+  for (const [k, x] of w.news) if (now - x.at > NEWS_MS) w.news.delete(k);
+  return Object.assign(w, { seen: here, now });
+}
+
 /* The order book as a ladder of prices. Left of a price: what was bought and sold there by the last trades (the cluster);
    right: what stands there. Below, the tape: the newest trade on top. */
 function paintFlow() {
@@ -125,7 +146,8 @@ function paintFlow() {
   const stands = rows.filter(Boolean).map(([k, a]) => (a ? A : B).get(k) || 0), big = Math.max(...stands, 1), usual = [...stands].filter(Boolean).sort((a, b) => a - b)[Math.floor(stands.filter(Boolean).length / 2)] || 1, most = Math.max(1, ...rows.filter(Boolean).map(([k]) => (bought.get(k) || 0) + (sold.get(k) || 0)));
   const x1 = Math.round(W * 0.27), x2 = x1 + Math.max(58, g.measureText((mid).toFixed(n)).width + 12), short = (x) => x >= 1e6 ? num(x / 1e6, 1) + "м" : x >= 1e3 ? num(x / 1e3, x < 1e4 ? 1 : 0) + "т" : num(x, 0);
   g.fillStyle = COLOR.text; g.font = "700 11px Consolas,monospace"; g.fillText("сделки", 4, 9); g.fillText("цена", x1 + 6, 9); g.fillText("стоит, $", x2 + 4, 9);
-  Chart.rows = [];
+  Chart.rows = []; const now = Date.now();
+  Chart.big = watchWalls(Chart.big, { key: f.symbol + step, now, usual, best: { a: topA, b: topB }, rows: rows.filter(Boolean).map(([k, a]) => ({ k, ask: !!a, q: (a ? A : B).get(k) || 0 })), trades: f.trades.map(([t, p, q, up]) => ({ t, v: p * q, up: !!up, k: up ? Math.ceil(p / step - 1e-6) : Math.floor(p / step + 1e-6) })) });
   rows.forEach((r, i) => {
     const y = 20 + i * row, m = y + row / 2;
     if (!r) { g.fillStyle = "#1c4a47"; g.fillRect(0, y, W, row); g.fillStyle = COLOR.bright; g.fillText("разница " + num((f.a[0][0] / f.b[0][0] - 1) * 100, 3) + "%", 6, m); return; }
@@ -135,6 +157,8 @@ function paintFlow() {
     g.fillStyle = ask ? "#ff9a80" : "#8dffb4"; g.fillText((k * step).toFixed(n), x1 + 6, m); if (q) { g.fillStyle = wall ? "#fff" : "#c8d8c8"; g.fillText(short(q), x2 + 4, m); }
     const over = Chart.share && Chart.hover && Chart.hover >= y && Chart.hover < y + row; if (over) { g.strokeStyle = COLOR.bright; g.strokeRect(0.5, y + 0.5, W - 1, row - 1); }
     const mine = s.orders.filter((o) => o.price && (ask ? Math.ceil(o.price / step - 1e-6) : Math.floor(o.price / step + 1e-6)) === k); Chart.rows.push({ y, row, ask, price: Number((k * step).toFixed(n)), hand: mine.filter((o) => o.hand) }); if (mine.length) { g.textAlign = "right"; g.fillStyle = COLOR.ma; g.fillText("◄ " + mine.map((o) => ({ TP: "цель", SL: "стоп" }[o.role] || o.role)).join(" "), W - 3, m); g.textAlign = "left"; }
+    // The news of a big order: a frame that fades, and a word. It does not blink.
+    const news = Chart.big.news.get(k); if (news) { const color = news.kind === "fresh" ? COLOR.bright : news.kind === "eaten" ? "#ffffff" : COLOR.text; g.globalAlpha = Math.max(0.25, 1 - (now - news.at) / NEWS_MS); g.strokeStyle = color; g.lineWidth = 2; g.strokeRect(x2 + 1, y + 1, W - x2 - 2, row - 2); g.lineWidth = 1; if (!mine.length) { const text = NEWS[news.kind], wide = g.measureText(text).width + 6; g.fillStyle = COLOR.back; g.fillRect(W - wide - 3, y + 2, wide, row - 4); g.fillStyle = color; g.fillText(text, W - wide, m); } g.globalAlpha = 1; }
   });
   let y = 20 + rows.length * row + 8; g.fillStyle = COLOR.text; g.fillText("ЛЕНТА", 4, y); let up = 0, down = 0; for (const [, p, q, b] of f.trades) if (b) up += p * q; else down += p * q;
   g.fillStyle = "#b8442c"; g.fillRect(52, y - 4, W - 58, 8); g.fillStyle = "#1f9e52"; g.fillRect(52, y - 4, (W - 58) * up / (up + down || 1), 8); y += 15;
