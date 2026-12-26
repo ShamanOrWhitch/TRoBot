@@ -9,7 +9,7 @@
  <section class="panel left">
   <button class="key big" id="run">СТАРТ</button>
   <h2>Куда торговать</h2>
-  <div class="grid"><button class="key sw" data-set="mode=up">▲ ВВЕРХ</button><button class="key sw" data-set="mode=down">▼ ВНИЗ</button><button class="key sw" data-set="mode=range">◆ БОКОВИК</button><button class="key sw" data-set="mode=contra">ПРОТИВ ТОЛПЫ</button><button class="key sw" data-set="mode=break">ПРОБОЙ</button><button class="key sw" data-set="mode=figure" title="Двойное дно в растущем рынке, голова и плечи в падающем">ФИГУРЫ</button><button class="key sw" data-set="mode=hold" title="Купить сразу на всё и держать, пока не скажешь">ДЕРЖИ</button><button class="key sw" data-set="mode=auto">АВТОПИЛОТ</button><button class="key sw wide2" data-set="mode=knife" title="Лимитки далеко внизу: ловит обвал и выходит на отскоке">ЛОВИТЬ НОЖИ</button></div>
+  <div class="grid"><button class="key sw" data-set="mode=up">▲ ВВЕРХ</button><button class="key sw" data-set="mode=down">▼ ВНИЗ</button><button class="key sw" data-set="mode=range">◆ БОКОВИК</button><button class="key sw" data-set="mode=contra">ПРОТИВ ТОЛПЫ</button><button class="key sw" data-set="mode=break">ПРОБОЙ</button><button class="key sw" data-set="mode=figure" title="Двойное дно в растущем рынке, голова и плечи в падающем">ФИГУРЫ</button><button class="key sw" data-set="mode=hold" title="Купить сразу на всё и держать, пока не скажешь">ДЕРЖИ</button><button class="key sw" data-set="mode=auto">АВТОПИЛОТ</button><button class="key sw" data-set="mode=knife" title="Лимитки далеко внизу: ловит обвал и выходит на отскоке">ЛОВИТЬ НОЖИ</button><button class="key sw" data-set="mode=buyer" title="Долго падала, пришёл большой объём: покупает вместе с ним">ЗА ПОКУПАТЕЛЕМ</button></div>
   <p id="hint"></p><p id="now" role="status"></p>
   <div id="autobox"><label class="wide">Чутьё: <span id="days"></span><input type="range" id="sense" min="0" max="1" step="0.05"></label><label class="check"><input type="checkbox" id="shorts"> Продавать на падении</label></div>
   <div id="power"><h2>Плечо и прибыль</h2>
@@ -50,13 +50,13 @@
  <section class="panel right">
   <h2>Счёт</h2><output class="lcd tall" id="account"></output>
   <h2>Вход и биржа</h2>
-  <form id="door" autocomplete="on">
+  <form id="door" autocomplete="off">
    <p id="doorText"></p>
-   <label class="wide" data-for="out">Логин<input name="login" maxlength="40" autocomplete="username" spellcheck="false"></label>
-   <label class="wide" data-for="out">Пароль<input name="password" type="password" maxlength="200" autocomplete="current-password"></label>
-   <label class="wide" data-for="new">Пароль ещё раз<input name="again" type="password" maxlength="200" autocomplete="new-password"></label>
+   <label class="wide" data-for="out">Логин<input name="login" maxlength="40" autocomplete="off" spellcheck="false"></label>
+   <label class="wide" data-for="out">Пароль<input name="password" class="mask" maxlength="200" autocomplete="off" spellcheck="false"></label>
+   <label class="wide" data-for="new">Пароль ещё раз<input name="again" class="mask" maxlength="200" autocomplete="off" spellcheck="false"></label>
    <label class="wide" data-for="key">API Key<input name="key" maxlength="80" autocomplete="off" spellcheck="false"></label>
-   <label class="wide" data-for="key">API Secret<input name="secret" type="password" maxlength="120" autocomplete="off"></label>
+   <label class="wide" data-for="key">API Secret<input name="secret" class="mask" maxlength="120" autocomplete="off" spellcheck="false"></label>
    <button class="key" id="doorGo"></button>
    <div class="grid" data-for="in"><button type="button" class="key" id="lock">ВЫЙТИ</button><button type="button" class="key" id="drop">УБРАТЬ КЛЮЧ</button></div>
    <button type="button" class="key" id="lost" data-for="lost">ЗАБЫЛ ПАРОЛЬ</button>
@@ -71,8 +71,11 @@
  </section>
  <section class="desert" id="desert"><h2>Монеты с ровным ритмом <button class="key" id="scan">ОБНОВИТЬ</button></h2><div id="coins"></div><p id="leaders"></p></section>
 <section class="tube" id="sol" hidden>
-  <div id="solTop"><b id="solSum"></b><span id="solNote" role="status"></span><button class="key" id="solLook">ОБНОВИТЬ</button></div>
+  <div id="solTop"><b id="solSum"></b><span id="solNote" role="status"></span><button class="key" id="solLook">ОБНОВИТЬ</button></div><p id="solAll"></p>
   <div id="solList"></div>
+  <div id="ownTop"><b>СВОЙ СБОРЩИК</b><span>учебные деньги, пул и комиссии настоящие</span></div>
+  <form id="ownForm"><label>Пул<select id="ownPool"></select></label><label>Раскладка<select id="ownShape"><option value="edge">у края больше</option><option value="even">поровну по пути</option></select></label><label>Диапазон<select id="ownWidth"></select></label><label>Как работает<select id="ownRule"><option value="wide">меняет на широком ходе</option><option value="stay">даёт в пул, стоит на месте</option><option value="follow">даёт в пул, идёт за ценой</option></select></label><label>Сумма, $<input id="ownMoney" inputmode="decimal" value="20"></label><button class="key">ЗАПУСТИТЬ</button><p id="ownHint">Чем дальше цена от обычной, тем больше меняет. За 5 лет истории: ATLAS ×3 · POLIS ×1,5</p><p id="ownMsg" role="status"></p></form>
+  <div id="ownList"></div>
   <form id="solForm"><label>Публичный адрес кошелька<input id="solAddress" autocomplete="off" spellcheck="false" placeholder="адрес, не ключ"></label><button class="key">СМОТРЕТЬ</button><button class="key" type="button" id="solForget">УБРАТЬ АДРЕС</button><p id="solMsg" role="status">Только просмотр. Секретную фразу и ключ сюда не вводи.</p></form>
  </section>
 </main><script src="chart.js"></script><script src="app.js"></script><script src="solana.js"></script></body></html>

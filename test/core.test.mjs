@@ -7,7 +7,7 @@ import { PaperBroker } from "../core/paper.mjs";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULTS, Engine, cleanConfig, compass, may, plan } from "../core/engine.mjs";
+import { buyerAt, DEFAULTS, Engine, cleanConfig, compass, may, plan } from "../core/engine.mjs";
 import { Replay, live, prepare } from "../core/replay.mjs";
 import { gather } from "../core/history.mjs";
 import { readSafe, writeSafe } from "../core/disk.mjs";
@@ -197,4 +197,11 @@ test("falling knives: orders far under the price of an hour ago, half of the way
   const pos = { qty: three[0].qty, avg: 0.95, last: 0.95, tag: "knife", atr: 0.01, best: 0.95, since: 0, aim: { ref: 1 } }, held = plan(c, "knife", calm, pos, { ...k, now: 36e5, price: 0.94, ref: 0.94 }), by = (r) => held.find((o) => o.role === r);
   assert.equal(by("K1"), undefined); assert.equal(by("K2").price, 0.92, "measured from the price before the crash"); assert.equal(by("K3").price, 0.88); near(by("TP").price, 0.975, 1e-9); near(by("SL").price, 0.75, 1e-9);
   assert.deepEqual(plan(c, "knife", calm, pos, { ...k, now: 73 * 36e5 }).map((o) => o.role), ["TURN"]); assert.deepEqual(plan({ ...c, mode: "up" }, "up", calm, pos, { ...k, now: 1 }).map((o) => o.role), ["TP", "SL"], "after a switch only the way out is left");
+});
+test("a strong buyer after a long fall: bought with him, the stronger the more; a next one lower adds; waited for, not cut near", () => {
+  const C15 = Array.from({ length: 300 }, (_, i) => ({ t: i * 9e5, o: 1, h: i < 100 ? 1 : 0.86, l: i < 100 ? 0.99 : 0.85, c: 0.855, v: 10 })), hit = (o) => [...C15, { t: 300 * 9e5, o: 0.84, h: 0.86, l: 0.83, c: 0.855, v: 90, ...o }];
+  const b = buyerAt(hit(), 300); assert.equal(b.big, 9); assert.equal(b.top, 1); assert.equal(buyerAt(hit({ v: 40 }), 300), null, "no volume"); assert.equal(buyerAt(hit({ c: 0.835 }), 300), null, "sellers"); assert.equal(buyerAt(C15.map((k) => ({ ...k, h: 0.9 })).concat(hit().at(-1)), 300), null, "it has not fallen far"); assert.equal(buyerAt(hit().slice(200), 100), null);
+  const c = { ...C, mode: "buyer", funds: 60 }, [one] = plan(c, "buyer", { ...calm, buyer: b }, flat, { ...m, price: 0.86 }); assert.equal(one.role, "P+"); near(one.qty * 0.86, 30, 1); const [all] = plan(c, "buyer", { ...calm, buyer: { ...b, big: 40 } }, flat, { ...m, price: 0.86 }); near(all.qty * 0.86, 60, 1); assert.equal(plan(c, "buyer", calm, flat, m).length, 0);
+  const pos = { qty: one.qty, avg: 0.86, tag: "buyer", atr: 0.01, since: 0, aim: { top: 1 }, fills: [{ role: "P+", time: b.t + 9e5 }] }, held = plan(c, "buyer", { ...calm, buyer: b }, pos, { ...m, price: 0.86, now: 36e5 }); assert.deepEqual(held.map((o) => o.role), ["TP", "SL"], "the same one is not followed twice"); near(held[0].price, 0.93, 0.001); near(held[1].price, 0.688, 0.001);
+  assert.ok(plan(c, "buyer", { ...calm, buyer: { ...b, t: b.t + 9e6 } }, pos, { ...m, price: 0.8, now: 36e5 }).some((o) => o.role === "P+")); assert.deepEqual(plan(c, "buyer", calm, pos, { ...m, price: 0.8, now: 73 * 36e5 }).map((o) => o.role), ["TURN"]);
 });

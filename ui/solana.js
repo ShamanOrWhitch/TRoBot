@@ -2,9 +2,13 @@
 /* The owner's positions on Orca. Only what is there: nothing on this page can move them. */
 const many = (x) => x === null || x === undefined ? "—" : x.toLocaleString("ru-RU", { maximumFractionDigits: x >= 1000 ? 0 : x >= 10 ? 1 : 2 }), usd = (x) => x === null || x === undefined ? "" : x > 0 && x < 0.01 ? "меньше $0,01" : "$" + num(x);
 function box(tag, name, text) { const e = document.createElement(tag); if (name) e.className = name; if (text !== undefined) e.textContent = text; return e; }
+const both = (x, names) => x ? `${many(x[0])} ${names[0]} + ${many(x[1])} ${names[1]}` : "—";
+/* Tokens first: the owner gathers ATLAS and POLIS, the dollar is only a small word at the end. */
 function drawSolana(s) {
-  const sum = (k) => s.list.reduce((a, x) => a + (x[k] || 0), 0), old = s.age !== null && s.age > 1800000;
-  $("solSum").textContent = s.list.length ? `Внутри ${usd(sum("worth"))} · не собрано ${usd(sum("feeWorth")) || "$0"}` : s.address ? "Позиций Orca не видно" : "Позиции Orca";
+  drawOwn(s.own); const total = new Map(), add = (x) => { for (const l of [x.have, x.fee]) if (l) x.names.forEach((n, i) => total.set(n, (total.get(n) || 0) + l[i])); }, got = new Map(); s.list.forEach((x) => { add(x); if (x.past) x.names.forEach((n, i) => got.set(n, (got.get(n) || 0) + x.past.all[i])); });
+  const words = (m) => [...m].map(([n, v]) => many(v) + " " + n).join(" + "), dollars = s.list.reduce((a, x) => a + (x.worth || 0) + (x.feeWorth || 0), 0), old = s.age !== null && s.age > 1800000;
+  $("solSum").textContent = s.list.length ? (s.left ? "Собрано, ещё считаю: " : "Собрано за всё время: ") + words(got) : s.address ? "Позиций Orca не видно" : "Позиции Orca";
+  $("solAll").textContent = s.list.length ? `Сейчас внутри и ждёт сбора: ${words(total)} · ${usd(dollars)}` + (s.left ? ` · читаю историю, осталось ${s.left} записей` : "") : "";
   $("solNote").textContent = s.error ? "Не вышло: " + s.error + ". Повторю сам." : s.busy && !s.list.length ? "Читаю…" : s.age === null ? "" : (s.age < 90000 ? "только что" : num(s.age / 60000, 0) + " мин назад") + " · " + s.address; $("solNote").className = s.error || old ? "bad" : "";
   $("solLook").hidden = !s.address; $("solLook").disabled = s.busy; $("solForget").hidden = !s.address; $("solForm").classList.toggle("small", !!s.address);
   const v = JSON.stringify(s.list); if ($("solList").dataset.v === v) return; $("solList").dataset.v = v;
@@ -16,13 +20,27 @@ function drawSolana(s) {
     const ends = box("div", "ends"); ends.append(box("span", "", many(x.lo)), box("b", "", `1 ${a} = ${many(x.price)} ${b}`), box("span", "", many(x.hi))); card.append(ends);
     card.append(box("p", !x.works || near < 12 ? "warn" : "", !x.works ? `ВНЕ ДИАПАЗОНА: не собирает, внутри только ${x.price >= x.hi ? b : a}` : near < 12 ? `Близко к краю: ${right < left ? "вверх" : "вниз"} ${num(near, 0)}%` : `В диапазоне, до края ${num(near, 0)}%`));
     const row = (name, text) => { const p = box("p", "row"); p.append(box("span", "", name), box("b", "", text)); card.append(p); };
-    row("Внутри", `${many(x.have[0])} ${a} + ${many(x.have[1])} ${b}`);
-    row("Не собрано", x.fee ? `${many(x.fee[0])} ${a} + ${many(x.fee[1])} ${b}` + (x.feeWorth ? " · " + usd(x.feeWorth) : "") : "не посчитать");
-    if (x.seen?.times) row("Собрано с " + new Date(x.seen.since).toLocaleDateString("ru-RU"), `${many(x.seen.taken[0])} ${a} + ${many(x.seen.taken[1])} ${b}`);
-    row("Приносит, примерно", `за 7 дней ${usd(x.week) || "$0"} · за 30 ${usd(x.month) || "$0"}`); row("Доля в пуле", x.share && x.share < 0.01 ? "меньше 1%" : num(x.share * 100, 0) + "%");
+    row("Внутри", both(x.have, x.names)); row("Ждёт сбора", x.fee ? both(x.fee, x.names) : "не посчитать"); if (!x.past) { row("Собрано", "читаю историю сети…"); return card; }
+    row("Собрано за 7 дней", both(x.past.week, x.names)); row("Собрано за 30 дней", both(x.past.month, x.names)); row("Собрано за всё время", both(x.past.all, x.names)); row("Вложено за всё время", both(x.past.put, x.names)); if (x.past.out[0] || x.past.out[1]) row("Снято обратно", both(x.past.out, x.names)); if (x.past.first) row("Работает с", new Date(x.past.first).toLocaleDateString("ru-RU") + `, сборов ${x.past.times}`);
     return card;
   }));
 }
-async function askSolana(body) { try { const r = await fetch("/api/solana", { method: "POST", headers: { "content-type": "application/json", "x-trobot": token }, body: JSON.stringify(body) }), j = await r.json(); $("solMsg").textContent = r.ok ? "Только просмотр. Секретную фразу и ключ сюда не вводи." : j.error; $("solMsg").className = r.ok ? "" : "bad"; if (r.ok && place === "solana") draw(j); return r.ok; } catch { $("dead").hidden = false; return false; } }
+let ready2 = false;
+function drawOwn(o) {
+  if (!ready2) { ready2 = true; const fill = (id, l) => $(id).replaceChildren(...l.map(([v, t]) => { const e = box("option", "", t); e.value = v; return e; })); fill("ownPool", Object.entries(o.pools).map(([k, t]) => [k, "POLIS / ATLAS " + t])); fill("ownWidth", o.widths.map((w) => [w, "±" + Math.round(w * 100) + "%"])); $("ownWidth").value = "0.3"; }
+  $("ownHint").title = o.usual ? "Обычная цена за 90 дней: " + many(o.usual) : ""; if (o.error) $("ownMsg").textContent = "Не вышло: " + o.error + ". Повторю сам."; const v = JSON.stringify(o.bots); if ($("ownList").dataset.v === v) return; $("ownList").dataset.v = v;
+  $("ownList").replaceChildren(...o.bots.map((b) => {
+    const card = box("article", "pos"), head = box("div", "posHead"); head.append(box("b", "", b.rule === "wide" ? `№${b.id}  ШИРОКИЙ ХОД` : `№${b.id}  ±${Math.round(b.width * 100)}%`), box("span", "", `пул ${b.rate} · ${b.rule === "wide" ? (b.shape === "even" ? "поровну по пути" : "у края больше") : b.rule === "stay" ? "стоит" : "идёт за ценой"} · с ${new Date(b.t).toLocaleDateString("ru-RU")}`)); card.append(head);
+    const row = (name, text) => { const p = box("p", "row"); p.append(box("span", "", name), box("b", "", text)); card.append(p); };
+    if (!b.names || !b.lo) card.append(box("p", "", "Читаю пул…")); else {
+      const bar = box("div", "bar" + (b.works ? "" : " out")), pin = box("i"); pin.style.left = Math.max(0, Math.min(100, Math.log(b.price / b.lo) / Math.log(b.hi / b.lo) * 100)) + "%"; bar.append(pin); const ends = box("div", "ends"); ends.append(box("span", "", many(b.lo)), box("b", "", many(b.price) + (b.usual ? " · обычно " + many(b.usual) : "")), box("span", "", many(b.hi))); card.append(bar, ends);
+      const plus = (x) => (x > 0 ? "+" : x < 0 ? "−" : "") + many(Math.abs(x)); row(b.rule === "wide" ? "Прибавилось" : "Собрал", b.rule === "wide" ? `${plus(b.got[0])} ${b.names[0]}, ${plus(b.got[1])} ${b.names[1]}` : both(b.got, b.names)); row("Сейчас у него", both(b.have, b.names)); row("Было", both(b.first, b.names)); const p = box("p", "row"), more = box("b", b.more >= 0 ? "good" : "bad", `${b.more > 0 ? "+" : ""}${num(b.more * 100, 2)}%`); p.append(box("span", "", "Лучше, чем просто держать"), more); card.append(p); if (b.rule === "wide") { row("Обменов", String(b.moves)); for (const d of b.deals) row(new Date(d.t).toLocaleDateString("ru-RU") + (d.jerk ? " рывок" : ""), d.buy ? `${many(d.sum)} ATLAS → ${many(d.coins)} POLIS по ${many(d.price)}` : `${many(d.coins)} POLIS → ${many(d.sum)} ATLAS по ${many(d.price)}`); } else if (b.moves) row("Переставлял диапазон", b.moves + " раз");
+    }
+    const off = box("button", "key", "УБРАТЬ"); off.onclick = () => askSolana({ do: "stop", id: b.id }); card.append(off); return card;
+  }));
+}
+const ownKind = () => { const wide = $("ownRule").value === "wide"; $("ownWidth").closest("label").hidden = wide; $("ownShape").closest("label").hidden = !wide; $("ownHint").hidden = !wide; if (wide) $("ownHint").textContent = "Чем дальше цена от обычной, тем больше меняет. За 5 лет истории: " + ($("ownShape").value === "edge" ? "ATLAS ×3 · POLIS ×1,5" : "ATLAS ×5 · POLIS ×1,8, но провалы вдвое глубже"); }; $("ownShape").onchange = () => ownKind(); $("ownRule").onchange = ownKind; ownKind();
+$("ownForm").onsubmit = async (e) => { e.preventDefault(); $("ownMsg").textContent = "Запускаю…"; const ok = await askSolana({ do: "start", pool: $("ownPool").value, width: Number($("ownWidth").value), rule: $("ownRule").value, shape: $("ownShape").value, money: Number($("ownMoney").value.replace(",", ".")) }, "ownMsg"); if (ok) $("ownMsg").textContent = ""; };
+async function askSolana(body, where = "solMsg") { try { const r = await fetch("/api/solana", { method: "POST", headers: { "content-type": "application/json", "x-trobot": token }, body: JSON.stringify(body) }), j = await r.json(); $(where).textContent = r.ok ? where === "solMsg" ? "Только просмотр. Секретную фразу и ключ сюда не вводи." : "" : j.error; $(where).className = r.ok ? "" : "bad"; if (r.ok && place === "solana") draw(j); return r.ok; } catch { $("dead").hidden = false; return false; } }
 $("solForm").onsubmit = async (e) => { e.preventDefault(); const text = $("solAddress").value; $("solAddress").value = ""; await askSolana({ do: "address", address: text }); };   // a mistake may have been a secret: the field is always emptied
 $("solLook").onclick = () => askSolana({ do: "look" }); $("solForget").onclick = () => askSolana({ do: "forget" });

@@ -12,6 +12,8 @@ import { Online } from "./core/online.mjs";
 import { TRADED } from "./core/engine.mjs";
 import { nameOf, read } from "./core/figures.mjs";
 import { ODDS } from "./core/odds.mjs";
+import { Collector } from "./core/collector.mjs";
+const ATLAS = "ATLASXmbPQxBUYbxPsV97usA3fPQYEqzQBUHgiFCUsXx", POLIS = "poLisWXnNRwC6oBu1vHiuKQzFjGL4XDSu4g9qjz9qVk";
 import { OrcaWatch } from "./core/orca.mjs";
 import { Recorder } from "./core/recorder.mjs";
 import { Feed, STREAMS } from "./core/stream.mjs";
@@ -29,6 +31,9 @@ worlds.offline = new Offline(history, readSafe(join(dir, "offline.json")), log("
 const tape = new Recorder({ file: join(dir, "tape.json"), journal: join(dir, "ice.jsonl"), players: join(dir, "players.jsonl"), dir: join(dir, "tape") });
 // The owner's positions on Orca: only looked at, by a public address that stays on this disk.
 const orca = new OrcaWatch({ file: join(dir, "solana.json"), journal: join(dir, "solana.jsonl") });
+// Our own collector: play money, the real pool. The prices of the last ninety days come from the open archive of DefiLlama.
+async function years() { const key = [POLIS, ATLAS].map((m) => "solana:" + m), got = await Promise.all(key.map(async (k) => new Map(Object.values((await (await fetch(`https://coins.llama.fi/chart/${k}?start=${Math.floor(Date.now() / 1000) - 91 * 86400}&span=92&period=1d&searchWidth=6h`, { signal: AbortSignal.timeout(20000) })).json()).coins)[0].prices.map((p) => [Math.floor(p.timestamp / 86400), p.price])))); return [...got[0]].filter(([d]) => got[1].has(d)).map(([d, p]) => [d, p / got[1].get(d)]).sort((a, b) => a[0] - b[0]); }
+const collector = new Collector({ file: join(dir, "collector.json"), ask: (path) => orca.ask(path), past: years }), solana = () => ({ ...orca.view(), own: collector.view() });
 const loading = { text: null };
 async function fetchHistory(list) {
   if (loading.text) return;
@@ -68,7 +73,7 @@ function state(place) {
   const near = (l, sign) => { const out = new Array(BINS).fill(0), step = (sign > 0 ? to - price : price - from) / BINS; for (const [q, s] of l) { const i = Math.floor((q - price) * sign / step); if (i >= 0 && i < BINS) out[i] += q * s; } return out; };
   return { place, config: p.c, coins: p.coins, error: w.error, loading: loading.text, age: place === "offline" ? null : w.at ? Date.now() - w.at : null, net: w.net || null, wealth: w.balance?.equity ?? null, now: place === "offline" ? w.now : null, speed: w.speed, price,
     view: v && { ...v, s: { ...v.s, levels: undefined } }, levels: v?.s.levels || [], depth: v && pic.book ? { b: near(pic.book.b, -1), a: near(pic.book.a, 1) } : null,
-    account: { power: p.c.lever * p.ease, funds: p.c.funds, equity: p.equity(), fees: [...p.engines.values()].reduce((x, y) => x + y.broker.fees, 0), box: p.box, worth: [...p.engines.values()].reduce((x, y) => x + Math.abs(y.broker.qty * y.broker.price), 0) }, odds: ODDS, tape: place === "offline" || w.net === "testnet" ? null : tape.view(symbol),
+    account: { power: p.c.lever * p.ease, funds: p.c.funds, equity: p.equity(), fees: [...p.engines.values()].reduce((x, y) => x + y.broker.fees, 0), paid: [...p.engines.values()].reduce((x, y) => x + (y.broker.paid || 0), 0), box: p.box, worth: [...p.engines.values()].reduce((x, y) => x + Math.abs(y.broker.qty * y.broker.price), 0) }, odds: ODDS, tape: place === "offline" || w.net === "testnet" ? null : tape.view(symbol),
     hand: place === "online" && e?.rules ? e.purse : null, position: b?.qty ? { qty: b.qty, avg: b.avg } : null, orders: b?.orders || [],
     basket: [...p.engines].map(([s, x]) => ({ symbol: s, price: x.view?.price || x.broker.price, qty: x.broker.qty, avg: x.broker.avg, open: x.broker.qty * (x.broker.price - x.broker.avg), auto: x.auto, mode: x.view?.mode, poor: x.view?.poor || null, halted: x.halted || null, leaving: x.leaving || null })),
     fills: [...p.engines].flatMap(([s, x]) => x.broker.fills.slice(-12).map((o) => ({ symbol: s, ...o }))).sort((x, y) => y.time - x.time).slice(0, 14),
@@ -120,17 +125,17 @@ const server = createServer((q, r) => {
   if (q.method === "GET" && files[q.url]) return send(200, readFileSync(new URL(files[q.url][0], here), "utf8").replace("%TOKEN%", token), files[q.url][1]);
   const place = q.url.split(/[/?]/)[2], look = /^\/api\/(chart|flow)-(online|offline|real)(?:\?tf=(\d+))?$/.exec(q.url);
   if (q.method === "GET" && look) { const tf = TF[look[3]] ? Number(look[3]) : 60; (worlds[look[2]] ? look[1] === "chart" ? chart(look[2], tf) : flow(look[2]) : Promise.reject(Error("Нет входа"))).then((x) => send(200, JSON.stringify(x)), (e) => send(400, JSON.stringify({ error: e.message }))); return; }
-  if (q.method === "GET" && q.url === "/api/solana") return send(200, JSON.stringify(orca.view()));
+  if (q.method === "GET" && q.url === "/api/solana") return send(200, JSON.stringify(solana()));
   if (q.method === "GET" && q.url === "/api/vault") return send(200, JSON.stringify(vaultState()));
   if (q.method === "GET" && /^\/api\/(online|offline|real)$/.test(q.url)) return send(200, JSON.stringify(state(place)));
   if (q.method === "POST" && /^\/api\/(online|offline|real|vault|solana)$/.test(q.url)) {
     if (q.headers["x-trobot"] !== token) return send(403, '{"error":"Обнови страницу"}');
     let text = "";
     q.on("data", (d) => { text += d; if (text.length > 4096) q.destroy(); });
-    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } if (place === "solana") { const { do: what, address } = JSON.parse(text); if (what === "address") orca.set(address); else if (what === "look") orca.look(); else if (what === "forget") orca.forget(); else throw Error("Неизвестная команда"); return send(200, JSON.stringify(orca.view())); } command(place, JSON.parse(text)); send(200, JSON.stringify(state(place))); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
+    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } if (place === "solana") { const { do: what, address, pool, width, rule, shape, money, id } = JSON.parse(text); if (what === "address") orca.set(address); else if (what === "look") { orca.look(); collector.look(); } else if (what === "start") await collector.start({ pool, width, rule, shape, money }); else if (what === "stop") collector.stop(id); else if (what === "forget") orca.forget(); else throw Error("Неизвестная команда"); return send(200, JSON.stringify(solana())); } command(place, JSON.parse(text)); send(200, JSON.stringify(state(place))); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
     return;
   }
   send(404, "{}");
 });
 server.on("error", (e) => { console.error(e.code === "EADDRINUSE" ? "TroBot уже запущен: http://127.0.0.1:" + port : e.message); process.exit(1); });
-server.listen(port, "127.0.0.1", () => { console.log("TroBot: http://127.0.0.1:" + port + "  (ОНЛАЙН и ОФЛАЙН на учебные деньги, БИРЖА после входа)"); worlds.online.run(); worlds.offline.run(); orca.run(); worlds.online.scan(); setInterval(() => worlds.online.scan(), 600000); });
+server.listen(port, "127.0.0.1", () => { console.log("TroBot: http://127.0.0.1:" + port + "  (ОНЛАЙН и ОФЛАЙН на учебные деньги, БИРЖА после входа)"); worlds.online.run(); worlds.offline.run(); orca.run(); collector.look(); setInterval(() => collector.look(), 120000); worlds.online.scan(); setInterval(() => worlds.online.scan(), 600000); });

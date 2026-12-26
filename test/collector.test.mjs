@@ -1,0 +1,39 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Collector, DAY, POOLS, put, wanted } from "../core/collector.mjs";
+import { inside } from "../core/orca.mjs";
+const near = (a, b, d) => assert.ok(Math.abs(a - b) <= d, `${a} is not ${b}`), POOL = Object.keys(POOLS)[0];
+
+test("the money put into a range is worth what was given, half and half", () => { const p = put(100, 86, 0.3, 0.00008, 8), [a, b] = inside(p, Math.sqrt(86)); near((a * 86 + b) / 1e8 * 0.00008, 100, 0.01); near(a * 86 / (a * 86 + b), 0.5, 0.001); });
+test("the collector: gathers inside, not outside; stays or follows only after a day; compared with holding both", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "col-")); let t = 1e12, price = 100, grown = 0n, off = false; const usdB = 0.0001;
+  const ask = async (path) => { if (off) throw Error("Orca не отвечает"); return path.startsWith("/tokens/A") ? { priceUsdc: String(price * usdB) } : path.startsWith("/tokens/") ? { priceUsdc: String(usdB) } : { price: String(price), sqrtPrice: String(BigInt(Math.round(Math.sqrt(price) * 2 ** 64))), tickCurrentIndex: Math.floor(Math.log(price) / Math.log(1.0001)), feeGrowthGlobalA: "0", feeGrowthGlobalB: String(grown), liquidity: String(10 ** 15), feeRate: 3000, tokenA: { address: "A", symbol: "POLIS", decimals: 8 }, tokenB: { address: "B", symbol: "ATLAS", decimals: 8 } }; };
+  const c = new Collector({ file: join(dir, "c.json"), ask, now: () => t }), pass = async (hours, p, fee = 0) => { t += hours * 36e5; price = p; grown += BigInt(Math.round(fee * 2 ** 40)) << 24n; await c.look(); };
+  try {
+    await assert.rejects(c.start({ pool: "x", width: 0.3, rule: "stay", money: 20 }), /из списка/); await assert.rejects(c.start({ pool: POOL, width: 0.3, rule: "stay", money: 0 }), /Сумма/);
+    await c.start({ pool: POOL, width: 0.3, rule: "stay", money: 20 }); await c.start({ pool: POOL, width: 0.3, rule: "follow", money: 20 }); const v = () => c.view().bots;
+    near(v()[0].worth, 20, 0.01); near(v()[0].more, 0, 1e-6); near(v()[0].lo, 100 / 1.3, 0.1); near(v()[0].hi, 130, 0.1);
+    await pass(1, 100, 0.0001); const got = v()[0].got[1]; assert.ok(got > 0); near(got, c.bots[0].L * 0.0001 / 1e8 * 1e15 / (1e15 + c.bots[0].L), got * 1e-3); near(v()[0].more, v()[0].gotWorth / 20, 1e-6);
+    await pass(1, 150); assert.equal(v()[0].works, false); near(v()[0].have[0], 0, 1e-9); assert.ok(v()[0].more < 0, "holding both would have been better now"); const before = v()[0].got[1]; await pass(1, 150, 0.0001); assert.equal(v()[0].got[1], before, "outside nothing is gathered");
+    await pass(10, 150); assert.equal(v()[1].moves, 0, "a jump is not followed at once"); await pass(14, 150); assert.equal(v()[1].moves, 1); assert.equal(v()[1].works, true); near(v()[1].hi, 195, 0.5); assert.equal(v()[0].moves, 0); assert.ok(v()[1].worth < v()[0].worth + v()[1].gotWorth, "the change is not free");
+    await pass(1, 150, 5); assert.ok(v()[1].gotWorth > 0.5); near(c.bots[1].fee[1], 0, 1e-9); assert.ok(v()[1].worth > v()[0].worth, "what was gathered is put back");
+    const again = new Collector({ file: join(dir, "c.json"), ask, now: () => t }); assert.equal(again.bots.length, 2, "remembered after a restart"); assert.equal(again.view().bots[0].worth, undefined); await again.look(); near(again.view().bots[0].worth, v()[0].worth, 1e-6);
+    off = true; await c.look(); assert.match(c.view().error, /не отвечает/); c.stop(1); assert.deepEqual(v().map((b) => b.id), [2]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+test("the wide way: half and half at the usual price, more of the cheap one the further it goes, both grow; a jerk of the pool is taken", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wide-")); let t = 100 * DAY, price = 80, pool = null; const usdB = 0.0001, at = () => pool || price;
+  const ask = async (path) => path.startsWith("/tokens/A") ? { priceUsdc: String(price * usdB) } : path.startsWith("/tokens/") ? { priceUsdc: String(usdB) } : { price: String(at()), sqrtPrice: String(BigInt(Math.round(Math.sqrt(at()) * 2 ** 64))), tickCurrentIndex: 0, feeGrowthGlobalA: "0", feeGrowthGlobalB: "0", liquidity: String(10 ** 16), feeRate: 3000, tokenA: { address: "A", symbol: "POLIS", decimals: 8 }, tokenB: { address: "B", symbol: "ATLAS", decimals: 8 } };
+  const past = async () => Array.from({ length: 90 }, (_, i) => [10 + i, 80]), c = new Collector({ file: join(dir, "c.json"), ask, past, now: () => t }), go = async (p, inside = null) => { t += 36e5; price = p; pool = inside; await c.look(); return c.view().bots[0]; };
+  try {
+    near(wanted(80, 80), 0.5, 1e-9); near(wanted(160, 80), 0, 1e-9); assert.ok(wanted(100, 80) > wanted(100, 80, "even") + 0.1, "little is given in the middle, most at the edge"); assert.equal(wanted(1000, 80), 0); assert.equal(wanted(1, 80), 1);
+    await c.start({ pool: POOL, width: 0.3, rule: "wide", money: 20 }); let b = await go(80); assert.equal(b.moves, 0); near(b.worth, 20, 0.01); const [p0, a0] = b.have;
+    b = await go(88); assert.equal(b.moves, 0, "a small shift is let be"); b = await go(110); assert.equal(b.moves, 1); assert.ok(b.have[0] < p0 && b.have[1] > a0, "POLIS is dear: a part is given for ATLAS"); assert.equal(b.deals[0].buy, false); assert.ok(b.deals[0].price < 110);
+    b = await go(80); assert.equal(b.moves, 2); assert.ok(b.have[0] > p0 * 0.99 && b.have[1] > a0 * 0.99 && b.more > 0.01, "there and back: more than was"); b = await go(55); assert.equal(b.deals[0].buy, true); b = await go(80); const calm = b.moves; assert.ok(b.more > 0.03, String(b.more));
+    b = await go(80, 45); assert.equal(b.moves, calm + 1); assert.equal(b.deals[0].jerk, true); assert.equal(b.deals[0].buy, true); assert.ok(b.deals[0].price < 50, "only the pool was jerked, and there it is bought"); b = await go(80); assert.ok(b.more > 0.08, String(b.more));
+    const poor = new Collector({ file: join(dir, "p.json"), ask, now: () => t }); await poor.start({ pool: POOL, width: 0.3, rule: "wide", money: 20 }); price = 200; pool = null; await poor.look(); assert.equal(poor.view().bots[0].moves, 0, "it does not know the usual price yet");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

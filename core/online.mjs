@@ -28,6 +28,8 @@ export class Online {
       // Only finished candles decide, as in the laboratory; the last one is for the picture.
       Object.assign(d, { tf, candles, done: candles.filter((k) => k.t + tf * 60000 <= now), days: days.filter((k) => k.t + 864e5 <= now), day, read: now });
     }
+    // The buyer is looked for in quarters of an hour, whatever candles the rest is decided by.
+    const quarter = Math.floor(now / BAR); if (this.purse.c.mode === "buyer" && d.quarter !== quarter) { d.fine = (await this.api.candles(symbol, "15", 400)).filter((k) => k.t + BAR <= now); if (d.fine.at(-1)?.t === (quarter - 1) * BAR) d.quarter = quarter; }
     return d;
   }
   // The open line first; when it is not good, the exchange is asked.
@@ -49,7 +51,7 @@ export class Online {
       const mid = (book.a[0][0] + book.b[0][0]) / 2, k = d.candles.at(-1); d.price = mid; if (k) { k.c = mid; k.h = Math.max(k.h, mid); k.l = Math.min(k.l, mid); }
       if (!e || p.engines.get(symbol) !== e) continue;
       if (paid) e.broker.funding(t.funding, mid);
-      e.tick({ book, trades, candles: d.done, rules: d.rules, way: d.days, stamp: d.done.at(-1)?.t }, Date.now());
+      e.tick({ book, trades, candles: d.done, fine: d.fine, rules: d.rules, way: d.days, stamp: d.done.at(-1)?.t }, Date.now());
     } catch (e) { bad.push(symbol + ": " + e.message); }
     if (turn !== this.turn) return;
     bad.push(...await this.after?.(turn) || []); if (turn !== this.turn) return;

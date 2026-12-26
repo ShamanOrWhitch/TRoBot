@@ -1,4 +1,4 @@
-import { Engine, signals } from "./engine.mjs";
+import { Engine, buyerAt, signals } from "./engine.mjs";
 import { read } from "./figures.mjs";
 import { PaperBroker } from "./paper.mjs";
 import { BASE, gather } from "./history.mjs";
@@ -29,10 +29,10 @@ export class Replay {
     const filled = e.broker.fills.length !== fills || e.broker.fills.at(-1) !== last;
     if (filled) for (const f of e.broker.fills.slice(last ? e.broker.fills.indexOf(last) + 1 : 0)) e.log({ event: "fill", ...f });
     this.b = upTo(x.bars, x.ms, now, this.b); this.d = upTo(x.days, DAY, now, this.d);
-    if (this.b > 60 && (filled || e.c.mode === "knife" || e.broker.tag === "knife" || x.bars[this.b - 1].t + x.ms === now)) {
+    if (this.b > 60 && (filled || ["knife", "buyer"].includes(e.c.mode) || ["knife", "buyer"].includes(e.broker.tag) || x.bars[this.b - 1].t + x.ms === now)) {
       const s = x.sig[this.b - 1] ||= signals(x.bars.slice(Math.max(0, this.b - 300), this.b));
       if (x.wayAt !== this.d) { x.way = x.days.slice(Math.max(0, this.d - 201), this.d); x.wayAt = this.d; }
-      const none = { b: [], a: [] }; e.decide(e.c.mode === "figure" ? { ...s, seen: seenAt(x, this.b - 1) } : s, x.way, k.c, none, none, this.rules, now, 0, x.bars[this.b - 1].t);
+      const none = { b: [], a: [] }; e.decide(e.c.mode === "figure" ? { ...s, seen: seenAt(x, this.b - 1) } : e.c.mode === "buyer" ? { ...s, buyer: buyerAt(x.candles, this.i) } : s, x.way, k.c, none, none, this.rules, now, 0, x.bars[this.b - 1].t);
     } else e.broker.watch(k.c, e.broker.atr);
     this.i += 1;
     return true;
