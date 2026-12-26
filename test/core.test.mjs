@@ -184,3 +184,10 @@ test("Bybit: the three kinds of orders and the signature, without the network", 
   assert.equal(Bybit.order("XRPUSDT", { side: "Buy", type: "market", qty: 1 }).orderType, "Market");
   await assert.rejects(new Bybit().place("XRPUSDT", { side: "Buy", type: "market", qty: 1 }), /Нет ключа/); await assert.rejects(Bybit.open({ ok: true, json: async () => ({ retCode: 10001, retMsg: "bad" }) }), /10001/);
 });
+test("up: a third comes in at once when the market goes our way, nothing is sold for a small rise; hold: everything, and no way out", () => {
+  const rise = { ...calm, ma: 0.98 }, [first, ...more] = plan({ ...C, mode: "up" }, "up", rise, flat, m); assert.equal(first.role, "L0"); assert.equal(first.type, "market"); near(first.qty * first.price, C.funds * 0.35, 0.5); assert.equal(more.length, 0);
+  assert.ok(!plan({ ...C, mode: "up" }, "up", { ...calm, ma: 1.05 }, flat, m).some((o) => o.role === "L0"), "below the average only the ladder");
+  const pos = { qty: 28, avg: 1, last: 1, tag: "up", atr: 0.01, best: 1.5 }, up = plan({ ...C, mode: "up" }, "up", rise, pos, m); assert.ok(!up.some((o) => o.role === "TP")); near(up.find((o) => o.role === "SL").price, 1.3, 1e-9);
+  const [h] = plan({ ...C, mode: "hold" }, "hold", calm, flat, m); assert.equal(h.side, "Buy"); near(h.qty * h.price, C.funds * 0.99, 0.5);
+  assert.deepEqual(plan({ ...C, mode: "hold" }, "hold", calm, { ...pos, tag: "hold" }, m), []); assert.deepEqual(plan({ ...C, mode: "hold", turn: "close" }, "hold", calm, { ...pos, qty: -28, tag: "down" }, m).map((o) => o.role), ["TURN"]);
+});
