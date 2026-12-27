@@ -5,6 +5,10 @@ import { readSafe, writeSafe } from "./disk.mjs";
    shown -> signing -> sent -> done | failed; lost: signed perhaps, but the page did not say; the net is asked. While one is
    not finished no other can be begun, so nothing is ever sent twice by mistake. */
 export const TOKENS = { POLIS: { mint: "poLisWXnNRwC6oBu1vHiuKQzFjGL4XDSu4g9qjz9qVk", dec: 8 }, ATLAS: { mint: "ATLASXmbPQxBUYbxPsV97usA3fPQYEqzQBUHgiFCUsXx", dec: 8 }, USDC: { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", dec: 6 } };
+/* The owner's rule (27.12.2026): "send all" empties the cell of a token, and a wallet may then close it; so ATLAS and POLIS go only
+   in whole numbers and a little always stays. */
+export const STAY = { POLIS: 10, ATLAS: 100, USDC: 0 }, whole = (name) => name !== "USDC";
+export const spare = (name, have) => Math.max(0, whole(name) ? Math.floor(have - STAY[name]) : have);
 const JUP = "https://lite-api.jup.ag/swap/v1", TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", ATA = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", ROUTER = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4", ALLOWED = new Set(["ComputeBudget111111111111111111111111111111", ATA, ROUTER]);
 export const LIMITS = { one: [0.1, 50, 2], day: [0.1, 200, 10], loss: [0.1, 5, 1] }, LIFE = 40000, SLIP = 50, SOL = 0.004;   // SOL: the most an exchange may take, with a new cell
 export const cell = (owner, name) => derived([decode(owner), decode(TOKEN), decode(TOKENS[name].mint)], ATA);
@@ -21,7 +25,7 @@ export function check(bytes, owner) {
 }
 const held = (a) => a ? Buffer.from(a.data[0], "base64").readBigUInt64LE(64) : 0n, day = (t) => Math.floor(t / 864e5);
 export class Swaps {
-  constructor({ file, orca, net = globalThis.fetch, now = Date.now }) { const s = readSafe(file) || {}; Object.assign(this, { file, orca, net, now, limits: { one: LIMITS.one[2], day: LIMITS.day[2], loss: LIMITS.loss[2], ...s.limits }, list: s.list || [], order: s.order && !["shown"].includes(s.order.state) ? s.order : null, busy: false, asked: false, note: null }); if (this.order?.state === "signing") this.order.state = "lost"; }
+  constructor({ file, orca, net = globalThis.fetch, now = Date.now, floor = FUEL.floor }) { this.floor = floor; const s = readSafe(file) || {}; Object.assign(this, { file, orca, net, now, limits: { one: LIMITS.one[2], day: LIMITS.day[2], loss: LIMITS.loss[2], ...s.limits }, list: s.list || [], order: s.order && !["shown"].includes(s.order.state) ? s.order : null, busy: false, asked: false, note: null }); if (this.order?.state === "signing") this.order.state = "lost"; }
   save() { writeSafe(this.file, JSON.stringify({ limits: this.limits, list: this.list.slice(-500), order: this.order && { ...this.order, tx: undefined } })); }
   get open() { return this.order && ["signing", "sent", "lost"].includes(this.order.state); }
   get today() { return this.list.filter((x) => day(x.t) === day(this.now())).reduce((a, x) => a + (x.value || 0), 0); }
@@ -32,11 +36,13 @@ export class Swaps {
   /** Everything is counted and tried before the owner sees it. */
   async prepare({ from, to, amount }) {
     if (this.busy) throw Error("Уже готовлю"); if (this.open) throw Error("Прошлый обмен ещё не закончен"); const owner = this.orca.address; if (!owner) throw Error("Сначала впиши публичный адрес кошелька"); if (!TOKENS[from] || !TOKENS[to] || from === to) throw Error("Выбери две разные монеты");
-    const n = Number(amount), units = Math.round(n * 10 ** TOKENS[from].dec); if (!(n > 0) || !Number.isSafeInteger(units) || units < 1) throw Error("Нужно число"); this.busy = true; this.order = null; this.note = null;
+    const n = whole(from) ? Math.floor(Number(amount)) : Number(amount), units = Math.round(n * 10 ** TOKENS[from].dec); if (!(n > 0) || !Number.isSafeInteger(units) || units < 1) throw Error(whole(from) ? "Нужно целое число, от 1" : "Нужно число"); this.busy = true; this.order = null; this.note = null;
     try {
-      const was = await this.state(owner, from, to); if (was.sol / 1e9 < FUEL.floor) throw Error("Мало SOL на комиссии: нужно не меньше " + FUEL.floor); if (was.a < BigInt(units)) throw Error("Столько " + from + " на кошельке нет. Свободно " + Number(was.a) / 10 ** TOKENS[from].dec);
+      const was = await this.state(owner, from, to); if (was.sol / 1e9 < this.floor) throw Error("Мало SOL на комиссии: нужно не меньше " + this.floor); if (was.a < BigInt(units)) throw Error("Столько " + from + " на кошельке нет. Свободно " + Number(was.a) / 10 ** TOKENS[from].dec); if (n > spare(from, Number(was.a) / 10 ** TOKENS[from].dec)) throw Error("Оставляю на кошельке " + STAY[from] + " " + from + ", чтобы ячейка не опустела. Можно до " + spare(from, Number(was.a) / 10 ** TOKENS[from].dec));
       const price = from === "USDC" ? 1 : Number((await this.orca.ask("/tokens/" + TOKENS[from].mint))?.priceUsdc); if (!(price > 0)) throw Error("Не знаю цены " + from); const value = n * price; if (value > this.limits.one * 1.001) throw Error("Больше предела на один обмен: $" + this.limits.one); if (this.today + value > this.limits.day * 1.001) throw Error("Больше предела на день: $" + this.limits.day);
       const q = await this.quote(from, to, units); if (q.inputMint !== TOKENS[from].mint || q.outputMint !== TOKENS[to].mint || String(q.inAmount) !== String(units)) throw Error("Jupiter ответил не про тот обмен"); const out = Number(q.outAmount), min = Number(q.otherAmountThreshold); if (!(out > 0) || !(min >= out * (1 - SLIP / 1e4) - 1)) throw Error("Плохая котировка");
+      // Against the price the pools of Orca tell: a broken or a played-with pool gives far less than it is worth.
+      const other = to === "USDC" ? 1 : Number((await this.orca.ask("/tokens/" + TOKENS[to].mint))?.priceUsdc); if (!(other > 0) || out / 10 ** TOKENS[to].dec * other < value * 0.97) throw Error("За " + to + " просят не ту цену, что в других пулах");
       // There and straight back: half of what is missing is what one exchange costs.
       const back = Number((await this.quote(to, from, out)).outAmount) / units, loss = Math.max(0, (1 - Math.sqrt(back)) * 100); if (!(loss <= this.limits.loss)) throw Error("Обмен теряет " + loss.toFixed(2) + "%, это больше твоего предела " + this.limits.loss + "%");
       const s = await this.jup("/swap", { quoteResponse: q, userPublicKey: owner, dynamicComputeUnitLimit: true, prioritizationFeeLamports: { priorityLevelWithMaxLamports: { maxLamports: 100000, priorityLevel: "medium" } } }), bytes = Buffer.from(s.swapTransaction, "base64"); check(bytes, owner);

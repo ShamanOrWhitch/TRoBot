@@ -7,7 +7,7 @@ import { Cabinet, advise, aim } from "../core/cabinet.mjs";
 import { LIMIT, knowledge } from "../core/couple.mjs";
 const H4 = 144e5, C = Array.from({ length: 4000 }, (_, i) => ({ t: Date.UTC(2025, 0, 1) + i * H4 - 9e5, c: 80 * Math.exp(0.05 * Math.sin(i / 30)), v: 0.0001 })), NOW = C.at(-1).t + 9e5 + 1000, CONF = { mode: "limit", shape: "edge", step: 0.05, sense: 0.7, cash: false, away: 1 };
 test("one exchange brings the purse nearer to its aim, never more than the limit, and none for a trifle", () => {
-  const p = [0.008, 0.0001, 1], a = advise([100, 0, 0], p, [0.5, 0.5, 0], 2); assert.deepEqual([a.from, a.to, a.amount], ["POLIS", "ATLAS", 50]); const b = advise([10000, 0, 0], p, [0.5, 0.5, 0], 2); assert.equal(b.amount, 250); assert.ok(Math.abs(b.rest - 38) < 1e-9);
+  const p = [0.008, 0.0001, 1], a = advise([101, 0, 0], p, [0.5, 0.5, 0], 2); assert.deepEqual([a.from, a.to, a.amount], ["POLIS", "ATLAS", 50], "whole numbers only"); assert.equal(advise([100, 0, 0], p, [0, 1, 0], 2).amount, 90, "ten stay"); assert.match(advise([12, 1000, 0], [0.03, 0.0001, 1], [0, 1, 0], 2).why, /запас/); const b = advise([10000, 0, 0], p, [0.5, 0.5, 0], 2); assert.equal(b.amount, 250); assert.ok(Math.abs(b.rest - 38) < 1e-9);
   assert.match(advise([50, 4000, 0], p, [0.5, 0.5, 0], 2).why, /как надо/); assert.match(advise([1, 1, 0], p, [0.5, 0.5, 0], 2).why, /мало/); assert.deepEqual([advise([0, 0, 5], p, [0.5, 0.5, 0], 2).from, advise([100, 8000, 0], p, [0, 0, 1], 2).to], ["USDC", "USDC"]);
 });
 test("the aim follows the way that was copied: at a limit all goes into the one left behind", () => {

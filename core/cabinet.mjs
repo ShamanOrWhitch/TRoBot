@@ -1,5 +1,6 @@
 import { WAYS, daysOf, knowledge, live, mood, Couple } from "./couple.mjs";
 import { readSafe, writeSafe } from "./disk.mjs";
+import { spare, whole as integer } from "./swap.mjs";
 /* The owner's cabinet: the settings tried on play money are copied here, and by them the bot says what it would do now with
    the free tokens of the real wallet. It only says: an exchange goes on through swap.mjs, to the owner's signature. What lies
    in the positions of Orca is not touched. */
@@ -14,7 +15,7 @@ export function aim(C, knows, now, ratio, c, days = 400) {
 export function advise(have, prices, parts, most) {
   const worth = have.map((x, i) => x * prices[i]), all = worth.reduce((a, x) => a + x, 0); if (all < LEAST * 2) return { all, why: "На кошельке слишком мало свободных монет" };
   const off = worth.map((x, i) => x - parts[i] * all), from = off.indexOf(Math.max(...off)), to = off.indexOf(Math.min(...off)), whole = Math.min(off[from], -off[to]); if (whole < Math.max(LEAST, all * PART)) return { all, why: "Монеты уже лежат как надо, менять нечего" };
-  const sum = Math.min(whole, most), amount = Math.min(have[from], sum / prices[from]), round = from === 2 ? 1e4 : 1e2; return { all, from: NAMES[from], to: NAMES[to], amount: Math.floor(amount * round) / round, value: sum, rest: whole - sum };
+  const sum = Math.min(whole, most), most1 = Math.min(spare(NAMES[from], have[from]), sum / prices[from]), amount = integer(NAMES[from]) ? Math.floor(most1) : Math.floor(most1 * 1e4) / 1e4; if (!(amount * prices[from] >= LEAST * 0.95)) return { all, why: "Остался только неприкосновенный запас, менять нечего" }; return { all, from: NAMES[from], to: NAMES[to], amount, value: amount * prices[from], rest: whole - sum };
 }
 export class Cabinet {
   constructor({ file, candles, now = Date.now }) { Object.assign(this, { file, candles, now, config: readSafe(file)?.config || null, seen: null }); }
