@@ -1,0 +1,33 @@
+import { WAYS, daysOf, knowledge, live, mood, Couple } from "./couple.mjs";
+import { readSafe, writeSafe } from "./disk.mjs";
+/* The owner's cabinet: the settings tried on play money are copied here, and by them the bot says what it would do now with
+   the free tokens of the real wallet. It only says: an exchange goes on through swap.mjs, to the owner's signature. What lies
+   in the positions of Orca is not touched. */
+const DAY = 864e5, TAKEN = ["mode", "shape", "step", "sense", "away"], NAMES = ["POLIS", "ATLAS", "USDC"];
+export const LEAST = 0.2, PART = 0.08;   // a smaller exchange is not worth a signature: in dollars, and as a part of the whole purse
+/** How the purse should be divided: [POLIS, ATLAS, USDC], together one. The way remembers its past, so the last year is lived through. */
+export function aim(C, knows, now, ratio, c, days = 400) {
+  if (c.mode === "hold") return null; const w = new Couple(), conf = { ...c, thin: false, fee: 0.003, atlas: 1000, polis: 0, even: true, mark: 0, take: "farm" }; for (let i = 1; i < C.length; i += 1) if (C[i].t + 9e5 > now - days * DAY && C[i].t + 9e5 <= now) live(w, C, i, knows, conf);
+  const k = { ...knows(now, daysOf(c.sense), C.length), ratio }, share = (WAYS[c.mode] || WAYS.hold)(k, structuredClone(w.own), conf) ?? 0.5, inside = !c.cash || mood(k.last, k.mean, w.inside), usd = inside ? 0 : c.away ?? 1; return { parts: [(1 - usd) * share, (1 - usd) * (1 - share), usd], share, inside, mid: k.mid };
+}
+/** The one exchange that brings the purse nearest to its aim, or why there is none. have, prices: by POLIS, ATLAS, USDC. */
+export function advise(have, prices, parts, most) {
+  const worth = have.map((x, i) => x * prices[i]), all = worth.reduce((a, x) => a + x, 0); if (all < LEAST * 2) return { all, why: "На кошельке слишком мало свободных монет" };
+  const off = worth.map((x, i) => x - parts[i] * all), from = off.indexOf(Math.max(...off)), to = off.indexOf(Math.min(...off)), whole = Math.min(off[from], -off[to]); if (whole < Math.max(LEAST, all * PART)) return { all, why: "Монеты уже лежат как надо, менять нечего" };
+  const sum = Math.min(whole, most), amount = Math.min(have[from], sum / prices[from]), round = from === 2 ? 1e4 : 1e2; return { all, from: NAMES[from], to: NAMES[to], amount: Math.floor(amount * round) / round, value: sum, rest: whole - sum };
+}
+export class Cabinet {
+  constructor({ file, candles, now = Date.now }) { Object.assign(this, { file, candles, now, config: readSafe(file)?.config || null, seen: null }); }
+  save() { writeSafe(this.file, JSON.stringify({ config: this.config })); this.seen = null; }
+  /** Selling both for USDC is not copied: with real tokens it is switched on here, by hand. */
+  copy(c) { if (!WAYS[c.mode]) throw Error("Этот режим не для POLIS/ATLAS. Выбери другой в ОФЛАЙНЕ"); this.config = { ...Object.fromEntries(TAKEN.map((k) => [k, c[k]])), cash: false, at: this.now() }; this.save(); }
+  set({ cash }) { if (!this.config) throw Error("Сначала перенеси настройки"); if (typeof cash === "boolean") this.config.cash = cash; this.save(); }
+  forget() { this.data = null; this.seen = null; }
+  /** price: [POLIS, ATLAS] in dollars from the pools of now. */
+  view(purse, price, limits) {
+    const c = this.config; if (!c) return { config: null }; if (!(price?.[0] > 0) || !(price?.[1] > 0)) return { config: c, why: "Жду цену из сети" }; const ratio = price[0] / price[1], key = Math.round(Math.log(ratio) * 500), now = this.now();
+    try { if (!this.data) { const C = this.candles(); if (!(C[0]?.v > 0)) return { config: c, why: "Нет истории пары: в ОФЛАЙНЕ нажми ОБНОВИТЬ ИСТОРИЮ" }; this.data = { C, knows: knowledge(C) }; } if (!this.seen || this.seen.key !== key || now - this.seen.at > 600000) this.seen = { key, at: now, aim: aim(this.data.C, this.data.knows, now, ratio, c) }; } catch (e) { return { config: c, why: "Не посчитал: " + e.message }; }
+    const old = now - this.data.C.at(-1).t; if (old > 2 * DAY) return { config: c, ratio, why: "История пары отстала на " + Math.round(old / DAY) + " дн., совета не даю" }; const a = this.seen.aim; if (!a) return { config: c, ratio, why: "ДЕРЖИ: менять ничего не надо" };
+    return { config: c, ratio, mid: a.mid, inside: a.inside, parts: a.parts, ...advise(NAMES.map((n) => purse[n] || 0), [...price, 1], a.parts, limits.one) };
+  }
+}

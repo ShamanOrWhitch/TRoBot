@@ -1,0 +1,23 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Cabinet, advise, aim } from "../core/cabinet.mjs";
+import { LIMIT, knowledge } from "../core/couple.mjs";
+const H4 = 144e5, C = Array.from({ length: 4000 }, (_, i) => ({ t: Date.UTC(2025, 0, 1) + i * H4 - 9e5, c: 80 * Math.exp(0.05 * Math.sin(i / 30)), v: 0.0001 })), NOW = C.at(-1).t + 9e5 + 1000, CONF = { mode: "limit", shape: "edge", step: 0.05, sense: 0.7, cash: false, away: 1 };
+test("one exchange brings the purse nearer to its aim, never more than the limit, and none for a trifle", () => {
+  const p = [0.008, 0.0001, 1], a = advise([100, 0, 0], p, [0.5, 0.5, 0], 2); assert.deepEqual([a.from, a.to, a.amount], ["POLIS", "ATLAS", 50]); const b = advise([10000, 0, 0], p, [0.5, 0.5, 0], 2); assert.equal(b.amount, 250); assert.ok(Math.abs(b.rest - 38) < 1e-9);
+  assert.match(advise([50, 4000, 0], p, [0.5, 0.5, 0], 2).why, /как надо/); assert.match(advise([1, 1, 0], p, [0.5, 0.5, 0], 2).why, /мало/); assert.deepEqual([advise([0, 0, 5], p, [0.5, 0.5, 0], 2).from, advise([100, 8000, 0], p, [0, 0, 1], 2).to], ["USDC", "USDC"]);
+});
+test("the aim follows the way that was copied: at a limit all goes into the one left behind", () => {
+  const k = knowledge(C), at = (ratio, c = CONF) => aim(C, k, NOW, ratio, c); assert.deepEqual(at(80).parts, [0.5, 0.5, 0]); assert.equal(aim(C, k, NOW, 80, { ...CONF, mode: "hold" }), null); const w = at(120, { ...CONF, mode: "wide" }); assert.ok(w.parts[0] < 0.4 && w.parts[1] > 0.6, "POLIS is dear: more ATLAS");
+  const high = C.map((x, i) => i > 3980 ? { ...x, c: 80 * LIMIT * 1.05 } : x); assert.deepEqual(aim(high, knowledge(high), NOW, 110, CONF).parts, [0, 1, 0]); const fall = C.map((x, i) => i > 3900 ? { ...x, v: 0.00005 } : x); assert.deepEqual(aim(fall, knowledge(fall), NOW, 80, { ...CONF, cash: true }).parts.at(-1), 1); assert.equal(aim(fall, knowledge(fall), NOW, 80, CONF).parts.at(-1), 0, "without the word of the owner nothing goes into USDC");
+});
+test("the cabinet: copied by one key, USDC is off until it is asked for, an old history gives no advice", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cab-")); try {
+    let now = NOW; const file = join(dir, "c.json"), c = new Cabinet({ file, candles: () => C, now: () => now }), see = (x = c) => x.view({ POLIS: 100, ATLAS: 0 }, [0.008, 0.0001], { one: 2 }); assert.equal(see().config, null); assert.throws(() => c.set({ cash: true }), /перенеси/); assert.throws(() => c.copy({ mode: "buyer" }), /не для/);
+    c.copy({ ...CONF, cash: true, lever: 43, iso: true }); assert.equal(c.config.cash, false); assert.equal(c.config.lever, undefined); const v = see(); assert.deepEqual([v.from, v.to, v.amount], ["POLIS", "ATLAS", 50]); c.set({ cash: true }); assert.equal(new Cabinet({ file, candles: () => C, now: () => now }).config.cash, true);
+    assert.match(c.view({}, null, { one: 2 }).why, /цену/); now += 5 * 864e5; assert.match(see().why, /отстала/); assert.equal(see().from, undefined);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

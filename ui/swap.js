@@ -30,7 +30,7 @@ function drawWallet() {
   else if (!a) say(Wallet.error ? "odd" : "", Wallet.error || "Кошелёк не подключён", "Подключение только показывает боту адрес. Деньги без твоей подписи не двигаются.", "ПОДКЛЮЧИТЬ PHANTOM");
   else if (!real?.address) say("", "Подключён " + short(a.address), "Бот ещё не смотрит этот кошелёк.", "СМОТРЕТЬ ЭТОТ КОШЕЛЁК");
   else if (!same) say("odd", "В Phantom другой кошелёк: " + short(a.address), "Бот смотрит " + real.address + ". Переключи счёт в Phantom или смотри этот.", "СМОТРЕТЬ ЭТОТ КОШЕЛЁК", !real.swap?.order || real.swap.order.state === "shown");
-  else say("good", "Кошелёк подключён: " + short(a.address), "Можно готовить обмен. Подпись Phantom спросит каждый раз.", "");
+  else say("good", "Кошелёк подключён: " + short(a.address), "Запросы на подпись приходят только после твоей кнопки ниже.", "");
 }
 $("walletGo").onclick = () => { if (!phantom()) location.reload(); else if (Wallet.account && real && real.address !== short(Wallet.account.address)) askSwap({ do: "address", address: Wallet.account.address }).then(drawWallet); else connectWallet(); };
 $("walletOff").onclick = async () => { try { await phantom()?.features["standard:disconnect"]?.disconnect(); } catch { /* it forgets anyway */ } Wallet.account = null; Wallet.error = ""; drawWallet(); };
@@ -39,7 +39,7 @@ function base58(bytes) { let n = 0n, s = ""; for (const b of bytes) n = n * 256n
 const coins = (x, name) => num(x, x >= 1000 ? 0 : x >= 1 ? 2 : 6) + " " + name;
 let signing = false;
 function drawSwap(s) {
-  real = s; drawWallet();   const w = s.swap; $("swapWin").hidden = !w || !s.address; if (!w || !s.address) return; const free = s.purse || {}, o = w.order, from = $("swapFrom").value, busy = (id) => document.activeElement === $(id);
+  real = s; drawWallet(); drawCabinet(s);   const w = s.swap; $("swapWin").hidden = !w || !s.address; if (!w || !s.address) return; const free = s.purse || {}, o = w.order, from = $("swapFrom").value, busy = (id) => document.activeElement === $(id);
   $("swapFree").textContent = "Свободно на кошельке: " + ["POLIS", "ATLAS", "USDC"].map((n) => coins(free[n] || 0, n)).join(", ") + ". То, что лежит в Orca, сюда не входит."; for (const k of ["one", "day", "loss"]) if (!busy("lim-" + k)) $("lim-" + k).value = String(w.limits[k]).replace(".", ",");
   $("swapShow").disabled = w.busy || !!o && o.state !== "shown"; $("swapShow").textContent = w.busy ? "ГОТОВЛЮ…" : "ПОКАЗАТЬ ОБМЕН"; $("swapHalf").textContent = "взять всё: " + coins(free[from] || 0, from); if (w.note) $("swapMsg").textContent = w.note;
   const card = $("swapCard"); card.hidden = !o; if (o) {
@@ -49,6 +49,25 @@ function drawSwap(s) {
   const v = JSON.stringify(w.list); if ($("swapList").dataset.v === v) return; $("swapList").dataset.v = v;
   $("swapList").replaceChildren(...(w.list.length ? [box("b", "", "ЖУРНАЛ НАСТОЯЩИХ ОБМЕНОВ")] : []), ...w.list.map((x) => box("p", x.state === "done" ? "" : "bad", new Date(x.t).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + " · " + (x.state === "done" ? `отдал ${coins(x.gave, x.from)}, получил ${coins(x.got, x.to)}; обещано ${coins(x.get, x.to)} (${x.got >= x.get ? "+" : "−"}${num(Math.abs(x.got / x.get - 1) * 100, 2)}%), сеть ${num(x.sol, 6)} SOL` : `${coins(x.give, x.from)} → ${x.to}: не прошёл`))));
 }
+/* What the bot would do now with the free tokens, by the settings copied from the play account. One key does all: the exchange is
+   prepared and rehearsed, and the request goes to Phantom at once; the numbers stand on the card meanwhile. */
+const WAYNAME = { hold: "ДЕРЖИ", auto: "АВТОПИЛОТ", wide: "ШИРОКИЙ ХОД", limit: "У ПРЕДЕЛА", swing: "МЕЛКИЕ КАЧЕЛИ", range: "БОКОВИК", up: "ВВЕРХ", down: "ВНИЗ", contra: "ПРОТИВ ТОЛПЫ", break: "ПРОБОЙ", figure: "ФИГУРЫ", knife: "НОЖИ" };
+let going = false; const title = document.title;
+function drawCabinet(s) {
+  const x = s.cabinet, w = Wallet.account && s.address === short(Wallet.account.address); $("cab").hidden = !s.address; if (!x) return; const c = x.config, o = s.swap?.order, open = o && o.state !== "shown", ready = !!x.from;
+  $("cabWay").textContent = c ? `${WAYNAME[c.mode] || c.mode}, шаг ${num(c.step * 100, 0)}%, перенесено ${new Date(c.at).toLocaleDateString("ru-RU")}` : ""; $("cabCashBox").hidden = !c; if (c) $("cabCash").checked = c.cash; $("cabCopy").textContent = c ? "ПЕРЕНЕСТИ ЗАНОВО" : "ПЕРЕНЕСТИ НАСТРОЙКИ С УЧЕБНОГО"; $("cabCopy").classList.toggle("big", !c);
+  $("cabSay").textContent = !c ? "Настройки ещё не перенесены. Нажми кнопку: возьму режим и шаг из ОФЛАЙНА и скажу, что сделал бы сейчас с твоими свободными монетами." : (x.parts ? `Свободно на ${usd(x.all)}. По этим настройкам сейчас надо держать: POLIS ${num(x.parts[0] * 100, 0)}%, ATLAS ${num(x.parts[1] * 100, 0)}%${x.parts[2] ? `, USDC ${num(x.parts[2] * 100, 0)}%` : ""}. ` : "") + (ready ? `Поменять ${coins(x.amount, x.from)} (${usd(x.value)}) на ${x.to}.` + (x.rest > 0.05 ? ` Ещё ${usd(x.rest)} потом: на один обмен стоит предел.` : "") : x.why || "");
+  const go = $("cabGo"); go.hidden = !c || !ready && !open; go.disabled = going || !!open; go.textContent = open ? "ЖДУ ОТВЕТА СЕТИ…" : going ? "ГОТОВЛЮ, ЖДИ ОКНО PHANTOM…" : w ? `ПРИСЛАТЬ ЗАПРОС В PHANTOM: ${coins(x.amount || 0, x.from || "")} → ${x.to || ""}` : "СНАЧАЛА ПОДКЛЮЧИ PHANTOM"; document.title = ready && !open ? "● ЕСТЬ ОБМЕН · " + title : title;
+}
+async function request(from, to, amount) {
+  if (going || signing) return; going = true; $("cabMsg").textContent = "Готовлю обмен и репетирую в сети…"; if (real) drawCabinet(real);
+  try { if (!Wallet.account && !await connectWallet()) { $("cabMsg").textContent = Wallet.error || "Кошелёк не подключён"; return; } if (!await askSwap({ do: "swap-show", from, to, amount })) { $("cabMsg").textContent = $("swapMsg").textContent; return; } $("cabMsg").textContent = "Запрос отправлен в Phantom. Окно не видно? Нажми на его значок справа от адреса страницы."; await signSwap(); $("cabMsg").textContent = $("swapMsg").textContent; } finally { going = false; if (real) drawCabinet(real); }
+}
+$("cabGo").onclick = () => { const x = real?.cabinet; if (!(Wallet.account && real.address === short(Wallet.account.address))) { connectWallet(); return; } if (x?.from) request(x.from, x.to, x.amount); };
+$("cabCopy").onclick = async () => { if (await askSwap({ do: "cabinet-copy" })) $("cabMsg").textContent = "Перенёс режим и шаг. Продажа обеих в USDC здесь выключена, включи галочкой, если хочешь"; else $("cabMsg").textContent = $("swapMsg").textContent; };
+$("cabCash").onchange = () => askSwap({ do: "cabinet-set", cash: $("cabCash").checked });
+/* From the time machine: the settings are copied and the cabinet is opened. */
+window.toCabinet = async () => { document.querySelector("[data-place=solana]").click(); await askSwap({ do: "cabinet-copy" }); $("cabMsg").textContent = "Настройки перенесены из ОФЛАЙНА"; scrollTo(0, 0); };
 const sayWhy = (e) => /reject|denied|cancel|declin/i.test((e?.message || "") + (e?.name || "")) || e?.code === 4001;
 async function signSwap() {
   const o = real?.swap?.order; if (!o || signing) return; const w = phantom(); if (!w) { $("swapMsg").textContent = "Phantom не виден, смотри подсказку наверху"; return; }
