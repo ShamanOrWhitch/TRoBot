@@ -50,10 +50,12 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   // thin: the exchange is made worse by the small pools of today and by the fee of the net. Off, as the owner asked: it is
   // not known how deep the pools were in the years before.
   atlas: 10000, polis: 0, even: true, cash: true, thin: false,
+  // away: the part of the tokens that goes into USDC while both fall; the rest is never sold and works on between the two.
+  away: 1,
   // iso: a deal is given `stake` dollars and nothing more. There is no stop: its liquidation is the stop (the owner's way).
   iso: false, stake: 1,
   own: false, goal: 3, stop: 6, trail: 0 };
-const LIMITS = { funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 120], stake: [0.1, 10000], atlas: [0, 36e9], polis: [0, 36e7], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
+const LIMITS = { funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 120], stake: [0.1, 10000], atlas: [0, 36e9], polis: [0, 36e7], away: [0.05, 1], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
 const WORDS = { order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"], shape: ["edge", "even"] };
 
 export function cleanConfig(old, patch) {

@@ -52,3 +52,4 @@ header .plate:first-child{gap:5px}header .plate:first-child .key{flex:1 1 auto;p
 #dollars{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}#dollars[hidden]{display:none}#dollars canvas{height:230px;min-height:0;min-width:0;border-width:5px;image-rendering:auto}.couple.off #screens,.couple #screens{height:430px}@media(max-width:1000px){#dollars{grid-template-columns:1fr}}
 .sheet{color:#e8dfae;margin-top:10px}.sheet[hidden]{display:none}.sheet p{margin:4px 0 8px;color:#c9d8c8}.sheet .wide{overflow:auto;max-height:420px;margin:8px 0 14px}.sheet th{position:sticky;top:0;background:#0b2320}#account{max-height:none;white-space:pre-wrap}
 .couple #form details{display:none}#unitBox[hidden],#fundsBox[hidden]{display:none}#worthOf{margin:2px 0 8px;font-weight:700}
+#awayBox[hidden],#thinBox[hidden]{display:none}

@@ -64,16 +64,17 @@ export class Couple {
       const inside = mood(k.last, k.mean, this.inside);
       if (inside !== this.inside) {
         if (!inside) {
-          const got = this.coins[0] * P + this.coins[1] * A, sum = [this.coins[0] * P, this.coins[1] * A].filter((x) => x > 0).reduce((a, x) => a + paid(x, thin), 0); this.note({ t, kind: "out", sum, coins: [...this.coins], price: r });
-          Object.assign(this.trips.at(-1), { end: t, P2: P, A2: A, sold: [...this.coins], result: this.usd + sum }); this.usd += sum; this.spent += got - sum; this.coins = [0, 0];
+          // Only a part is sold: what is left stays in the tokens, so a sudden rise is never missed with everything.
+          const away = c.away ?? 1, sold = this.coins.map((x) => x * away), got = sold[0] * P + sold[1] * A, sum = [sold[0] * P, sold[1] * A].filter((x) => x > 0).reduce((a, x) => a + paid(x, thin), 0); this.note({ t, kind: "out", sum, coins: sold, price: r });
+          this.usd += sum; this.spent += got - sum; this.coins = away === 1 ? [0, 0] : this.coins.map((x) => x * (1 - away)); Object.assign(this.trips.at(-1), { end: t, P2: P, A2: A, sold, result: this.worth() });
         } else {
-          const all = this.usd, part = [all * share, all * (1 - share)], got = part.map((x) => x > 0 ? paid(x, thin) : 0); this.coins = [got[0] / P, got[1] / A]; this.spent += all - got[0] - got[1]; this.usd = 0; this.share = share; come = true;
-          this.trips.push({ t, P, A, money: all, coins: [...this.coins], swaps: 0 }); this.note({ t, kind: "in", sum: all, coins: [...this.coins], price: r });
+          const all = this.usd, money = this.worth(), kept = this.coins[0] + this.coins[1] > 0; if (kept) share = this.share; const part = [all * share, all * (1 - share)], got = part.map((x) => x > 0 ? paid(x, thin) : 0); this.coins = [this.coins[0] + got[0] / P, this.coins[1] + got[1] / A]; this.spent += all - got[0] - got[1]; this.usd = 0; this.share = share; come = !kept; share = asked ?? share;
+          this.trips.push({ t, P, A, money, coins: [...this.coins], swaps: 0 }); this.note({ t, kind: "in", sum: all, coins: [...this.coins], price: r });
         }
         this.inside = inside; this.exits += 1;
       }
     }
-    if (this.inside && !come && Math.abs(share - this.share) > 0.004) {
+    if (this.coins[0] + this.coins[1] > 0 && !come && Math.abs(share - this.share) > 0.004) {
       const has = this.coins[0] * P, all = has + this.coins[1] * A, move = share * all - has, sum = Math.min(Math.abs(move), move > 0 ? this.coins[1] * A : has);
       // An exchange that is smaller than what it costs is not made.
       if (sum > (thin ? COUPLE.least : 0)) {
