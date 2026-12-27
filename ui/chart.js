@@ -1,7 +1,7 @@
 "use strict";
 /* The picture: candles with prices and time, the indicators under them, and the order book with the tape beside them.
    The scale of the picture is the owner's; the candles the bot decides by are set apart, in the fine settings. */
-const Chart = { tf: 60, parts: { ma: true, figs: true, vol: true, rsi: true, cmo: false, walls: true, flow: true, cells: false }, step: 1, count: 120, off: 0, data: null, flow: null, state: null, at: null, busy: false, error: "" };
+const Chart = { tf: 60, parts: { ma: true, figs: true, vol: true, rsi: true, cmo: false, walls: true, flow: true, cells: false, poc: true }, step: 1, count: 120, off: 0, data: null, flow: null, state: null, at: null, busy: false, error: "" };
 try { const k = JSON.parse(localStorage.getItem("trobot-chart")); if (k) { if ([1, 5, 15, 60, 240, 1440].includes(k.tf)) Chart.tf = k.tf; if ([1, 5, 10, 50].includes(k.step)) Chart.step = k.step; for (const p in Chart.parts) if (typeof k.parts?.[p] === "boolean") Chart.parts[p] = k.parts[p]; } } catch { /* the first time */ }
 // rise, fall: the candles, violet and gold as the owner wants them; up, down: good and bad everywhere else.
 const COLOR = { rise: "#a866ff", fall: "#ffc62e", sell: "#ff5a36", up: "#3dff7c", down: "#ff5a36", grid: "#12302f", text: "#8fb8a8", bright: "#e8dfae", ma: "#6ff0c0", slow: "#5cc8ff", back: "#061014" };
@@ -18,6 +18,19 @@ function clockOf(t, off) { const d = new Date(t), g = off ? "getUTC" : "get"; re
 
 function sized(el) { const k = Math.min(2, devicePixelRatio || 1), W = Math.max(200, Math.round(el.clientWidth)), H = Math.max(200, Math.round(el.clientHeight)); if (el.width !== W * k || el.height !== H * k) { el.width = W * k; el.height = H * k; } const g = el.getContext("2d"); g.setTransform(k, 0, 0, k, 0, 0); g.fillStyle = COLOR.back; g.fillRect(0, 0, W, H); g.font = "700 12px Consolas,monospace"; g.textBaseline = "middle"; g.textAlign = "left"; return { g, W, H }; }
 function closedChart(text) { Chart.data = Chart.flow = null; $("side").hidden = true; const { g } = sized($("crt")); g.fillStyle = COLOR.up; g.fillText(text, 20, 28); }
+
+/* The point of control: the price at which the crowd was the busiest in the candles in sight, and the place around it where
+   seven tenths of all was done. The volume of a candle is laid evenly between its low and its high; where the history has no
+   volume, the time spent at a price is counted instead. rows: [[price from, to, sum], ...] of the clusters, when they are there. */
+function pocOf(ks, rows = null) {
+  let list = rows, time = false; if (!list) {
+    const lo = Math.min(...ks.map((k) => k[3])), hi = Math.max(...ks.map((k) => k[2])), n = 60, step = (hi - lo) / n; if (!(step > 0)) return null; time = !ks.some((k) => k[5] > 0); const sum = new Array(n).fill(0);
+    for (const k of ks) { const a = Math.max(0, Math.min(n - 1, Math.floor((k[3] - lo) / step))), b = Math.max(a, Math.min(n - 1, Math.ceil((k[2] - lo) / step) - 1)), x = (time ? 1 : k[5] * (k[2] + k[3]) / 2) / (b - a + 1); for (let i = a; i <= b; i += 1) sum[i] += x; } list = sum.map((x, i) => [lo + i * step, lo + (i + 1) * step, x]);
+  }
+  if (list.length < 3) return null; list = [...list].sort((a, b) => a[0] - b[0]); const whole = list.reduce((a, x) => a + x[2], 0); if (!(whole > 0)) return null; let top = 0; list.forEach((x, i) => { if (x[2] > list[top][2]) top = i; });
+  let a = top, b = top, got = list[top][2]; while (got < whole * 0.7 && (a > 0 || b < list.length - 1)) { const down = a > 0 ? list[a - 1][2] : -1, up = b < list.length - 1 ? list[b + 1][2] : -1; if (up >= down) got += list[b += 1][2]; else got += list[a -= 1][2]; }
+  return { price: (list[top][0] + list[top][1]) / 2, low: list[a][0], high: list[b][1], part: list[top][2] / whole, sum: list[top][2], time };
+}
 
 function paintChart(s) {
   Chart.state = s;
@@ -63,6 +76,8 @@ function paintChart(s) {
   // A candle with clusters stands aside, thin, at the left of its place.
   ks.forEach((k, i) => { const up = k[4] >= k[1]; g.fillStyle = up ? COLOR.rise : COLOR.fall; if (shown?.has(k[0])) { g.fillRect(i * w + 1 + thin / 2 - 0.5, y(k[2]), 1, Math.max(1, y(k[3]) - y(k[2]))); g.fillRect(i * w + 1, y(Math.max(k[1], k[4])), thin, Math.max(1.5, Math.abs(y(k[1]) - y(k[4])))); return; } g.fillRect(Math.round(X(i)) - (w > 6 ? 1 : 0), y(k[2]), w > 6 ? 2 : 1, Math.max(1, y(k[3]) - y(k[2]))); g.fillRect(i * w + w * 0.14, y(Math.max(k[1], k[4])), Math.max(1, w * 0.72), Math.max(1.5, Math.abs(y(k[1]) - y(k[4])))); });
   if (Chart.parts.ma) { path(ma, COLOR.ma, y); path(slow, COLOR.slow, y); }
+  // Where the crowd was: out of the clusters when they are on, else out of the candles.
+  let poc = null; if (Chart.parts.poc) { let rows = null; if (shown) { const m = new Map(), st = Chart.cells.step; for (const k of ks) for (const [q, b1, s1] of shown.get(k[0])?.[2] || []) m.set(q, (m.get(q) || 0) + b1 + s1); if (m.size > 2) rows = [...m].map(([q, x]) => [q * st, (q + 1) * st, x]); } poc = pocOf(ks, rows); if (poc) { const a = Math.max(20, y(poc.high)), b = Math.min(bottom, y(poc.low)); g.fillStyle = "#ff4fd81c"; g.fillRect(0, a, right, b - a); } }
   // The icebergs: from the moment one was noticed to its end, at its own price.
   if (Chart.parts.walls && s.tape) for (const e of s.tape.here) {
     const to = e.end || Date.now(); if (to < ks[0][0] || e.t > ks.at(-1)[0] + Chart.tf * 6e4) continue; const spot = (t) => Math.max(0, Math.min(right, (ks.findLastIndex((k) => k[0] <= t) + 0.5) * w)), a = spot(e.t), b = Math.max(a + 3, spot(to)), q = y(e.price);
@@ -79,6 +94,7 @@ function paintChart(s) {
     if (text) tags.push({ at: out ? out < 0 ? 18 : bottom - 10 : at, color, text: text + " " + price(p) + (out ? out < 0 ? " ↑" : " ↓" : "") });
   };
   if (d.lines) { line(d.lines.high, "#ff8a5c", "предел, POLIS дорогой", [10, 4]); line(d.lines.mid, "#e8dfae", "середина", [2, 4]); line(d.lines.low, "#6be3a0", "предел, POLIS дешёвый", [10, 4]); if (d.lines.store && Math.abs(d.lines.store[1] / d.lines.high - 1) > 0.005) { line(d.lines.store[1], "#37d3ff", "выше: вкинуть ATLAS", [3, 3]); line(d.lines.store[0], "#37d3ff", "ниже: вкинуть POLIS", [3, 3]); } }
+  if (poc) line(poc.price, "#ff4fd8", poc.time ? "ПОК, дольше всего здесь" : "ПОК " + brief(poc.sum) + "$", []);
   const v = s.view;
   if (Chart.parts.walls && v && !off) for (const [l, color] of [[v.walls.a, "#b8442c"], [v.walls.b, "#1f9e52"]]) for (const x of [...l].filter((p) => y(p.price) > 18 && y(p.price) < bottom).sort((p, q) => !!q.iceberg - !!p.iceberg || q.times - p.times).filter((p, i, a) => !a.slice(0, i).some((q) => Math.abs(y(q.price) - y(p.price)) < 15)).slice(0, 4)) line(x.price, color, x.iceberg ? "айсберг" : "плотн ×" + Math.round(x.times), [2, 5]);
   for (const o of s.orders) line(o.price, COLOR.ma, { TP: "цель", SL: "стоп" }[o.role] || o.role, [10, 3]);

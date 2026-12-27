@@ -14,6 +14,7 @@ import { TRADED } from "./core/engine.mjs";
 import { nameOf, read } from "./core/figures.mjs";
 import { ODDS } from "./core/odds.mjs";
 import { Collector, POOLS } from "./core/collector.mjs";
+import { Swaps, TOKENS } from "./core/swap.mjs";
 import { hoursOf, levels } from "./core/levels.mjs";
 import { MINTS, PAIR, drawn, isPair, isSymbol } from "./core/pair.mjs";
 const { ATLAS, POLIS } = MINTS;
@@ -36,7 +37,8 @@ const tape = new Recorder({ file: join(dir, "tape.json"), journal: join(dir, "ic
 const orca = new OrcaWatch({ file: join(dir, "solana.json"), journal: join(dir, "solana.jsonl") });
 // Our own collector: play money, the real pool. The middle is that of all days since 2021, from the same candles the time machine has.
 async function years() { await history.update(PAIR); const days = new Map(); for (const k of history.candles(PAIR)) days.set(Math.floor((k.t + 9e5) / 864e5), [k.c, Math.sqrt(k.c) * k.v]); return [...days].map(([d, x]) => [d, ...x]); }
-const collector = new Collector({ file: join(dir, "collector.json"), ask: (path) => orca.ask(path), past: years }), solana = () => ({ ...orca.view(), own: collector.view(), levels: rows.list });
+const collector = new Collector({ file: join(dir, "collector.json"), ask: (path) => orca.ask(path), past: years }), // A real exchange: prepared here, signed by the owner in Phantom. There is no key on this side.
+  swaps = new Swaps({ file: join(dir, "swaps.json"), orca }), solana = () => ({ ...orca.view(), swap: swaps.view(), purse: Object.fromEntries(Object.entries(TOKENS).map(([n, t]) => [n, orca.purse?.[t.mint] || 0])), own: collector.view(), levels: rows.list });
 /* Where the volumes are: what stands in the pools now, every half an hour, and what has been changed in the last months, once a day. */
 const rows = { list: null, busy: false, kept: readSafe(join(dir, "levels.json")) || { at: 0, trades: [] } };
 async function lookLevels() {
@@ -142,7 +144,7 @@ function clusters(place, q) {
 }
 /* For the picture under the chart: what the dollars were worth and what simply holding would have been. */
 const trackOf = () => { const l = worlds.offline.couple?.track || [], n = Math.ceil(l.length / 700); return l.filter((_, i) => i % n === 0 || i === l.length - 1); };
-const files = { "/ledger.js": ["ui/ledger.js", "text/javascript"], "/track.js": ["ui/track.js", "text/javascript"], "/solana.js": ["ui/solana.js", "text/javascript"], "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
+const files = { "/swap.js": ["ui/swap.js", "text/javascript"], "/ledger.js": ["ui/ledger.js", "text/javascript"], "/track.js": ["ui/track.js", "text/javascript"], "/solana.js": ["ui/solana.js", "text/javascript"], "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
 // The page is taken once, at the start: a newer page on the disk must not meet the server that is still the old one.
 for (const x of Object.values(files)) x.push(readFileSync(new URL(x[0], here), "utf8").replace("%TOKEN%", token));
 const server = createServer((q, r) => {
@@ -161,10 +163,10 @@ const server = createServer((q, r) => {
     if (q.headers["x-trobot"] !== token) return send(403, '{"error":"Обнови страницу"}');
     let text = "";
     q.on("data", (d) => { text += d; if (text.length > 4096) q.destroy(); });
-    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } const o = JSON.parse(text); if (place === "offline" && o.do === "coin") { await another(String(o.symbol || "").toUpperCase(), o.day); return send(200, JSON.stringify({ boot, ...state(place) })); } if (place === "solana") { const { do: what, address, pool, width, rule, shape, step, cash, money, id } = JSON.parse(text); if (what === "address") orca.set(address); else if (what === "look") { orca.look(); collector.look(); } else if (what === "start") await collector.start({ pool, width, rule, shape, step, cash: cash === true, money }); else if (what === "stop") collector.stop(id); else if (what === "forget") orca.forget(); else throw Error("Неизвестная команда"); return send(200, JSON.stringify(solana())); } command(place, JSON.parse(text)); send(200, JSON.stringify({ boot, ...state(place) })); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
+    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } const o = JSON.parse(text); if (place === "offline" && o.do === "coin") { await another(String(o.symbol || "").toUpperCase(), o.day); return send(200, JSON.stringify({ boot, ...state(place) })); } if (place === "solana") { const { do: what, address, pool, width, rule, shape, step, cash, money, id, from, to, amount, account, signature, sure, limits } = JSON.parse(text); let tx; if (swaps.open && (what === "address" || what === "forget")) throw Error("Сначала закончится начатый обмен"); if (what === "swap-show") await swaps.prepare({ from, to, amount }); else if (what === "swap-sign") tx = swaps.sign({ id, account }); else if (what === "swap-sent") { swaps.sent({ id, signature }); swaps.poll(); } else if (what === "swap-no") swaps.refuse({ id, sure }); else if (what === "swap-limits") swaps.setLimits(limits); else if (what === "address") orca.set(address); else if (what === "look") { orca.look(); collector.look(); } else if (what === "start") await collector.start({ pool, width, rule, shape, step, cash: cash === true, money }); else if (what === "stop") collector.stop(id); else if (what === "forget") orca.forget(); else throw Error("Неизвестная команда"); return send(200, JSON.stringify({ ...solana(), ...(tx ? { tx } : {}) })); } command(place, JSON.parse(text)); send(200, JSON.stringify({ boot, ...state(place) })); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
     return;
   }
   send(404, "{}");
 });
 server.on("error", (e) => { console.error(e.code === "EADDRINUSE" ? "TroBot уже запущен: http://127.0.0.1:" + port : e.message); process.exit(1); });
-server.listen(port, "127.0.0.1", () => { console.log("TroBot: http://127.0.0.1:" + port + "  (ОНЛАЙН и ОФЛАЙН на учебные деньги, БИРЖА после входа)"); worlds.online.run(); worlds.offline.run(); orca.run(); collector.remember().catch(() => {}).then(() => collector.look()).then(lookLevels); setInterval(() => collector.look(), 120000); setInterval(lookLevels, 1800000); worlds.online.scan(); setInterval(() => worlds.online.scan(), 600000); });
+server.listen(port, "127.0.0.1", () => { console.log("TroBot: http://127.0.0.1:" + port + "  (ОНЛАЙН и ОФЛАЙН на учебные деньги, БИРЖА после входа)"); worlds.online.run(); worlds.offline.run(); orca.run(); setInterval(() => swaps.poll(), 4000); collector.remember().catch(() => {}).then(() => collector.look()).then(lookLevels); setInterval(() => collector.look(), 120000); setInterval(lookLevels, 1800000); worlds.online.scan(); setInterval(() => worlds.online.scan(), 600000); });

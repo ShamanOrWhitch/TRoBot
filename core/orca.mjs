@@ -61,7 +61,7 @@ export class OrcaWatch {
   constructor({ file, journal, net = globalThis.fetch, pause = 1200, tries = 5, every = 600000, rest = 500 }) { const s = readSafe(file) || {}; Object.assign(this, { file, journal, net, pause, tries, every, rest, address: s.address || null, past: s.past || {}, noted: s.noted || 0, list: [], at: 0, error: null, busy: false, left: 0 }); }
   save() { writeSafe(this.file, JSON.stringify({ address: this.address, past: this.past, noted: this.noted })); }
   set(address) { const a = cleanAddress(address); if (a !== this.address) { this.forget(); this.address = a; } this.error = null; this.save(); this.look(); }
-  forget() { this.address = null; this.past = {}; this.list = []; this.fuel = null; this.at = 0; this.left = 0; this.error = null; this.turn = (this.turn || 0) + 1; this.save(); }
+  forget() { this.address = null; this.past = {}; this.list = []; this.fuel = null; this.purse = {}; this.at = 0; this.left = 0; this.error = null; this.turn = (this.turn || 0) + 1; this.save(); }
   async rpc(method, params) {
     let why = "сеть Solana молчит"; for (let i = 0; i < this.tries; i += 1) { try { const r = await this.net(RPC[i % RPC.length], { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(20000) }), j = await r.json(); if (j.result !== undefined) return j.result; why = j.error?.code === 429 ? "сеть Solana занята" : j.error?.message || why; } catch { /* once more */ } await new Promise((ok) => setTimeout(ok, this.pause * (i + 1))); }
     throw Error(why);
@@ -77,9 +77,9 @@ export class OrcaWatch {
   async ask(path) { const r = await this.net(ORCA + path, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw Error("Orca не отвечает"); return (await r.json()).data; }
   async accounts(keys) { return keys.length ? (await this.rpc("getMultipleAccounts", [keys, { encoding: "base64" }])).value.map((v) => v && Buffer.from(v.data[0], "base64")) : []; }
   async read() {
-    const mints = [], cells = [];
-    for (const programId of TOKENS) for (const a of (await this.rpc("getTokenAccountsByOwner", [this.address, { programId }, { encoding: "jsonParsed" }])).value) { const i = a.account.data.parsed.info; cells.push({ lamports: a.account.lamports, amount: i.tokenAmount.amount }); if (i.tokenAmount.decimals === 0 && i.tokenAmount.amount === "1") mints.push(i.mint); }
-    this.cells = cells;
+    const mints = [], cells = [], purse = {};
+    for (const programId of TOKENS) for (const a of (await this.rpc("getTokenAccountsByOwner", [this.address, { programId }, { encoding: "jsonParsed" }])).value) { const i = a.account.data.parsed.info; cells.push({ lamports: a.account.lamports, amount: i.tokenAmount.amount }); purse[i.mint] = (purse[i.mint] || 0) + Number(i.tokenAmount.uiAmountString || 0); if (i.tokenAmount.decimals === 0 && i.tokenAmount.amount === "1") mints.push(i.mint); }
+    this.cells = cells; this.purse = purse;
     const found = []; for (let k = 0; k < mints.length; k += 100) (await this.accounts(mints.slice(k, k + 100).map(positionOf))).forEach((b) => { if (b?.length >= 216) found.push(readPosition(b)); });
     const pools = new Map(), prices = new Map(); for (const p of found) if (!pools.has(p.pool)) pools.set(p.pool, await this.ask("/pools/" + p.pool));
     for (const q of pools.values()) for (const t of [q.tokenA.address, q.tokenB.address]) if (!prices.has(t)) prices.set(t, Number((await this.ask("/tokens/" + t).catch(() => null))?.priceUsdc) || null);
