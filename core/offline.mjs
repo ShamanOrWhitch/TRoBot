@@ -1,7 +1,7 @@
 import { Purse } from "./purse.mjs";
 import { BASE } from "./history.mjs";
 import { MANY } from "./engine.mjs";
-import { Couple, WAYS, compare, knowledge, live, runsOf } from "./couple.mjs";
+import { Couple, WAYS, compare, knowledge, linesOf, live, runsOf } from "./couple.mjs";
 import { isPair, isSymbol } from "./pair.mjs";
 import { Replay, prepare } from "./replay.mjs";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DAY = 864e5;
@@ -19,7 +19,7 @@ export class Offline {
   first(symbol = this.purse.c.symbol) { return isPair(symbol) ? Date.UTC(2021, 11, 8) : Date.UTC(2022, 11, 20); }
   get seen() { const p = this.purse; return MANY.includes(p.c.mode) ? p.coins : [p.c.symbol]; }
   priceAt(symbol, t) { const c = this.data.get(symbol + this.purse.c.tf)?.candles; if (!c?.length) return null; let lo = 0, hi = c.length; while (lo < hi) { const m = lo + hi >> 1; if (c[m].t < t) lo = m + 1; else hi = m; } return c[Math.min(lo, c.length - 1)].c; }
-  key() { if (this.couple) { const { mode, sense, shape, step, cash, thin, away, fee, mark, take, give, spit, jump } = this.purse.c; return JSON.stringify([mode, sense, shape, step, cash, thin, away, fee, mark, mark ? [take, give, spit, jump] : 0]); } const { mode, lever, smart, save, sense, shape, step, iso, stake, tf, risk } = this.purse.c; return JSON.stringify([mode, lever, smart, save, iso ? stake : 0, this.couple ? this.purse.c.cash : 0, mode === "wide" ? step : 0, mode === "auto" || mode === "figure" ? sense : 0, mode === "wide" ? shape : 0, mode === "figure" ? risk : 0, tf, this.seen]); }
+  key() { if (this.couple) { const { mode, sense, shape, step, cash, thin, away, fee, mark, take, give, spit, jump } = this.purse.c; return JSON.stringify([mode, sense, shape, step, cash, thin, away, fee, mark, mark ? [take, give, spit, jump] : 0, take === "coins" ? [this.purse.c.line, this.purse.c.low, this.purse.c.high, this.purse.c.swap, this.purse.c.when] : 0]); } const { mode, lever, smart, save, sense, shape, step, iso, stake, tf, risk } = this.purse.c; return JSON.stringify([mode, lever, smart, save, iso ? stake : 0, this.couple ? this.purse.c.cash : 0, mode === "wide" ? step : 0, mode === "auto" || mode === "figure" ? sense : 0, mode === "wide" ? shape : 0, mode === "figure" ? risk : 0, tf, this.seen]); }
   begin() { const { lever, save, shape, step, iso, stake } = this.purse.c, mode = this.purse.c.mode; this.trial = { key: this.key(), mode, lever, save, shape, step, iso, stake, coins: [...this.seen], from: this.now, start: this.equity, top: this.equity, fall: 0, day: 0, mixed: false }; }
   // Once a day of the history: the deepest fall on the way.
   follow() { const t = this.trial; if (!t) return; const day = Math.floor(this.now / DAY); if (day === t.day) return; t.day = day; const e = this.equity; t.top = Math.max(t.top, e); t.fall = Math.max(t.fall, 1 - e / t.top); }
@@ -40,14 +40,14 @@ export class Offline {
     if (!C[i]) return false; this.ci = i + 1; this.now = C[i].t + BASE; live(this.couple, C, i, d.knows, this.purse.c); return true;
   }
   /** By hand, at the last price. */
-  payNow() { const w = this.couple, c = this.purse.c; if (!w?.begun) throw Error("Сначала СТАРТ"); const farm = c.take === "farm", sum = farm ? w.farmed * c.spit : Math.min(c.give, w.worth()); if (!(sum > 0.01)) throw Error(farm ? "Пока ничего не нафармлено" : "Забирать нечего"); w.pay(this.now, sum, c.thin); if (farm) w.rebase(); }
+  payNow() { const w = this.couple, c = this.purse.c; if (!w?.begun) throw Error("Сначала СТАРТ"); if (c.take === "coins") { if (!(w.kept > 0)) throw Error("Запас пустой"); const mid = this.runs.lines?.mid; if (!mid) throw Error("Середина ещё не известна"); if (!w.put(this.now, w.price[0] / w.price[1] >= mid ? 1 : -1, c.swap, c.thin)) throw Error("Дешёвой монеты в запасе нет"); return; } const farm = c.take === "farm", sum = farm ? w.farmed * c.spit : Math.min(c.give, w.worth()); if (!(sum > 0.01)) throw Error(farm ? "Пока ничего не нафармлено" : "Забирать нечего"); w.pay(this.now, sum, c.thin); if (farm) w.rebase(); }
   /** Every way of the pair from one day to the last one: nothing of the run that goes on is touched. */
-  contest(day) { if (!this.couple) throw Error("Это для пары POLIS/ATLAS"); const d = this.source(), t = Math.max(this.first(), Date.parse(day + "T00:00:00Z") || 0); d.knows ||= knowledge(d.candles); this.table = { from: t, atlas: this.purse.c.atlas, polis: this.purse.c.polis, step: this.purse.c.step, shape: this.purse.c.shape, sense: this.purse.c.sense, thin: this.purse.c.thin, away: this.purse.c.away, rules: JSON.stringify([this.purse.c.mark, this.purse.c.take, this.purse.c.give, this.purse.c.spit, this.purse.c.jump, this.purse.c.fee]), fee: this.purse.c.fee, list: compare(d.candles, d.knows, t, this.purse.c) }; }
+  contest(day) { if (!this.couple) throw Error("Это для пары POLIS/ATLAS"); const d = this.source(), t = Math.max(this.first(), Date.parse(day + "T00:00:00Z") || 0); d.knows ||= knowledge(d.candles); this.table = { from: t, atlas: this.purse.c.atlas, polis: this.purse.c.polis, step: this.purse.c.step, shape: this.purse.c.shape, sense: this.purse.c.sense, thin: this.purse.c.thin, away: this.purse.c.away, rules: JSON.stringify([this.purse.c.mark, this.purse.c.take, this.purse.c.give, this.purse.c.spit, this.purse.c.jump, this.purse.c.fee, this.purse.c.line, this.purse.c.low, this.purse.c.high, this.purse.c.swap, this.purse.c.when]), fee: this.purse.c.fee, list: compare(d.candles, d.knows, t, this.purse.c) }; }
   /** The prices at which the run would begin on the day that is chosen: so the sum is known in dollars before START. */
   get quote() { try { const C = this.source().candles; let lo = 0, hi = C.length - 1; while (lo < hi) { const m = lo + hi >> 1; if (C[m].t + BASE <= this.now) lo = m + 1; else hi = m; } const k = C[lo]; const z = C.at(-1); return { t: k.t + BASE, P: k.c * k.v, A: k.v, today: [z.c * z.v, z.v] }; } catch { return null; } }
   get put() { const c = this.purse.c, q = this.quote; return q ? c.atlas * q.A + c.polis * q.P : 0; }
-  get runs() { const d = this.source(); d.knows ||= knowledge(d.candles); return runsOf(d.knows, this.now); }
-  get equity() { return this.couple ? this.couple.begun ? this.couple.worth() + this.couple.box : this.put : this.purse.equity(); }
+  get runs() { const d = this.source(); d.knows ||= knowledge(d.candles); const r = runsOf(d.knows, this.now), c = this.purse.c; if (c.take === "coins" && r.lines) r.lines.store = linesOf(r.lines.mid, c); return r; }
+  get equity() { return this.couple ? this.couple.begun ? this.couple.total + this.couple.box : this.put : this.purse.equity(); }
   /** Another coin: a new run with it alone, from the same day when it was there already. */
   pick(symbol, day) { if (!isSymbol(symbol)) throw Error("Нет такой монеты"); const old = this.purse;
     // A coin of the basket is only looked at: the run of the whole basket goes on.

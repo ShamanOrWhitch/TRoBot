@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { plan, DEFAULTS, Engine } from "../core/engine.mjs";
 import { PaperBroker } from "../core/paper.mjs";
 import { cleanConfig } from "../core/engine.mjs";
-import { Couple, LIMIT, WAYS, compare, knowledge, live, paid, runsOf } from "../core/couple.mjs";
+import { Couple, LIMIT, WAYS, compare, knowledge, linesOf, live, paid, runsOf } from "../core/couple.mjs";
 import { ladderOf, levelAt, middles, shareAt } from "../core/wide.mjs";
 import { History } from "../core/history.mjs";
 import { Offline } from "../core/offline.mjs";
@@ -67,6 +67,15 @@ test("the harvest: only what the exchanges brought is shared, a rise or a fall o
   w.step(DAY, 80, 1, calm, c); assert.equal(w.pays.length, 0, "ten times dearer, and nothing was farmed"); near(w.farmed, 0, 1e-9); w.step(DAY * 2, 80, 0.5, { ...calm, ratio: 160 }, { ...c, mark: 0 }); w.step(DAY * 3, 80, 1, { ...calm, ratio: 79.9 }, { ...c, mark: 0 }); const got = w.farmed, before = w.worth(); assert.ok(got > 10, "there and back: " + got);
   w.step(DAY * 4, 80, 1, calm, { ...c, jump: 0.3 }); assert.equal(w.pays.length, 0, "it waits for a jump"); w.step(DAY * 5, 80, 1, { ...calm, index: 1.31 }, { ...c, jump: 0.3 }); assert.equal(w.pays.length, 1); near(w.worth(), before - got / 2, 1e-9); near(w.box, got / 2 * 0.997, 1e-9); near(w.farmed, 0, 1e-9, "the other half is work now"); w.step(DAY * 6, 80, 1, { ...calm, index: 2 }, c); assert.equal(w.pays.length, 1);
   near(new Couple(w.save()).farmed, 0, 1e-9); const s = {}; assert.equal(WAYS.swing({ ratio: 88.5, close: 80 }, s, { step: 0.05 }), 0.3); assert.equal(WAYS.swing({ ratio: 80, close: 80 }, s, { step: 0.05 }), 0.5); assert.equal(cleanConfig({ symbol: "XRPUSDT" }, { mode: "swing" }).mode, "auto"); assert.equal(cleanConfig({}, {}).fee, 0.01);
+});
+test("the store: the harvest lies in the two tokens, and beyond the line the cheap one goes to work; nothing is lost on the way", () => {
+  const calm = { n: 1, mid: 80, last: 1, mean: 1, index: 1, ratio: 80, three: 80 }, c = { mode: "hold", cash: false, shape: "even", step: 0.05, take: "coins", mark: 1, spit: 1, fee: 0.003, line: 1.3, swap: false, when: "line" }, make = (more) => { const w = new Couple(); w.begin(0, 8, 0.1, { atlas: 100, polis: 1.25, fee: 0.003 }); w.coins = [1.5, 120]; w.step(DAY, 8, 0.1, calm, { ...c, ...more }); return w; };
+  const w = make({}); near(w.store[0], 0.25, 1e-9); near(w.store[1], 20, 1e-9, "as they are, without an exchange"); near(w.total, 24, 1e-9); near(w.farmed, 0, 1e-9); assert.equal(w.puts.length, 0); w.step(DAY * 2, 11, 0.1, { ...calm, ratio: 103, three: 100 }, c); assert.equal(w.puts.length, 0, "not at the line yet");
+  w.step(DAY * 3, 11, 0.1, { ...calm, ratio: 105, three: 100 }, c); assert.deepEqual(w.puts.map((x) => x.side), [1]); near(w.store[1], 0, 1e-9, "ATLAS is cheap: all of it goes in"); assert.ok(w.store[0] > 0.2, "the dear one waits for the other line"); near(w.farmed, 0, 1e-9, "what was put in is not a harvest"); w.step(DAY * 4, 5, 0.1, { ...calm, ratio: 55, three: 56 }, c); assert.deepEqual(w.puts.map((x) => x.side), [1, -1]); near(w.kept, 0, 1e-9);
+  const s = make({ swap: true }), all = s.total; s.step(DAY * 2, 8, 0.1, { ...calm, ratio: 105 }, { ...c, swap: true }); near(s.kept, 0, 1e-9); near(s.total, all - 0.25 * 8 * 0.003, 1e-9, "only the fee of the exchange"); const b = make({ when: "wait" }); b.step(DAY * 2, 8, 0.1, { ...calm, ratio: 105, three: 100 }, { ...c, when: "wait" }); assert.equal(b.puts.length, 0); b.step(DAY * 3, 8, 0.1, { ...calm, ratio: 130, three: 100 }, { ...c, when: "wait" }); assert.equal(b.puts.length, 1);
+  const p = make({}); p.step(DAY * 2, 8, 0.1, { ...calm, ratio: 92, three: 70 }, c); assert.equal(p.puts.length, 0); p.step(DAY * 3, 8, 0.1, { ...calm, ratio: 92, three: 70 }, { ...c, when: "both" }); assert.deepEqual(p.puts.map((x) => x.side), [1], "a peak inside the way");
+  assert.deepEqual(linesOf(80, { line: 0, low: 67.4, high: 94 }), [67.4, 94]); near(new Couple(make({}).save()).total, 24, 1e-9); assert.throws(() => cleanConfig({}, { low: 100, high: 90 }), /Нижняя линия/);
+  const u = make({}); u.usd = u.worth(); u.coins = [0, 0]; const before = u.total; u.put(DAY, 1, false); near(u.total, before, 1e-9, "while it waits in USDC the store can go in too"); assert.ok(Number.isFinite(u.farmed) && Number.isFinite(u.share));
 });
 test("only a part goes into USDC: the rest stays in the tokens and works on, and a sudden rise is not missed with all", () => {
   const calm = { n: 1, mid: 80, last: 1, mean: 1, ratio: 80 }, c = { mode: "wide", cash: true, shape: "even", step: 0.05, away: 0.5 }, make = (away) => { const w = new Couple(); w.begin(0, 8, 0.1, { atlas: 200 }); w.step(DAY, 8, 0.1, { ...calm, last: 0.9 }, { ...c, away }); return w; };

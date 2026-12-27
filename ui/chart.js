@@ -68,7 +68,7 @@ function paintChart(s) {
     const to = e.end || Date.now(); if (to < ks[0][0] || e.t > ks.at(-1)[0] + Chart.tf * 6e4) continue; const spot = (t) => Math.max(0, Math.min(right, (ks.findLastIndex((k) => k[0] <= t) + 0.5) * w)), a = spot(e.t), b = Math.max(a + 3, spot(to)), q = y(e.price);
     g.fillStyle = e.side > 0 ? "#7de8ff" : "#ffb3e6"; g.fillRect(a, q - 1.5, b - a, 3); g.beginPath(); g.moveTo(a, q - 6); g.lineTo(a + 6, q); g.lineTo(a, q + 6); g.lineTo(a - 6, q); g.closePath(); g.fill(); g.strokeStyle = "#000"; g.stroke();
   }
-  if (d.runs) paintRuns(g, { d, ks, y, w, bottom }); paintSigns(g, { d, ks, w, right, bottom });
+  if (d.runs) paintRuns(g, { d, ks, y, w, bottom }); paintSigns(g, { d, ks, w, right, bottom }); paintPuts(g, { s, ks, y, w, right, bottom });
   if (Chart.parts.figs && d.ways) paintEyes(g, { d, ks, X, y, w, right, bottom });
   // What the bot has done: a triangle at its candle.
   for (const f of s.fills) if (f.symbol === s.config.symbol) { const i = ks.findIndex((k, j) => f.time >= k[0] && (j === ks.length - 1 ? f.time < k[0] + Chart.tf * 6e4 : f.time < ks[j + 1][0])); if (i < 0) continue; const up = f.side === "Buy", py = y(f.price), q = up ? 1 : -1; g.fillStyle = up ? "#fff" : COLOR.sell; g.strokeStyle = "#000"; g.beginPath(); g.moveTo(X(i), py); g.lineTo(X(i) - 6, py + 11 * q); g.lineTo(X(i) + 6, py + 11 * q); g.closePath(); g.fill(); g.stroke(); }
@@ -78,7 +78,7 @@ function paintChart(s) {
     const at = y(p), out = at < 18 ? -1 : at > bottom - 4 ? 1 : 0; if (!out) { g.strokeStyle = color; g.setLineDash(dash); g.beginPath(); g.moveTo(0, at); g.lineTo(right, at); g.stroke(); g.setLineDash([]); }
     if (text) tags.push({ at: out ? out < 0 ? 18 : bottom - 10 : at, color, text: text + " " + price(p) + (out ? out < 0 ? " ↑" : " ↓" : "") });
   };
-  if (d.lines) { line(d.lines.high, "#ff8a5c", "предел, POLIS дорогой", [10, 4]); line(d.lines.mid, "#e8dfae", "середина", [2, 4]); line(d.lines.low, "#6be3a0", "предел, POLIS дешёвый", [10, 4]); }
+  if (d.lines) { line(d.lines.high, "#ff8a5c", "предел, POLIS дорогой", [10, 4]); line(d.lines.mid, "#e8dfae", "середина", [2, 4]); line(d.lines.low, "#6be3a0", "предел, POLIS дешёвый", [10, 4]); if (d.lines.store && Math.abs(d.lines.store[1] / d.lines.high - 1) > 0.005) { line(d.lines.store[1], "#37d3ff", "выше: вкинуть ATLAS", [3, 3]); line(d.lines.store[0], "#37d3ff", "ниже: вкинуть POLIS", [3, 3]); } }
   const v = s.view;
   if (Chart.parts.walls && v && !off) for (const [l, color] of [[v.walls.a, "#b8442c"], [v.walls.b, "#1f9e52"]]) for (const x of [...l].filter((p) => y(p.price) > 18 && y(p.price) < bottom).sort((p, q) => !!q.iceberg - !!p.iceberg || q.times - p.times).filter((p, i, a) => !a.slice(0, i).some((q) => Math.abs(y(q.price) - y(p.price)) < 15)).slice(0, 4)) line(x.price, color, x.iceberg ? "айсберг" : "плотн ×" + Math.round(x.times), [2, 5]);
   for (const o of s.orders) line(o.price, COLOR.ma, { TP: "цель", SL: "стоп" }[o.role] || o.role, [10, 3]);
@@ -143,6 +143,10 @@ function paintRuns(g, { d, ks, y, w, bottom }) {
     const text = (r.way > 0 ? "ATLAS → POLIS +" : "POLIS → ATLAS −") + num(Math.abs(r.q / r.p - 1) * 100, 0) + "%, " + Math.round((r.b - r.a) / 864e5) + " дн" + (r.over ? "" : ", идёт"), wide = g.measureText(text).width + 8, x = Math.max(2, Math.min(end - wide, (Math.max(0, a) + Math.min(end, b)) / 2 - wide / 2)); if (b - a < wide * 0.55) continue;
     const at = Math.max(34, Math.min(bottom - 30, (p + q) / 2)); g.fillStyle = "#061014dd"; g.fillRect(x, at - 8, wide, 16); g.fillStyle = color; g.fillText(text, x + 4, at);
   }
+}
+/* Where the store was thrown in: a blue gem and what it was. */
+function paintPuts(g, { s, ks, y, w, right, bottom }) {
+  let was = -99; for (const e of s.couple?.puts || []) { if (e.t < ks[0][0] || e.t > ks.at(-1)[0] + Chart.tf * 6e4) continue; const x = Math.max(8, Math.min(right - 8, (e.t - ks[0][0]) / (Chart.tf * 6e4) * w)), at = Math.max(64, Math.min(bottom - 40, y(e.price))); g.fillStyle = "#37d3ff"; g.strokeStyle = "#000"; g.beginPath(); g.moveTo(x, at - 8); g.lineTo(x + 7, at); g.lineTo(x, at + 8); g.lineTo(x - 7, at); g.closePath(); g.fill(); g.stroke(); if (x - was < 92) continue; was = x; const text = "+ запас " + (e.side > 0 ? "ATLAS" : "POLIS"), wide = g.measureText(text).width + 6, tx = Math.max(2, Math.min(right - wide, x - wide / 2)); g.fillStyle = "#061014dd"; g.fillRect(tx, at + 11, wide, 15); g.fillStyle = "#37d3ff"; g.fillText(text, tx + 3, at + 19); }
 }
 /* A palm at the foot where it is time to go up, a storm cloud at the top where it is time to go down. For the pair these are
    its limits: a palm - POLIS is cheap, a cloud - POLIS is dear. For the others - the beginning of a way. */

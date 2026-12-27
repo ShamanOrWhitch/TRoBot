@@ -56,19 +56,24 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   // "sum" - all that works has reached the mark, `give` dollars go; "farm" - what was farmed has reached it, the part `spit`
   // of it goes and the rest is added to the work. jump: it waits until both have jumped so far above their mean, 0 - at once.
   mark: 0, take: "farm", give: 50, spit: 0.5, jump: 0,
+  // take "coins": the harvest is laid aside in the two tokens, as Orca gives it, and thrown into the trading when the price is
+  // out of its usual way. line: so many times from the middle, 0 - the owner's own lines low and high; swap: the dear token
+  // of the store is exchanged for the cheap one, else only the cheap one goes in; when: "line" - beyond the line; "wait" - beyond it and only
+  // on a peak of activity, a move of a fifth in three days; "both" - beyond it, and on each peak inside the way too.
+  line: 1.3, low: 67.4, high: 94, swap: true, when: "line",
   // fee: what one exchange between the two takes. On 27.12.2026 it was 0.1-0.3% for $3-25 and 1-2% for $250.
   fee: 0.01,
   // iso: a deal is given `stake` dollars and nothing more. There is no stop: its liquidation is the stop (the owner's way).
   iso: false, stake: 1,
   own: false, goal: 3, stop: 6, trail: 0 };
-const LIMITS = { funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 120], stake: [0.1, 10000], atlas: [0, 36e9], polis: [0, 36e7], away: [0.05, 1], mark: [0, 1e9], spit: [0.05, 1], give: [1, 1e9], jump: [0, 1], fee: [0, 0.05], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
-const WORDS = { order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"], shape: ["edge", "even"], take: ["sum", "farm"] };
+const LIMITS = { funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 120], stake: [0.1, 10000], atlas: [0, 36e9], polis: [0, 36e7], away: [0.05, 1], mark: [0, 1e9], spit: [0.05, 1], give: [1, 1e9], jump: [0, 1], line: [0, 3], low: [1, 1000], high: [1, 1000], fee: [0, 0.05], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
+const WORDS = { order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"], shape: ["edge", "even"], take: ["sum", "farm", "coins"], when: ["line", "wait", "both"] };
 
 export function cleanConfig(old, patch) {
   const c = { ...DEFAULTS, ...old };
   for (const k of Object.keys(c)) if (!(k in DEFAULTS)) delete c[k];
   for (const [k, v] of Object.entries(patch || {})) {
-    if (k === "running" || k === "own" || k === "shorts" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin") c[k] = v === true;
+    if (k === "running" || k === "own" || k === "shorts" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap") c[k] = v === true;
     else if (WORDS[k]) { if (WORDS[k].includes(v)) c[k] = v; }
     else if (k === "tf") { if ([15, 60, 240].includes(Number(v))) c.tf = Number(v); }
     else if (k === "symbol") { if (isSymbol(v)) c.symbol = v; }
@@ -77,6 +82,7 @@ export function cleanConfig(old, patch) {
   }
   if (!(c.atlas + c.polis > 0)) throw Error("Введи, сколько ATLAS или POLIS");
   if ((c.mode === "limit" || c.mode === "swing") && !isPair(c.symbol)) c.mode = "auto";   // only the pair always comes back to its middle
+  if (!(c.low < c.high)) throw Error("Нижняя линия должна быть меньше верхней");
   if (!c.iso) c.lever = Math.min(10, c.lever);
   if (c.min && c.max && c.min >= c.max) throw Error("Нижняя граница должна быть меньше верхней");
   return c;
