@@ -44,8 +44,8 @@ async function years() { await history.update(PAIR); people.each((r) => r.cabine
 const collector = new Collector({ file: join(dir, "collector.json"), ask: (path) => orca.ask(path), past: years }), rate = { usd: null, sol: null, at: 0 };
 async function lookRate() { try { const [p, a, s] = (await Promise.all([TOKENS.POLIS.mint, TOKENS.ATLAS.mint, "So11111111111111111111111111111111111111112"].map((m) => orca.ask("/tokens/" + m)))).map((x) => Number(x?.priceUsdc)); if (p > 0 && a > 0 && s > 0) Object.assign(rate, { usd: [p, a], sol: s, at: Date.now() }); } catch { /* the last one stays, with its age */ } }
 // Real money: each person has a room of his own behind his own login.
-const common = { candles: () => history.candles(PAIR), rate: () => (rate.usd ? rate : null), play: () => worlds.offline.purse.c }, people = new People({ dir, room: (d) => new Room({ dir: d, common, seal, unseal }) });
-const solana = (who) => who ? { ...who.room.view(), who: who.name, own: collector.view(), levels: rows.list } : { place: "solana", door: people.door() };
+const common = { candles: () => history.candles(PAIR), rate: () => (rate.usd ? rate : null), play: () => worlds.offline.purse.c, get boot() { return boot; } }, people = new People({ dir, room: (d) => new Room({ dir: d, common, seal, unseal }) });
+const solana = (who) => who ? { ...who.room.view(), who: who.name, own: collector.view(), levels: rows.list } : { place: "solana", boot, door: people.door() };
 async function personal(o, header) {
   const what = String(o.do || ""); if (what === "make" || what === "enter") { const t = await people[what](o.name, o.password, o.keep === true); return { ...solana(people.who(t)), session: t }; } if (what === "leave") { people.leave(header); return solana(null); }
   const who = people.who(header); if (!who) return solana(null); if (what === "password") { await people.password(who.id, o.old, o.fresh); return solana(null); }

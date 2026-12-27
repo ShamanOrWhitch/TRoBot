@@ -12,7 +12,7 @@ export class Room {
   }
   run() { if (this.going) return; this.going = true; this.orca.run(); this.robot.run(); this.clock = setInterval(() => this.swaps.poll(), 4000); }
   get purse() { return Object.fromEntries(Object.entries(TOKENS).map(([n, t]) => [n, this.orca.purse?.[t.mint] || 0])); }
-  view() { const purse = this.purse; return { ...this.orca.view(), robot: this.robot.view(), stay: STAY, swap: this.swaps.view(), cabinet: this.orca.address ? this.cabinet.view(purse, this.common.rate()?.usd, this.swaps.limits) : null, purse }; }
+  view() { const purse = this.purse; return { ...this.orca.view(), boot: this.common.boot, robot: this.robot.view(), stay: STAY, swap: this.swaps.view(), cabinet: this.orca.address ? this.cabinet.view(purse, this.common.rate()?.usd, this.swaps.limits) : null, purse }; }
   /** Returns what the page has to be given beside the view: a record to sign, or the spare key. */
   async command(o) {
     const { do: what, id } = o, { orca, swaps, cabinet, robot } = this; if (swaps.open && (what === "address" || what === "forget")) throw Error("Сначала закончится начатый обмен"); if (what.startsWith("robot-") && robot.broken) throw Error(robot.broken);
