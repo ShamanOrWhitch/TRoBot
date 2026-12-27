@@ -1,9 +1,8 @@
 import { Purse } from "./purse.mjs";
 import { BASE } from "./history.mjs";
 import { MANY } from "./engine.mjs";
-import { Couple, knowledge } from "./couple.mjs";
+import { Couple, WAYS, compare, knowledge, live } from "./couple.mjs";
 import { isPair, isSymbol } from "./pair.mjs";
-import { middles } from "./wide.mjs";
 import { Replay, prepare } from "./replay.mjs";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DAY = 864e5;
 /* The same purse and the same switch on the history of this disk, without the net. now: the day of the history it lives in,
@@ -12,7 +11,7 @@ export class Offline {
   // tries: { list, save }: how every run of the owner has ended, so that they can be compared.
   constructor(history, saved, log, save, tries = { list: [], save() {} }) {
     Object.assign(this, { tries, trial: saved?.trial || null, history, save, log, error: null, lives: new Map(), data: new Map(), coins: [], leaders: [], speed: clamp(saved?.speed, 1), now: Number(saved?.now) || Date.UTC(2025, 6, 1) });
-    this.purse = new Purse(saved, log, { levels: "chart" }); this.couple = isPair(this.purse.c.symbol) ? new Couple(saved?.couple) : null;
+    this.purse = new Purse(saved, log, { levels: "chart" }); this.couple = isPair(this.purse.c.symbol) ? new Couple(saved?.couple?.trips ? saved.couple : null) : null;
   }
   state() { return { ...this.purse.save(), now: this.now, speed: this.speed, trial: this.trial, couple: this.couple?.save() }; }
   // The pair is older than the candles of Bybit here; a wide way needs three months to know the usual price.
@@ -28,24 +27,25 @@ export class Offline {
     const half = this.couple ? this.couple.hold() / this.couple.dollars : t.mode === "wide" && one?.born ? 0.5 + 0.5 * ways[0] : null;
     this.tries.list.push({ at: Date.now(), mode: t.mode, lever: t.lever, save: t.save, shape: t.shape, step: t.step, iso: t.iso, stake: t.stake, coins: t.coins, from: t.from, to: this.now, start: t.start, end: this.equity, ...(this.couple ? { times: this.couple.worth() / this.couple.hold(), cash: this.way.cash } : {}), fall: t.fall, hold: half ?? (ways.length ? ways.reduce((a, x) => a + x, 0) / ways.length : null), mixed: t.mixed, why }); this.tries.list.splice(0, Math.max(0, this.tries.list.length - 300)); this.tries.save();
   }
-  // The way of the pair. The grid and stepping aside into dollars; HOLD does neither, the AUTOPILOT only steps aside.
-  get way() { const c = this.purse.c; return { grid: c.mode === "wide" || c.mode === "range", cash: c.cash && c.mode !== "hold", shape: c.shape, step: c.step }; }
+  // Whether the pair may sit in USDC. HOLD never does.
+  get way() { const c = this.purse.c; return { cash: c.cash && c.mode !== "hold" }; }
   // The coin may have been changed in the settings and not by the list.
   match() { const pair = isPair(this.purse.c.symbol); if (pair !== !!this.couple) { this.finish("прервана"); this.couple = pair ? new Couple() : null; this.ci = 0; if (pair) this.now = Math.max(this.now, this.first()); this.lives.clear(); } }
   // The prices of the pair are read before START too: without them the picture is empty (27.12.2026, the owner: "the chart does not load").
   source() { const s = this.purse.c.symbol; return this.data.get(s + this.purse.c.tf) || (() => { const c = this.history.candles(s); if (!(c[0]?.v > 0)) throw Error("Нажми ОБНОВИТЬ ИСТОРИЮ: нужны цены в долларах"); const x = prepare(c, this.purse.c.tf); this.data.set(s + this.purse.c.tf, x); return x; })(); }
   stepPair() {
-    const d = this.source(), C = d.candles; d.knows ||= knowledge(C, middles);
+    const d = this.source(), C = d.candles; d.knows ||= knowledge(C);
     let i = this.ci ?? 0; if (!(C[i] && C[i].t + BASE > this.now && (!i || C[i - 1].t + BASE <= this.now))) { let lo = 0, hi = C.length; while (lo < hi) { const m = lo + hi >> 1; if (C[m].t + BASE <= this.now) lo = m + 1; else hi = m; } i = lo; }
-    const k = C[i]; if (!k) return false; this.ci = i + 1; this.now = k.t + BASE; const A = k.v, P = k.c * A, w = this.couple;
-    if (!w.begun) w.begin(this.now, P, A, this.purse.c.dollars); else w.step(this.now, P, A, { ...d.knows(this.now, Math.round(200 * 0.1 ** this.purse.c.sense)), ratio: C[i - 1].c }, this.way); return true;
+    if (!C[i]) return false; this.ci = i + 1; this.now = C[i].t + BASE; live(this.couple, C, i, d.knows, this.purse.c); return true;
   }
+  /** Every way of the pair from one day to the last one: nothing of the run that goes on is touched. */
+  contest(day) { if (!this.couple) throw Error("Это для пары POLIS/ATLAS"); const d = this.source(), t = Math.max(this.first(), Date.parse(day + "T00:00:00Z") || 0); d.knows ||= knowledge(d.candles); this.table = { from: t, dollars: this.purse.c.dollars, step: this.purse.c.step, shape: this.purse.c.shape, sense: this.purse.c.sense, list: compare(d.candles, d.knows, t, this.purse.c) }; }
   get equity() { return this.couple ? this.couple.begun ? this.couple.worth() : this.purse.c.dollars : this.purse.equity(); }
   /** Another coin: a new run with it alone, from the same day when it was there already. */
   pick(symbol, day) { if (!isSymbol(symbol)) throw Error("Нет такой монеты"); const old = this.purse;
     // A coin of the basket is only looked at: the run of the whole basket goes on.
     if (MANY.includes(old.c.mode) && old.coins.includes(symbol)) { old.set({ symbol }); return; }
-    this.finish("прервана"); const c = this.purse.c, t = Math.max(this.first(symbol), Date.parse(day + "T00:00:00Z") || 0); this.couple = isPair(symbol) ? new Couple() : null; this.ci = 0; this.purse = new Purse({ config: { ...c, symbol, ...(isPair(symbol) && !["wide", "range", "hold", "auto"].includes(c.mode) ? { mode: "wide" } : {}) }, coins: !MANY.includes(c.mode) && old.coins.includes(symbol) ? old.coins : [symbol] }, this.log, { levels: "chart" }); this.now = t; this.lives.clear(); this.error = null; }
+    this.finish("прервана"); const c = this.purse.c, t = Math.max(this.first(symbol), Date.parse(day + "T00:00:00Z") || 0); this.couple = isPair(symbol) ? new Couple() : null; this.ci = 0; this.purse = new Purse({ config: { ...c, symbol, ...(isPair(symbol) && !WAYS[c.mode] ? { mode: "wide" } : {}) }, coins: !MANY.includes(c.mode) && old.coins.includes(symbol) ? old.coins : [symbol] }, this.log, { levels: "chart" }); this.now = t; this.lives.clear(); this.error = null; }
   restart(day) { const t = Date.parse(day + "T00:00:00Z"); const first = Math.max(...this.seen.map((s) => this.first(s))); if (!Number.isFinite(t) || t < first || t > Date.now()) throw Error("Начало: дата с " + new Date(first).toLocaleDateString("ru-RU", { timeZone: "UTC" }) + " до сегодня"); this.finish("прервана"); this.couple = isPair(this.purse.c.symbol) ? new Couple() : null; this.ci = 0; this.now = t; this.lives.clear(); this.purse = new Purse({ config: this.purse.c, coins: this.purse.coins }, this.log, { levels: "chart" }); this.error = null; }
   life(symbol, e) {
     const old = this.lives.get(symbol); if (old && old.engine === e && old.data.tf === this.purse.c.tf) return old;
@@ -73,7 +73,7 @@ export class Offline {
           const until = this.now + Math.max(BASE, this.speed * DAY / 5); let on = true;
           while (on && this.now < until && Date.now() - t < 700 && this.purse.c.running) { on = this.step(); this.follow(); }
           this.error = null; if (!on) { this.purse.set({ running: false }); this.error = "История кончилась"; this.finish("до конца"); } else if (!this.purse.c.running) this.finish("деньги кончились");
-          this.save();
+          this.save(!this.purse.c.running);   // the end of a run is always written down
         } else if (this.couple) this.source(); else for (const [s, e] of this.purse.engines) if (!this.lives.has(s)) { this.life(s, e); await sleep(20); }
       } catch (e) { this.error = e.message; if (this.purse.c.running) this.purse.set({ running: false }); }
       await sleep(Math.max(20, 200 - (Date.now() - t)));

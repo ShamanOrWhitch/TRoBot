@@ -10,6 +10,7 @@ export const middle = (l) => { const s = [...l].sort((a, b) => a - b); return s.
 export const usualOf = (days) => days?.length >= WIDE.least ? middle(days.slice(-WIDE.days).map((k) => k.c)) : null;
 /** For the pair, that always comes back: the middle of all the days gone, for each day only what was known by then. */
 export function middles(prices) { const s = []; return prices.map((c) => { let lo = 0, hi = s.length; while (lo < hi) { const m = lo + hi >> 1; if (s[m] < c) lo = m + 1; else hi = m; } s.splice(lo, 0, c); return s.length >= WIDE.least ? s[s.length >> 1] : null; }); }
+export const stepsOf = (step) => count(step);
 const count = (step) => Math.max(1, Math.round(Math.log(WIDE.edge) / Math.log(1 + step)));
 /** The part of all that is POLIS when `level` steps are taken: above the middle less than a half, below more. */
 export function shareAt(level, step = 0.05, shape = "edge") { const n = count(step), steep = WIDE.shapes[shape] ?? 1; let sum = 0, part = 0; for (let k = 1; k <= n; k += 1) { sum += k ** steep; if (k <= Math.abs(level)) part += k ** steep; } return 0.5 - Math.sign(level) * 0.5 * part / sum; }

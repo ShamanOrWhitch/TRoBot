@@ -90,7 +90,7 @@ function state(place) {
     hand: place === "online" && e?.rules ? e.purse : null, position: b?.qty ? { qty: b.qty, avg: b.avg } : null, orders: b?.orders || [],
     basket: [...p.engines].map(([s, x]) => ({ symbol: s, price: x.view?.price || x.broker.price, qty: x.broker.qty, avg: x.broker.avg, open: x.broker.qty * (x.broker.price - x.broker.avg), auto: x.auto, mode: x.view?.mode, poor: x.view?.poor || null, halted: x.halted || null, leaving: x.leaving || null })),
     fills: place === "offline" && w.couple ? w.couple.deals.slice(-60).map((d) => ({ symbol, time: d.t, side: d.kind === "buy" || d.kind === "in" ? "Buy" : "Sell", price: d.price, qty: d.coins[0], profit: null, role: d.kind })) : [...p.engines].flatMap(([s, x]) => x.broker.fills.slice(-12).map((o) => ({ symbol: s, ...o }))).sort((x, y) => y.time - x.time).slice(0, 14),
-    ...(place === "offline" ? { couple: w.couple ? w.couple.view() : null, tries: w.tries.list, stock: [...new Set([PAIR, ...history.coins])], first: w.first() } : {}),
+    ...(place === "offline" ? { couple: w.couple ? w.couple.view() : null, table: w.couple && w.table || null, tries: w.tries.list, stock: [...new Set([PAIR, ...history.coins])], first: w.first() } : {}),
     wide: b?.born && v ? { a: b.qty, b: b.equity(price) - b.qty * price, more: b.equity(price) / (b.born.all * (0.5 + 0.5 * price / b.born.price)) - 1, usual: v.s.usual || null } : null,
     scan: { coins: (place === "real" ? worlds.online : w).coins, leaders: (place === "real" ? worlds.online : w).leaders, busy: !!w.scanning, history: place === "offline" ? p.active.filter((s) => !history.has(s)) : [] } };
 }
@@ -110,6 +110,7 @@ function command(place, { do: what, patch, side, all, day, speed, sure, funds, p
     mkdirSync(join(dir, "archive"), { recursive: true }); writeSafe(join(dir, "archive", place + "-" + new Date().toISOString().slice(0, 19).replace(/:/g, "-") + ".json"), JSON.stringify(w.state()));
     if (place === "offline") w.restart(day); else w.restart(Number.isFinite(funds) && funds >= 5 && funds <= 1e6 ? funds : 0);
   }
+  else if (what === "contest" && place === "offline") { w.contest(day); return; }
   else if (what === "speed" && place === "offline") w.speed = clamp(speed, w.speed);
   else throw Error("Неизвестная команда");
   save[place](true);
@@ -140,7 +141,7 @@ function clusters(place, q) {
 }
 /* For the picture under the chart: what the dollars were worth and what simply holding would have been. */
 const trackOf = () => { const l = worlds.offline.couple?.track || [], n = Math.ceil(l.length / 700); return l.filter((_, i) => i % n === 0 || i === l.length - 1); };
-const files = { "/track.js": ["ui/track.js", "text/javascript"], "/solana.js": ["ui/solana.js", "text/javascript"], "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
+const files = { "/ledger.js": ["ui/ledger.js", "text/javascript"], "/track.js": ["ui/track.js", "text/javascript"], "/solana.js": ["ui/solana.js", "text/javascript"], "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
 const server = createServer((q, r) => {
   const send = (code, body, type = "application/json") => { r.writeHead(code, { "content-type": type + "; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'self'; frame-ancestors 'none'" }); r.end(body); };
   // Only this computer, and only this page: a foreign site in the same browser can neither read nor press.
