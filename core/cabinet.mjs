@@ -29,6 +29,8 @@ export class Cabinet {
   save() { writeSafe(this.file, JSON.stringify({ config: this.config })); this.seen = null; }
   /** Selling both for USDC is not copied: with real tokens it is switched on here, by hand. */
   copy(c) { if (!WAYS[c.mode]) throw Error("Этот режим не для POLIS/ATLAS. Выбери другой в ОФЛАЙНЕ"); this.config = { ...Object.fromEntries(TAKEN.map((k) => [k, c[k]])), cash: false, at: this.now() }; this.save(); }
+  /** The way chosen by hand, from the Safe on the site; the rest of the settings stays. */
+  way({ mode, step }) { if (!Object.hasOwn(WAYS, mode)) throw Error("Такой стратегии нет"); if (![0.03, 0.05, 0.1].includes(step)) throw Error("Шаг бывает 3, 5 или 10%"); this.config = { shape: "edge", sense: 0.75, away: 1, cash: false, ...this.config, mode, step, at: this.now() }; this.save(); }
   set({ cash }) { if (!this.config) throw Error("Сначала перенеси настройки"); if (typeof cash === "boolean") this.config.cash = cash; this.save(); }
   plan(purse, price, most) { const c = this.config; if (!c || !this.data || !price) return null; const ratio = price[0] / price[1], key = [Math.round(Math.log(ratio) * 200), Math.round(purse.POLIS), Math.round(purse.ATLAS / 10), c.at, c.cash].join(); if (this.planned?.key !== key || this.now() - this.planned.at > 1800000) try { this.planned = { key, at: this.now(), ...ahead(this.data.C, this.data.knows, this.now(), ratio, c, NAMES.map((n) => purse[n] || 0), [...price, 1], most) }; } catch { return null; } return { up: this.planned.up, down: this.planned.down }; }
   forget() { this.data = null; this.seen = null; }

@@ -22,7 +22,7 @@ export class Room {
       case "robot-start": if (!cabinet.config) cabinet.copy(this.common.play()); robot.start({ keep: o.keep }); robot.quick = Date.now() + 60000; robot.tick(); break; case "robot-stop": robot.stop(); break;
       case "robot-try": await robot.tryBack(); robot.quick = Date.now() + 120000; robot.run(); break; case "robot-out": await robot.bringOut(o.sums || {}); robot.quick = Date.now() + 120000; robot.run(); break; case "robot-give": robot.setGive(o.give); break; case "robot-back": await robot.bringBack({ close: o.close === true }); robot.quick = Date.now() + 120000; robot.run(); break;
       case "robot-limits": robot.swaps.setLimits(o.limits); break; case "robot-key": return { key: await robot.copyKey(o.sure), only: true };
-      case "cabinet-copy": cabinet.copy(this.common.play()); break; case "cabinet-set": cabinet.set({ cash: o.cash }); break;
+      case "cabinet-copy": cabinet.copy(this.common.play()); break; case "cabinet-way": cabinet.way(o); break; case "cabinet-set": cabinet.set({ cash: o.cash }); break;
       case "swap-show": await swaps.prepare({ from: o.from, to: o.to, amount: o.amount }); break; case "swap-sign": return { tx: swaps.sign({ id, account: o.account }) }; case "swap-sent": swaps.sent({ id, signature: o.signature }); swaps.poll(); break; case "swap-no": swaps.refuse({ id, sure: o.sure }); break; case "swap-limits": swaps.setLimits(o.limits); break;
       default: throw Error("Неизвестная команда");
     }

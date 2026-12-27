@@ -14,6 +14,9 @@ test("the aim follows the way that was copied: at a limit all goes into the one 
   const k = knowledge(C), at = (ratio, c = CONF) => aim(C, k, NOW, ratio, c); assert.deepEqual(at(80).parts, [0.5, 0.5, 0]); assert.equal(aim(C, k, NOW, 80, { ...CONF, mode: "hold" }), null); const w = at(120, { ...CONF, mode: "wide" }); assert.ok(w.parts[0] < 0.4 && w.parts[1] > 0.6, "POLIS is dear: more ATLAS");
   const high = C.map((x, i) => i > 3980 ? { ...x, c: 80 * LIMIT * 1.05 } : x); assert.deepEqual(aim(high, knowledge(high), NOW, 110, CONF).parts, [0, 1, 0]); const fall = C.map((x, i) => i > 3900 ? { ...x, v: 0.00005 } : x); assert.deepEqual(aim(fall, knowledge(fall), NOW, 80, { ...CONF, cash: true }).parts.at(-1), 1); assert.equal(aim(fall, knowledge(fall), NOW, 80, CONF).parts.at(-1), 0, "without the word of the owner nothing goes into USDC");
 });
+test("the way can be chosen from the Safe, and only a known one", () => {
+  const c = new Cabinet({ file: "D:/claude-temp/no-such-" + process.pid + "/x.json", candles: () => C, now: () => NOW }); c.save = () => {}; c.way({ mode: "limit", step: 0.05 }); assert.equal(c.config.mode, "limit"); assert.equal(c.config.cash, false); for (const x of [{ mode: "toString", step: 0.05 }, { mode: "auto", step: 5 }]) assert.throws(() => c.way(x)); assert.equal(c.config.step, 0.05);
+});
 test("it says at what price it will act next, upwards and downwards", () => {
   const k = knowledge(C), p = [0.008, 0.0001], a = ahead(C, k, NOW, 80, CONF, [500, 40000, 0], p, 1e9); assert.ok(a.up.ratio > 80 && a.down.ratio < 80); assert.deepEqual([a.up.from, a.down.from], ["POLIS", "ATLAS"]); assert.ok(a.up.ratio <= 80 * LIMIT * 1.03, String(a.up.ratio)); assert.deepEqual(ahead(C, k, NOW, 80, { ...CONF, mode: "hold" }, [1, 1, 0], p, 1e9), { up: null, down: null });
 });

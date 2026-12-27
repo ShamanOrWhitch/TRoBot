@@ -163,7 +163,7 @@ function clusters(place, q) {
 }
 /* For the picture under the chart: what the dollars were worth and what simply holding would have been. */
 const trackOf = () => { const l = worlds.offline.couple?.track || [], n = Math.ceil(l.length / 700); return l.filter((_, i) => i % n === 0 || i === l.length - 1); };
-const files = { "/trobot.js": ["ui/trobot.js", "text/javascript"], "/swap.js": ["ui/swap.js", "text/javascript"], "/ledger.js": ["ui/ledger.js", "text/javascript"], "/track.js": ["ui/track.js", "text/javascript"], "/solana.js": ["ui/solana.js", "text/javascript"], "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
+const files = { "/pult": ["ui/pult.html", "text/html"], "/pult.js": ["ui/pult.js", "text/javascript"], "/trobot.js": ["ui/trobot.js", "text/javascript"], "/swap.js": ["ui/swap.js", "text/javascript"], "/ledger.js": ["ui/ledger.js", "text/javascript"], "/track.js": ["ui/track.js", "text/javascript"], "/solana.js": ["ui/solana.js", "text/javascript"], "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
 // The page is taken once, at the start: a newer page on the disk must not meet the server that is still the old one.
 for (const x of Object.values(files)) x.push(readFileSync(new URL(x[0], here), "utf8").replace("%TOKEN%", token));
 const server = createServer((q, r) => {
