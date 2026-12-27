@@ -16,7 +16,7 @@ function drawTrack(list, s) {
   };
   const cash = (x) => "$" + (x >= 1000 ? num(x, 0) : x >= 1 ? num(x, x < 10 ? 2 : 0) : x.toPrecision(2).replace(".", ","));
   panel(0, mid, [{ v: list.map((p) => p[2]), color: "#8a7a6a" }, { v: list.map((p) => p[1]), color: COLOR.up, wide: 2.5 }], w.dollars, cash, [["ВСЕГО В ДОЛЛАРАХ", COLOR.bright], ["у нас " + cash(w.now), COLOR.up], ["просто держать " + cash(w.hold), "#c0ad97"], ["вложили " + cash(w.dollars), COLOR.bright]]);
-  g.fillStyle = "#1c4a47"; g.fillRect(0, mid, W, 2); panel(mid, H - 18, [{ v: list.map((p) => p[1] / p[2]), color: COLOR.ma, wide: 2.5 }], 1, (x) => "×" + (x >= 1 ? num(x, 0) : num(x, 2)), [["СКОЛЬКО МОНЕТ МОЖНО КУПИТЬ на эти деньги", COLOR.bright], ["×" + num(w.times, w.times < 10 ? 2 : 0) + " к первому дню", COLOR.ma]]);
+  g.fillStyle = "#1c4a47"; g.fillRect(0, mid, W, 2); panel(mid, H - 18, [{ v: list.map((p) => p[1] / p[2]), color: COLOR.ma, wide: 2.5 }], 1, (x) => "×" + (x >= 1 ? num(x, 0) : num(x, 2)), [["СТАЛО МОНЕТ", COLOR.bright], ["×" + num(w.times, w.times < 10 ? 2 : 0) + " к тому, что вложили", COLOR.ma]]);
   g.fillStyle = COLOR.text; let last = -99; list.forEach((p, i) => { const y = new Date(p[0]).getUTCFullYear(); if (i && y !== new Date(list[i - 1][0]).getUTCFullYear() && X(p[0]) - last > 40) { last = X(p[0]); g.fillStyle = COLOR.grid; g.fillRect(last, 0, 1, H - 18); g.fillStyle = COLOR.text; g.fillText(String(y), last + 3, H - 8); } });
 }
 

@@ -13,15 +13,17 @@ const sum = (x, q) => [[x.atlas, "ATLAS"], [x.polis, "POLIS"]].filter((y) => y[0
 /* Under the fields: what each of the two is worth on the first day, and both together. */
 function worthOf() {
   const q = last?.couple?.quote; if (!q) return; const a = typed("atlas") * q.A, p = typed("polis") * q.P; if (!(a + p > 0)) { $("worthOf").textContent = ""; return; }
-  $("worthOf").textContent = `${date(q.t)}: ATLAS ${dollar(a)} + POLIS ${dollar(p)} = ${dollar(a + p)}. Один ATLAS ${cent(q.A)}, один POLIS ${cent(q.P)}.` + (a + p > 1000 ? " Для этих пулов много: цена сдвинется." : "");
+  $("worthOf").textContent = `${date(q.t)}: ATLAS ${dollar(a)} + POLIS ${dollar(p)} = ${dollar(a + p)}. Один ATLAS ${cent(q.A)}, один POLIS ${cent(q.P)}.` + (a + p > 1000 ? last.config.thin ? " Пулы маленькие: такая сумма сама портит цену, это учтено." : " Сумма учебная: нынешние пулы столько не пропустят." : "");
 }
 function coupleAccount(s) {
   const w = s.couple, c = s.config; if (!w.dollars) { show($("account"), [["ВЛОЖИМ"], ["  ", [sum(c, w.quote), "b"]], (c.even ? "Уравняю их пополам в долларах. " : "") + "Нажми СТАРТ"]); return; }
-  const f = w.from, A = w.prices[1], lies = (n, name) => { const x = w.coins[n]; return `  ${name}  ${x ? many(x) + " × " + cent(w.prices[n]) + " = " + dollar(x * w.prices[n]) : "0"}`; }, since = w.trips.at(-1), at = (k) => dollar((w.coins[0] * w.prices[0] + w.coins[1] * A) * k + w.usd), start = w.dollars / f.A;
-  show($("account"), [["ВЛОЖИЛИ " + date(f.t)], ["  ", [sum(f, f), "b"]], `  ${f.even ? "уравнял:" : ""} ${many(f.coins[0])} POLIS по ${cent(f.P)}`, `  и ${many(f.coins[1])} ATLAS по ${cent(f.A)}`, "",
-    [["СЕЙЧАС В КОШЕЛЬКЕ", "b"], " " + date(s.now)], `  USDC   ${w.usd ? dollar(w.usd) : "0"}`, lies(0, "POLIS"), lies(1, "ATLAS"), ["  ВСЕГО ", [dollar(w.now), "b"], " ", percent(w.now / w.dollars)], ["  если всё в ATLAS: ", [many(w.now / A), "b"], `, было ${many(start)} `, ["×" + num(w.now / A / start, w.now / A / start < 10 ? 2 : 0), w.now / A < start ? "i" : "span"]], "",
-    ...(w.inside ? ["Обе +10%: станет " + at(1.1), "Обе −10%: станет " + at(0.9)] : [`В USDC с ${date(since.end)}: сумма стоит, цена монет её не меняет.`, `Монет сейчас нет. На эти деньги можно купить ${many(w.equal[0])} POLIS и ${many(w.equal[1])} ATLAS.`]), "",
-    ["ЕСЛИ БЫ НЕ ТРОГАЛИ"], [`  ${sum(f)} сейчас ` + dollar(w.hold) + " ", percent(w.hold / w.dollars)], "", `Обменов ${w.swaps}, комиссии и сдвиг цены ${dollar(w.spent)}`]);
+  const f = w.from, since = w.trips.at(-1), at = (k) => dollar((w.coins[0] * w.prices[0] + w.coins[1] * w.prices[1]) * k + w.usd), has = w.usd ? w.equal : w.coins;
+  // The tokens first: how many there were, how many there are. Then the dollars.
+  show($("account"), [["ВЛОЖИЛИ " + date(f.t)], ["  ", [sum(f, f), "b"]], "",
+    ["МОНЕТ БЫЛО"], `  POLIS  ${many(f.coins[0])}`, `  ATLAS  ${many(f.coins[1])}`, [["МОНЕТ СТАЛО ", "b"], ["×" + num(w.grown, w.grown < 10 ? 2 : 0), w.grown < 1 ? "i" : "span"]], ["  POLIS  ", [many(has[0]), "b"]], ["  ATLAS  ", [many(has[1]), "b"]],
+    w.usd ? `  Сейчас они проданы: в кошельке ${dollar(w.usd)} USDC с ${date(since.end)}. Это столько монет, сколько на них можно выкупить.` : "  Лежат в кошельке.", "",
+    ["В ДОЛЛАРАХ"], ["  было " + dollar(w.dollars) + ", стало ", [dollar(w.now), "b"]], `  POLIS ${cent(f.P)} → ${cent(w.prices[0])}`, `  ATLAS ${cent(f.A)} → ${cent(w.prices[1])}`, ...(w.inside ? ["  обе +10%: " + at(1.1) + ", −10%: " + at(0.9)] : []), "",
+    ["ЕСЛИ БЫ НЕ ТРОГАЛИ"], `  ${sum(f)} сейчас стоят ` + dollar(w.hold), "", `Обменов ${w.swaps}, комиссии ${dollar(w.spent)}`]);
 }
 function grid(head, rows) {
   const table = document.createElement("table"), top = document.createElement("tr"); for (const t of head) { const e = document.createElement("th"); e.textContent = t; top.append(e); }
@@ -29,11 +31,11 @@ function grid(head, rows) {
 }
 /* Each stay in the tokens on its own line: the money at the end of one is the money at the beginning of the next. */
 function drawLedger(s) {
-  const w = s.couple; $("ledger").hidden = !w; if (!w) return; const mark = JSON.stringify([s.now, w.now, w.dollars, s.table?.from, s.table?.atlas, s.table?.polis, s.table?.list?.length, s.table?.step, s.table?.shape, s.table?.sense]); if ($("ledger").dataset.v === mark) return; $("ledger").dataset.v = mark;
+  const w = s.couple; $("ledger").hidden = !w; if (!w) return; const mark = JSON.stringify([s.now, w.now, w.dollars, s.table?.from, s.table?.atlas, s.table?.polis, s.table?.list?.length, s.table?.step, s.table?.shape, s.table?.sense, s.table?.thin]); if ($("ledger").dataset.v === mark) return; $("ledger").dataset.v = mark;
   const trips = w.trips || [], gain = (x) => (x.result ?? w.now) / x.money, most = trips.length > 1 ? Math.max(...trips.map(gain)) : 0, pct = (x) => { const [t, tag] = percent(x); return [t, tag === "span"]; };
-  $("tripsNote").textContent = !trips.length ? "Нажми СТАРТ, здесь появится каждая поездка" : most > 1.5 ? `Почти всё решила одна поездка: ×${num(most, 2)}. Без неё было бы ${dollar(w.now / most)}.` : "Деньги в конце одной поездки — начало следующей.";
-  $("trips").replaceChildren(grid(["Купили", "Продали в USDC", "POLIS, цена", "ATLAS, цена", "Обменов внутри", "Было", "Стало", "Итог"], [...trips].reverse().map((x) => ({ best: gain(x) === most, cells: [date(x.t), x.end ? date(x.end) : "ещё в монетах", cent(x.P) + " → " + cent(x.P2 ?? w.prices[0]), cent(x.A) + " → " + cent(x.A2 ?? w.prices[1]), String(x.swaps), dollar(x.money), dollar(x.result ?? w.now), pct(gain(x))] }))));
+  $("tripsNote").textContent = !trips.length ? "Нажми СТАРТ, здесь появится каждая поездка" : most > 1.5 ? `Продаёт обе в USDC, когда падают, и выкупает дешевле: монет больше. В долларах больше всего дала одна поездка, ×${num(most, 2)}.` : "Деньги в конце одной поездки — начало следующей.";
+  $("trips").replaceChildren(grid(["Купили", "Продали в USDC", "Монет к прошлой покупке", "POLIS, цена", "ATLAS, цена", "Обменов внутри", "Долларов было", "Стало"], trips.map((x, i) => ({ ...x, more: i ? x.money / Math.sqrt(x.P * x.A) / (trips[i - 1].money / Math.sqrt(trips[i - 1].P * trips[i - 1].A)) : null })).reverse().map((x) => ({ best: gain(x) === most, cells: [date(x.t), x.end ? date(x.end) : "ещё в монетах", x.more ? ["×" + num(x.more, 2), x.more >= 1] : "первая", cent(x.P) + " → " + cent(x.P2 ?? w.prices[0]), cent(x.A) + " → " + cent(x.A2 ?? w.prices[1]), String(x.swaps), dollar(x.money), dollar(x.result ?? w.now)] }))));
   const t = s.table; if (!t) { $("contestList").replaceChildren(); return; } const list = [...t.list].sort((a, b) => b.end - a.end);
-  $("contestNote").textContent = `С ${date(t.from)}, вложено ${sum(t)} (${dollar(list[0].start)}), шаг ${num(t.step * 100, 0)}%, средняя за ${Math.round(200 * 0.1 ** t.sense)} дн. Это прошлое, не обещание.`;
-  $("contestList").replaceChildren(grid(["Стратегия", "Где ждёт падение", "Стало", "В долларах", "В пересчёте на ATLAS", "Обменов", "Лучшая поездка", "Без неё"], list.map((x, i) => ({ best: !i, cells: [NAME[x.mode] || "АВТОПИЛОТ", x.cash ? "в USDC" : "в монетах", dollar(x.end), pct(x.end / x.start), ["×" + num(x.atlas, x.atlas < 10 ? 2 : 0), x.atlas >= 1], String(x.swaps), x.trips > 1 ? `×${num(x.best.gain, 2)}, ${date(x.best.t)} – ${x.best.end ? date(x.best.end) : "сейчас"}` : "—", x.trips > 1 ? dollar(x.rest) : "—"] }))));
+  $("contestNote").textContent = `С ${date(t.from)}, вложено ${sum(t)} (${dollar(list[0].start)}), шаг ${num(t.step * 100, 0)}%, средняя за ${Math.round(200 * 0.1 ** t.sense)} дн. ${t.thin ? "Пулы учтены. " : ""}Это прошлое, не обещание.`;
+  $("contestList").replaceChildren(grid(["Стратегия", "Где ждёт падение", "Монет стало", "Долларов стало", "Обменов", "Лучшая поездка", "Без неё"], list.map((x, i) => ({ best: !i, cells: [NAME[x.mode] || "АВТОПИЛОТ", x.cash ? "в USDC" : "в монетах", ["×" + num(x.grown, x.grown < 10 ? 2 : 0), x.grown >= 1], dollar(x.end), String(x.swaps), x.trips > 1 ? `×${num(x.best.gain, 2)}, ${date(x.best.t)} – ${x.best.end ? date(x.best.end) : "сейчас"}` : "—", x.trips > 1 ? dollar(x.rest) : "—"] }))));
 }

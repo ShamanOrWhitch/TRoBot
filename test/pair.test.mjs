@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { plan, DEFAULTS, Engine } from "../core/engine.mjs";
 import { PaperBroker } from "../core/paper.mjs";
 import { cleanConfig } from "../core/engine.mjs";
-import { Couple, LIMIT, WAYS, compare, knowledge, paid, runsOf } from "../core/couple.mjs";
+import { Couple, LIMIT, WAYS, compare, knowledge, live, paid, runsOf } from "../core/couple.mjs";
 import { ladderOf, levelAt, middles, shareAt } from "../core/wide.mjs";
 import { History } from "../core/history.mjs";
 import { Offline } from "../core/offline.mjs";
@@ -43,13 +43,18 @@ test("the purse of the pair: what lies in it, what one could buy and what would 
   const two = (put) => { const x = new Couple(); x.begin(0, 8, 0.1, put); return x; }; { const x = two({ atlas: 100, polis: 5 }); near(x.dollars, 50, 1e-9); near(x.coins[0], 5 - 15 / 8, 1e-12, "the bigger one gives"); near(x.coins[1], 100 + paid(15) / 0.1, 1e-9); }
   { const x = two({ atlas: 100, polis: 5, even: false }); assert.deepEqual(x.coins, [5, 100]); assert.equal(x.spent, 0); x.step(DAY, 8, 0.1, calm, { ...way, mode: "hold", cash: false }); assert.deepEqual(x.coins, [5, 100], "holding touches nothing"); }
   assert.throws(() => cleanConfig({}, { atlas: 0, polis: 0 }), /ATLAS или POLIS/); assert.equal(cleanConfig({ symbol: "XRPUSDT" }, { mode: "limit" }).mode, "auto");
-  const big = new Couple(); big.begin(0, 8, 0.1, { atlas: 1e7 }); assert.ok(big.worth() < 6e5, "a million does not go through a small pool");
+  const big = new Couple(); big.begin(0, 8, 0.1, { atlas: 1e7, thin: true }); assert.ok(big.worth() < 6e5, "a million does not go through a small pool");
 });
 test("the ways of the pair: each has its own rule, none knows tomorrow", () => {
   const c = { shape: "edge", step: 0.05 }, near2 = (mode, k, s = {}) => WAYS[mode](k, s, c); assert.equal(near2("up", { day: 90, slow: 80 }), 1); assert.equal(near2("up", { day: 70, slow: 80 }), 0.5); assert.equal(near2("down", { day: 70, slow: 80 }), 0); assert.equal(near2("contra", { rsi: 80 }), 0); assert.equal(near2("contra", { rsi: 20 }), 1); assert.equal(near2("contra", { rsi: 55 }, { side: 1 }), 0.5); assert.equal(near2("break", { day: 101, high: 100, low: 50 }), 1); assert.equal(near2("knife", { n: 1, ratio: 60, before: 80 }), 1); assert.equal(near2("figure", { n: 5, figure: -1 }), 0);
   const s = {}; assert.ok(near2("range", { ratio: 100, near: 80 }, s) < 0.5); assert.equal(near2("range", { ratio: 80, near: 80 }, s), 0.5, "the short grid comes back on its way"); const l = {}; near2("wide", { ratio: 100, mid: 80 }, l); assert.ok(near2("wide", { ratio: 85, mid: 80 }, l) < 0.47, "the wide one only at the middle");
   const C = Array.from({ length: 1800 }, (_, i) => ({ t: i * H4 - 9e5, c: 80 * Math.exp(0.4 * Math.sin(i / 70) + 0.05 * Math.sin(i / 3)), v: 0.1 * Math.exp(0.6 * Math.sin(i / 200)) })), all = knowledge(C), part = knowledge(C.slice(0, 1000)); for (let i = 300; i < 1000; i += 1) assert.deepEqual(part(C[i].t + 9e5, 32, i), all(C[i].t + 9e5, 32, i));
   const table = compare(C, all, 0, { ...c, atlas: 200, polis: 0, even: true, sense: 0.8 }); assert.ok(table.length === 21 && table.every((x) => x.end >= 0 && Number.isFinite(x.end))); const end = (m) => table.find((x) => x.mode === m && x.cash).end; assert.notEqual(end("wide").toFixed(4), end("range").toFixed(4), "two names are two different ways");
+});
+test("tokens are what is counted: the pools of today are asked for and not taken silently; a grid in tokens only never loses tokens at the middle", () => {
+  near(paid(1e6), 990000, 1e-6); assert.ok(paid(1e6, true) < 60000); assert.equal(cleanConfig({}, {}).thin, false); assert.equal(cleanConfig({}, { thin: true }).thin, true);
+  const small = new Couple(), big = new Couple(), C = Array.from({ length: 3000 }, (_, i) => ({ t: i * H4 - 9e5, c: 80 * Math.exp(0.5 * Math.sin(i / 90)), v: 0.1 * Math.exp(-i / 400) })), k = knowledge(C), c = { mode: "wide", cash: false, shape: "edge", step: 0.05, sense: 0.8, polis: 0, even: true, thin: false }; for (let i = 1; i < C.length; i += 1) { live(small, C, i, k, { ...c, atlas: 10 }); live(big, C, i, k, { ...c, atlas: 1e7 }); }
+  near(small.view().grown, big.view().grown, 1e-9, "the sum does not matter"); assert.ok(small.view().grown > 1.3, "a thousandfold fall in dollars, and there are more tokens: " + small.view().grown); assert.ok(small.worth() < small.dollars / 100);
 });
 test("the limit: at it all goes into the one left behind, until the middle; the runs and the signs know nothing of the days to come", () => {
   const s = {}, at = (day, mid = 80) => WAYS.limit({ day, mid }, s, {}); assert.equal(at(90), 0.5); assert.equal(at(80 * LIMIT + 0.1), 0, "POLIS is dear: all in ATLAS"); assert.equal(at(90), 0, "it waits for the middle"); assert.equal(at(79), 0.5); assert.equal(at(80 / LIMIT - 0.1), 1); assert.equal(at(70), 1); assert.equal(at(81), 0.5);

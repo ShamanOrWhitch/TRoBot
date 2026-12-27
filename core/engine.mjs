@@ -47,7 +47,9 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   shape: "edge", step: 0.05,
   // atlas, polis, even, cash: for the pair, see couple.mjs: how much of each is put in, whether they are made equal at once,
   // and whether it steps aside while both fall. What it is in dollars follows from the price of that day.
-  atlas: 10000, polis: 0, even: true, cash: true,
+  // thin: the exchange is made worse by the small pools of today and by the fee of the net. Off, as the owner asked: it is
+  // not known how deep the pools were in the years before.
+  atlas: 10000, polis: 0, even: true, cash: true, thin: false,
   // iso: a deal is given `stake` dollars and nothing more. There is no stop: its liquidation is the stop (the owner's way).
   iso: false, stake: 1,
   own: false, goal: 3, stop: 6, trail: 0 };
@@ -58,7 +60,7 @@ export function cleanConfig(old, patch) {
   const c = { ...DEFAULTS, ...old };
   for (const k of Object.keys(c)) if (!(k in DEFAULTS)) delete c[k];
   for (const [k, v] of Object.entries(patch || {})) {
-    if (k === "running" || k === "own" || k === "shorts" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even") c[k] = v === true;
+    if (k === "running" || k === "own" || k === "shorts" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin") c[k] = v === true;
     else if (WORDS[k]) { if (WORDS[k].includes(v)) c[k] = v; }
     else if (k === "tf") { if ([15, 60, 240].includes(Number(v))) c.tf = Number(v); }
     else if (k === "symbol") { if (isSymbol(v)) c.symbol = v; }
