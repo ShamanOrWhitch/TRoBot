@@ -112,7 +112,7 @@ export class OrcaWatch {
   }
   sums(mint, now = Date.now()) {
     const p = this.past[mint]; if (!p) return null; const add = (l, from = 0) => l.filter((x) => x[0] >= from).reduce((a, x) => [a[0] + x[1], a[1] + x[2]], [0, 0]);
-    return { all: add(p.got), month: add(p.got, now - 30 * 864e5), week: add(p.got, now - 7 * 864e5), put: add(p.put), out: add(p.out), times: p.got.length, first: [...p.put, ...p.got].reduce((a, x) => Math.min(a, x[0]), Infinity), last: p.got.at(-1) || null };
+    return { all: add(p.got), month: add(p.got, now - 30 * 864e5), week: add(p.got, now - 7 * 864e5), put: add(p.put), out: add(p.out), times: p.got.length, first: [...p.put, ...p.got].reduce((a, x) => Math.min(a, x[0]), Infinity), when: p.got.slice(-60).map((x) => x[0]), last: p.got.at(-1) || null };
   }
   async look() {
     if (this.busy || !this.address) return; this.busy = true; const turn = this.turn = (this.turn || 0) + 1;

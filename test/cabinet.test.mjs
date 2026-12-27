@@ -34,3 +34,10 @@ test("the finer the grid, the smaller the exchange; the step of a tenth is as it
   const have = [240, 24800, 0], prices = [0.0069, 0.00008133, 1], parts = [0.43, 0.57, 0];
   assert.equal(say(have, prices, parts, 100).from, undefined); const fine = say(have, prices, parts, 100, leastOf(0.03)); assert.equal(fine.from, "POLIS"); assert.ok(fine.value > 0.03 && fine.value < 0.2);
 });
+
+test("the settings moved by hand: tried without being set, an own middle moves the grid, a wrong one is refused", () => {
+  const c = new Cabinet({ file: "D:/claude-temp/no-such-" + process.pid + "/y.json", candles: () => C, now: () => NOW }); c.save = () => { c.seen = null; }; c.way({ mode: "auto", step: 0.1 }); const was = JSON.stringify(c.config), last = C.at(-1), price = [last.c * last.v, last.v], purse = { POLIS: 100, ATLAS: 100 * last.c, USDC: 0 };
+  const fine = c.trial({ step: 0.03 }, purse, price, 1e9), own = c.trial({ step: 0.03, mid: Math.round(last.c * 1.4) }, purse, price, 1e9); assert.equal(JSON.stringify(c.config), was); assert.ok(fine.year.swaps >= fine.was.swaps); assert.notDeepEqual([own.up, own.down], [fine.up, fine.down]);
+  c.way({ mid: 80, least: 0.02, shape: "even" }); assert.deepEqual([c.config.mid, c.config.least, c.config.shape, c.config.mode], [80, 0.02, "even", "auto"]); c.way({ mid: null, least: null }); assert.equal("mid" in c.config || "least" in c.config, false);
+  for (const bad of [{ mid: 5 }, { mid: "x" }, { least: 0.5 }, { step: 0.07 }, { shape: "round" }, { mode: "constructor" }]) assert.throws(() => c.way(bad));
+});

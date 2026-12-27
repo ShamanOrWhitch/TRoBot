@@ -46,14 +46,16 @@ const collector = new Collector({ file: join(dir, "collector.json"), ask: (path)
 async function lookRate() { try { const [p, a, s] = (await Promise.all([TOKENS.POLIS.mint, TOKENS.ATLAS.mint, "So11111111111111111111111111111111111111112"].map((m) => orca.ask("/tokens/" + m)))).map((x) => Number(x?.priceUsdc)); if (p > 0 && a > 0 && s > 0) Object.assign(rate, { usd: [p, a], sol: s, at: Date.now() }); } catch { /* the last one stays, with its age */ } }
 // Real money: each person has a room of his own behind his own login.
 const common = { candles: () => history.candles(PAIR), rate: () => (rate.usd ? rate : null), play: () => worlds.offline.purse.c, get boot() { return boot; } }, people = new People({ dir, room: (d) => new Room({ dir: d, common, seal, unseal }) });
-const solana = (who) => who ? { ...who.room.view(), who: who.name, own: collector.view(), levels: rows.list } : { place: "solana", boot, door: people.door() };
+const solana = (who) => who ? { ...who.room.view(), who: who.name, own: collector.view(), levels: rows.list, volumes: rows.fine || [] } : { place: "solana", boot, door: people.door() };
 async function personal(o, header) {
   const what = String(o.do || ""); if (what === "make" || what === "enter") { const t = await people[what](o.name, o.password, o.keep === true); return { ...solana(people.who(t)), session: t }; } if (what === "leave") { people.leave(header); return solana(null); }
   const who = people.who(header); if (!who) return solana(null); if (what === "password") { await people.password(who.id, o.old, o.fresh); return solana(null); }
   if (what === "start") await collector.start({ pool: o.pool, width: o.width, rule: o.rule, shape: o.shape, step: o.step, cash: o.cash === true, money: o.money }); else if (what === "stop") collector.stop(o.id); else { if (what === "look") collector.look(); const r = await who.room.command({ ...o, do: what }); if (r.only) return { key: r.key }; return { ...solana(who), ...r }; } return solana(who);
 }
 /* The pair as it goes now, for the cabinet: the history and, at its end, the price of this minute. */
-let pairKept = null;
+let pairKept = null, hoursKept = null;
+/* All the years for the chart that is moved by hand: the moment and the price at its end. The archive has a price in four hours, the pool itself every hour of the last half a year. */
+function pairHours() { const C = history.candles(PAIR), fine = rows.kept.trades.filter((x) => x[2] && x[3] > 0).sort((a, b) => a[2] - b[2]); if (hoursKept?.n !== C.length || hoursKept.at !== rows.kept.at) { const out = []; for (const k of C) { if (fine.length && k.t >= fine[0][2]) break; const t = Math.floor(k.t / 36e5) * 36e5; if (out.at(-1)?.[0] === t) out.at(-1)[1] = +k.c.toPrecision(7); else out.push([t, +k.c.toPrecision(7)]); } for (const x of fine) out.push([x[2], +x[3].toPrecision(7)]); const end = fine.at(-1)?.[2] || Infinity; for (const k of C) if (k.t > end) out.push([k.t, +k.c.toPrecision(7)]); hoursKept = { n: C.length, at: rows.kept.at, points: out }; } return hoursKept; }
 function pairNow(tf) {
   const C = history.candles(PAIR); if (!C.length) throw Error("Нет истории пары"); if (pairKept?.n !== C.length) pairKept = { n: C.length, knows: knowledge(C) }; const now = Date.now(), r = rate.usd ? rate.usd[0] / rate.usd[1] : null, list = gather(drawn(C.slice(-360 * (tf === 1440 ? 6 : 1))), tf * 60000, true).slice(-360).map((k) => [k.t, k.o, k.h, k.l, k.c]);
   if (r) { const t = Math.floor(now / (tf * 60000)) * tf * 60000, k = list.at(-1); if (k[0] === t) { k[2] = Math.max(k[2], r); k[3] = Math.min(k[3], r); k[4] = r; } else list.push([t, k[4], Math.max(k[4], r), Math.min(k[4], r), r]); } return { tf, candles: list, price: r, at: rate.at, usd: rate.usd, ...runsOf(pairKept.knows, now) };
@@ -62,8 +64,10 @@ function pairNow(tf) {
 const rows = { list: null, busy: false, kept: readSafe(join(dir, "levels.json")) || { at: 0, trades: [] } };
 async function lookLevels() {
   const mid = collector.usual; if (rows.busy || !mid) return; rows.busy = true;
-  try { if (Date.now() - rows.kept.at > 864e5) { const trades = await hoursOf(Object.keys(POOLS)[0]); if (trades.length) { rows.kept = { at: Date.now(), trades }; writeSafe(join(dir, "levels.json"), JSON.stringify(rows.kept)); } }
-    const lines = Array.from({ length: 31 }, (_, i) => mid * 1.05 ** (i - 15)), r = await levels({ rpc: (m, p) => orca.rpc(m, p), ask: (p) => orca.ask(p), pools: Object.keys(POOLS), lines, trades: async () => rows.kept.trades }); rows.list = lines.slice(0, -1).map((price, i) => ({ price, to: lines[i + 1], stand: r.stand[i], traded: r.traded[i] })).reverse(); } catch { /* in half an hour again */ } finally { rows.busy = false; }
+  try { if (Date.now() - rows.kept.at > 864e5 || rows.kept.trades[0]?.length < 4) { const trades = await hoursOf(Object.keys(POOLS)[0]); if (trades.length) { rows.kept = { at: Date.now(), trades }; writeSafe(join(dir, "levels.json"), JSON.stringify(rows.kept)); } }
+    const lines = Array.from({ length: 91 }, (_, i) => mid * 1.05 ** (i / 3 - 15)), r = await levels({ rpc: (m, p) => orca.rpc(m, p), ask: (p) => orca.ask(p), pools: Object.keys(POOLS), lines, trades: async () => rows.kept.trades }); rows.fine = lines.slice(0, -1).map((lo, i) => ({ lo, hi: lines[i + 1], stand: Math.round(r.stand[i]), traded: Math.round(r.traded[i]) }));
+    // The table keeps its rows of 5%: three thin ones in each.
+    rows.list = Array.from({ length: 30 }, (_, i) => rows.fine.slice(i * 3, i * 3 + 3)).map((l) => ({ price: l[0].lo, to: l[2].hi, stand: l.reduce((a, x) => a + x.stand, 0), traded: l.reduce((a, x) => a + x.traded, 0) })).reverse(); } catch { /* in half an hour again */ } finally { rows.busy = false; }
 }
 const loading = { text: null };
 async function another(symbol, day) { if (!isSymbol(symbol)) throw Error("Напиши монету, например SOL"); if (!history.has(symbol)) { if (loading.text) throw Error(loading.text); await fetchHistory([symbol]); if (!history.has(symbol)) throw Error(worlds.offline.error || "Такой монеты на Bybit нет"); } worlds.offline.pick(symbol, day); save.offline(true); }
@@ -163,7 +167,7 @@ function clusters(place, q) {
 }
 /* For the picture under the chart: what the dollars were worth and what simply holding would have been. */
 const trackOf = () => { const l = worlds.offline.couple?.track || [], n = Math.ceil(l.length / 700); return l.filter((_, i) => i % n === 0 || i === l.length - 1); };
-const files = { "/pult": ["ui/pult.html", "text/html"], "/pult.js": ["ui/pult.js", "text/javascript"], "/trobot.js": ["ui/trobot.js", "text/javascript"], "/swap.js": ["ui/swap.js", "text/javascript"], "/ledger.js": ["ui/ledger.js", "text/javascript"], "/track.js": ["ui/track.js", "text/javascript"], "/solana.js": ["ui/solana.js", "text/javascript"], "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
+const files = { "/pult": ["ui/pult.html", "text/html"], "/pult.js": ["ui/pult.js", "text/javascript"], "/trobot.js": ["ui/trobot.js", "text/javascript"], "/desk.js": ["ui/desk.js", "text/javascript"], "/swap.js": ["ui/swap.js", "text/javascript"], "/ledger.js": ["ui/ledger.js", "text/javascript"], "/track.js": ["ui/track.js", "text/javascript"], "/solana.js": ["ui/solana.js", "text/javascript"], "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
 // The page is taken once, at the start: a newer page on the disk must not meet the server that is still the old one.
 for (const x of Object.values(files)) x.push(readFileSync(new URL(x[0], here), "utf8").replace("%TOKEN%", token));
 const server = createServer((q, r) => {
@@ -173,6 +177,7 @@ const server = createServer((q, r) => {
   if (q.method === "GET" && files[q.url]) return send(200, files[q.url][2], files[q.url][1]);
   const place = q.url.split(/[/?]/)[2], look = /^\/api\/(chart|flow)-(online|offline|real)(?:\?tf=(\d+))?$/.exec(q.url);
   if (q.method === "GET" && look) { const tf = TF[look[3]] ? Number(look[3]) : 60; (worlds[look[2]] ? look[1] === "chart" ? chart(look[2], tf) : flow(look[2]) : Promise.reject(Error("Нет входа"))).then((x) => send(200, JSON.stringify(x)), (e) => send(400, JSON.stringify({ error: e.message }))); return; }
+  if (q.method === "GET" && q.url === "/api/pair?hours") { try { return send(200, JSON.stringify(pairHours())); } catch (e) { return send(400, JSON.stringify({ error: e.message })); } }
   if (q.method === "GET" && /^\/api\/pair\?tf=(240|1440)$/.test(q.url)) { try { return send(200, JSON.stringify(pairNow(Number(q.url.split("=")[1])))); } catch (e) { return send(400, JSON.stringify({ error: e.message })); } }
   const cell = /^\/api\/cells-(online|real)\?/.exec(q.url);
   if (q.method === "GET" && cell) { try { if (!worlds[cell[1]]) throw Error("Нет входа"); return send(200, JSON.stringify(clusters(cell[1], new URL(q.url, "http://x").searchParams))); } catch (e) { return send(400, JSON.stringify({ error: e.message })); } }

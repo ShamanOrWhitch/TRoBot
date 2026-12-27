@@ -17,8 +17,8 @@ export async function levels({ rpc, ask, pools, lines, trades }) {
   for (const [price, sum] of await trades().catch(() => [])) { const i = lines.findIndex((p, k) => price >= p && price < lines[k + 1]); if (i >= 0) traded[i] += sum; }
   return { stand, traded };
 }
-/** The trades of a pool hour by hour, as far back as the open archive of GeckoTerminal gives them: [price, ATLAS]. */
+/** The trades of a pool hour by hour, as far back as the open archive of GeckoTerminal gives them: [price, ATLAS, the hour, the price at its end]. */
 export async function hoursOf(pool, { net = globalThis.fetch, pages = 4, pause = 3000 } = {}) {
-  const out = []; let before = ""; for (let i = 0; i < pages; i += 1) { const r = await net(`https://api.geckoterminal.com/api/v2/networks/solana/pools/${pool}/ohlcv/hour?aggregate=1&limit=1000&currency=token${before}`, { signal: AbortSignal.timeout(20000) }); if (!r.ok) break; const l = (await r.json()).data.attributes.ohlcv_list; if (!l.length) break; for (const h of l) out.push([(h[2] + h[3] + 2 * h[4]) / 4, h[5]]); before = "&before_timestamp=" + l.at(-1)[0]; await new Promise((ok) => setTimeout(ok, pause)); }
+  const out = []; let before = ""; for (let i = 0; i < pages; i += 1) { const r = await net(`https://api.geckoterminal.com/api/v2/networks/solana/pools/${pool}/ohlcv/hour?aggregate=1&limit=1000&currency=token${before}`, { signal: AbortSignal.timeout(20000) }); if (!r.ok) break; const l = (await r.json()).data.attributes.ohlcv_list; if (!l.length) break; for (const h of l) out.push([(h[2] + h[3] + 2 * h[4]) / 4, h[5], h[0] * 1000, h[4]]); before = "&before_timestamp=" + l.at(-1)[0]; await new Promise((ok) => setTimeout(ok, pause)); }
   return out;
 }

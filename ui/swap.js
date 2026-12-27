@@ -41,7 +41,7 @@ let signing = false;
 // ATLAS and POLIS only in whole numbers, and a little always stays.
 const can = (n) => { const x = real?.purse?.[n] || 0, s = real?.stay?.[n] || 0; return n === "USDC" ? x : Math.max(0, Math.floor(x - s)); };
 function drawSwap(s) {
-  real = s; drawWallet(); drawRobot(s); drawCabinet(s); window.drawLive?.(s, { start: () => $("botGo").click() });   const w = s.swap; $("swapWin").hidden = !w || !s.address; if (!w || !s.address) return; const free = s.purse || {}, o = w.order, from = $("swapFrom").value, busy = (id) => document.activeElement === $(id);
+  real = s; drawWallet(); drawRobot(s); drawCabinet(s); window.drawLive?.(s, { start: () => $("botGo").click(), ask: askSwap, ways: WAYNAME });   const w = s.swap; $("swapWin").hidden = !w || !s.address; if (!w || !s.address) return; const free = s.purse || {}, o = w.order, from = $("swapFrom").value, busy = (id) => document.activeElement === $(id);
   $("swapFree").textContent = "Свободно на кошельке: " + ["POLIS", "ATLAS", "USDC"].map((n) => coins(free[n] || 0, n)).join(", ") + ". 10 POLIS и 100 ATLAS не трогаю, меняю только целыми. То, что лежит в Orca, сюда не входит."; for (const k of ["one", "day", "loss"]) if (!busy("lim-" + k)) $("lim-" + k).value = w.limits[k] >= 1e9 ? "" : String(w.limits[k]).replace(".", ",");
   $("swapShow").disabled = w.busy || !!o && o.state !== "shown"; $("swapShow").textContent = w.busy ? "ГОТОВЛЮ…" : "ПОКАЗАТЬ ОБМЕН"; $("swapHalf").textContent = "взять, сколько можно: " + coins(can(from), from); if (w.note) $("swapMsg").textContent = w.note;
   const card = $("swapCard"); card.hidden = !o; if (o) {

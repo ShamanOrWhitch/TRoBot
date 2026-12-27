@@ -4,12 +4,12 @@
    the sites named here, only after the owner has pressed "let in" in this very window, only the deeds of the list: the spare
    key, the address of home, the limits and the exchanges by hand are not among them. */
 (() => {
-const SITES = ["https://walkingyog.com", "https://bcm4staratlas.onrender.com"], DEEDS = { look: [], "robot-start": [], "robot-stop": [], "robot-try": [], "robot-back": [], "robot-out": ["sums"], "robot-fund": ["sums"], "robot-funded": ["signature"], "cabinet-way": ["mode", "step"] };
+const SITES = ["https://walkingyog.com", "https://bcm4staratlas.onrender.com"], DEEDS = { look: [], "robot-start": [], "robot-stop": [], "robot-try": [], "robot-back": [], "robot-out": ["sums"], "robot-fund": ["sums"], "robot-funded": ["signature"], "cabinet-way": ["mode", "step", "shape", "least", "mid"], "cabinet-try": ["mode", "step", "shape", "least", "mid"], "cabinet-best": [] };
 const $ = (id) => document.getElementById(id), token = document.querySelector('meta[name="trobot"]').content, site = window.opener; let from = null, seen = 0;
 const allowed = () => { try { return JSON.parse(localStorage.getItem("trobot-sites")) || []; } catch { return []; } }, who = () => { try { return sessionStorage.getItem("trobot-who") || localStorage.getItem("trobot-who") || ""; } catch { return ""; } };
 function face(say, text, { yes = false, no = false, door = false } = {}) { $("pultSay").textContent = say; $("pultText").textContent = text; $("pultYes").hidden = !yes; $("pultNo").hidden = !no; $("pultDoor").hidden = !door; }
 async function server(o) { const r = await fetch("/api/solana", o ? { method: "POST", headers: { "content-type": "application/json", "x-trobot": token, "x-who": who() }, body: JSON.stringify(o) } : { headers: { "x-who": who() } }), j = await r.json(); if (!r.ok) throw Error(j.error || "Тробот не ответил"); return j; }
-const shown = (j) => ({ address: j.address, robot: j.robot, cabinet: j.cabinet, purse: j.purse, stay: j.stay, fuel: j.fuel, error: j.error, tx: j.tx });
+const shown = (j) => ({ address: j.address, robot: j.robot, cabinet: j.cabinet, purse: j.purse, stay: j.stay, fuel: j.fuel, error: j.error, tx: j.tx, trial: j.trial, volumes: j.volumes });
 addEventListener("message", async (e) => {
   const m = e.data; if (!site || e.source !== site || !SITES.includes(e.origin) || !m || m.trobot !== "ask" || !Object.hasOwn(DEEDS, m.do)) return; from = e.origin; seen = Date.now(); const answer = (x) => site.postMessage({ trobot: "answer", id: m.id, ...x }, from), name = new URL(from).host;
   if (!allowed().includes(from)) { face("САЙТ ПРОСИТ ПУЛЬТ", `${name} хочет видеть монеты Тробота, запускать и останавливать его, менять стратегию и возвращать монеты на твой кошелёк. Ключа он не получит.`, { yes: true }); return answer({ wait: "allow" }); }
