@@ -50,11 +50,10 @@ function paintChart(s) {
     last = X(i); g.fillStyle = COLOR.grid; g.fillRect(Math.round(X(i)), 8, 1, H - 30); g.fillStyle = strong ? COLOR.bright : COLOR.text; g.textAlign = "center";
     g.fillText(big ? month ? MONTH[c.m] + (c.m === 0 || i === 0 ? " " + c.y : "") : String(c.d) : day ? `${c.d} ${MONTH[c.m]}` : c.hm, Math.max(22, X(i)), H - 10); g.textAlign = "left";
   });
-  // Volume is the hills; palms stand on the highest ones.
+  // Volume is the hills.
   if (Chart.parts.vol) {
     const most = Math.max(...ks.map((k) => k[5])) || 1, hill = (k) => Math.max(2, Math.round(k[5] / most * room * 0.17 / 3) * 3);
     ks.forEach((k, i) => { g.fillStyle = k[4] >= k[1] ? "#7a3510" : "#5a250d"; g.fillRect(i * w, bottom - hill(k), Math.max(1, Math.ceil(w)), hill(k)); });
-    [...ks.keys()].sort((a, b) => ks[b][5] - ks[a][5]).slice(0, 3).forEach((i) => { const x = i * w, h = bottom - hill(ks[i]); g.fillStyle = "#6b2c0c"; g.fillRect(x, h - 18, 4, 18); g.fillStyle = "#1d8a45"; g.fillRect(x - 10, h - 22, 24, 4); g.fillRect(x - 6, h - 26, 16, 4); g.fillRect(x - 14, h - 18, 6, 4); g.fillRect(x + 12, h - 18, 6, 4); });
   }
   const path = (vals, color, Y) => { g.strokeStyle = color; g.lineWidth = 1.5; g.beginPath(); let pen = false; for (let i = start; i < end; i += 1) { const v = vals[i]; if (v === null) { pen = false; continue; } if (pen) g.lineTo(X(i - start), Y(v)); else g.moveTo(X(i - start), Y(v)); pen = true; } g.stroke(); g.lineWidth = 1; };
   g.save(); g.beginPath(); g.rect(0, 0, right, bottom); g.clip();
@@ -68,6 +67,7 @@ function paintChart(s) {
     const to = e.end || Date.now(); if (to < ks[0][0] || e.t > ks.at(-1)[0] + Chart.tf * 6e4) continue; const spot = (t) => Math.max(0, Math.min(right, (ks.findLastIndex((k) => k[0] <= t) + 0.5) * w)), a = spot(e.t), b = Math.max(a + 3, spot(to)), q = y(e.price);
     g.fillStyle = e.side > 0 ? "#7de8ff" : "#ffb3e6"; g.fillRect(a, q - 1.5, b - a, 3); g.beginPath(); g.moveTo(a, q - 6); g.lineTo(a + 6, q); g.lineTo(a, q + 6); g.lineTo(a - 6, q); g.closePath(); g.fill(); g.strokeStyle = "#000"; g.stroke();
   }
+  if (d.runs) paintRuns(g, { d, ks, y, w, bottom }); paintSigns(g, { d, ks, w, right, bottom });
   if (Chart.parts.figs && d.ways) paintEyes(g, { d, ks, X, y, w, right, bottom });
   // What the bot has done: a triangle at its candle.
   for (const f of s.fills) if (f.symbol === s.config.symbol) { const i = ks.findIndex((k, j) => f.time >= k[0] && (j === ks.length - 1 ? f.time < k[0] + Chart.tf * 6e4 : f.time < ks[j + 1][0])); if (i < 0) continue; const up = f.side === "Buy", py = y(f.price), q = up ? 1 : -1; g.fillStyle = up ? "#fff" : COLOR.ma; g.strokeStyle = "#000"; g.beginPath(); g.moveTo(X(i), py); g.lineTo(X(i) - 6, py + 11 * q); g.lineTo(X(i) + 6, py + 11 * q); g.closePath(); g.fill(); g.stroke(); }
@@ -77,6 +77,7 @@ function paintChart(s) {
     const at = y(p), out = at < 18 ? -1 : at > bottom - 4 ? 1 : 0; if (!out) { g.strokeStyle = color; g.setLineDash(dash); g.beginPath(); g.moveTo(0, at); g.lineTo(right, at); g.stroke(); g.setLineDash([]); }
     if (text) tags.push({ at: out ? out < 0 ? 18 : bottom - 10 : at, color, text: text + " " + price(p) + (out ? out < 0 ? " ↑" : " ↓" : "") });
   };
+  if (d.lines) { line(d.lines.high, "#ff8a5c", "предел, POLIS дорогой", [10, 4]); line(d.lines.mid, "#e8dfae", "середина", [2, 4]); line(d.lines.low, "#6be3a0", "предел, POLIS дешёвый", [10, 4]); }
   const v = s.view;
   if (Chart.parts.walls && v && !off) for (const [l, color] of [[v.walls.a, "#b8442c"], [v.walls.b, "#1f9e52"]]) for (const x of [...l].filter((p) => y(p.price) > 18 && y(p.price) < bottom).sort((p, q) => !!q.iceberg - !!p.iceberg || q.times - p.times).filter((p, i, a) => !a.slice(0, i).some((q) => Math.abs(y(q.price) - y(p.price)) < 15)).slice(0, 4)) line(x.price, color, x.iceberg ? "айсберг" : "плотн ×" + Math.round(x.times), [2, 5]);
   for (const o of s.orders) line(o.price, COLOR.ma, { TP: "цель", SL: "стоп" }[o.role] || o.role, [10, 3]);
@@ -125,6 +126,26 @@ function paintCells(g, { ks, y, w, thin, shown, step, bottom }) {
   g.restore();
 }
 
+/* The straight ways of POLIS against ATLAS, from one turn to the next: where the money was flowing, how far, how long. The
+   last one is still going. */
+function paintRuns(g, { d, ks, y, w, bottom }) {
+  const X = (t) => (t - ks[0][0]) / (Chart.tf * 6e4) * w, end = ks.length * w; for (const r of d.runs) {
+    const a = X(r.a + 864e5), b = X(r.b + 864e5); if (b < 0 || a > end) continue; const color = r.way > 0 ? "#3dff7c" : "#ff8a5c", p = y(r.p), q = y(r.q);
+    g.strokeStyle = color; g.globalAlpha = 0.55; g.lineWidth = 5; if (!r.over) g.setLineDash([12, 7]); g.beginPath(); g.moveTo(a, p); g.lineTo(b, q); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; g.lineWidth = 1;
+    const text = (r.way > 0 ? "ATLAS → POLIS +" : "POLIS → ATLAS −") + num(Math.abs(r.q / r.p - 1) * 100, 0) + "%, " + Math.round((r.b - r.a) / 864e5) + " дн" + (r.over ? "" : ", идёт"), wide = g.measureText(text).width + 8, x = Math.max(2, Math.min(end - wide, (Math.max(0, a) + Math.min(end, b)) / 2 - wide / 2)); if (b - a < wide * 0.55) continue;
+    const at = Math.max(34, Math.min(bottom - 30, (p + q) / 2)); g.fillStyle = "#061014dd"; g.fillRect(x, at - 8, wide, 16); g.fillStyle = color; g.fillText(text, x + 4, at);
+  }
+}
+/* A palm at the foot where it is time to go up, a storm cloud at the top where it is time to go down. For the pair these are
+   its limits: a palm - POLIS is cheap, a cloud - POLIS is dear. For the others - the beginning of a way. */
+function paintSigns(g, { d, ks, w, right, bottom }) {
+  const list = d.signs || (d.ways || []).filter((x) => x.way).map((x) => ({ t: x.t, side: x.way })), box = (c, l) => { g.fillStyle = c; for (const r of l) g.fillRect(...r); }; let before = [-99, -99];
+  for (const s of list) {
+    if (s.t < ks[0][0] || s.t > ks.at(-1)[0] + Chart.tf * 6e4) continue; const x = Math.max(16, Math.min(right - 18, (s.t - ks[0][0]) / (ks.at(-1)[0] - ks[0][0] || 1) * (ks.length - 1) * w)), n = s.side > 0 ? 0 : 1; if (x - before[n] < 36) continue; before[n] = x;
+    if (!n) { const h = bottom - 6; box("#8a3c12", [[x, h - 20, 4, 20]]); box("#1d9a4c", [[x - 10, h - 24, 24, 4], [x - 6, h - 28, 16, 4], [x - 14, h - 20, 6, 4], [x + 12, h - 20, 6, 4]]); }
+    else { box("#56687c", [[x - 15, 32, 32, 9], [x - 9, 26, 20, 8]]); box("#8296ab", [[x - 7, 26, 11, 3], [x - 13, 32, 8, 3]]); box("#ffd84a", [[x + 1, 42, 5, 5], [x - 3, 46, 8, 3], [x - 2, 49, 4, 6]]); }
+  }
+}
 /* Where the market went, as the eye reads it: a strip under the candles, green up, red down, grey neither. And the figures
    with their names; those the bot trades are bright. */
 function paintEyes(g, { d, ks, X, y, w, right, bottom }) {

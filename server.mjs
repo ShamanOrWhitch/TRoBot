@@ -125,7 +125,7 @@ async function chart(place, tf) {
   if (place !== "offline") return out(await keep([w.net, symbol, tf].join(), tf < 15 ? 1500 : 4000, () => w.api.candles(symbol, TF[tf], 700)));
   if (tf < 15) throw Error("В истории свечи от 15 минут");
   const all = w.data.get(symbol + w.purse.c.tf)?.candles || []; let lo = 0, hi = all.length; while (lo < hi) { const m = lo + hi >> 1; if (all[m].t + BASE <= w.now) lo = m + 1; else hi = m; }
-  const part = all.slice(Math.max(0, lo - 700 * tf / 15), lo); return { ...out(gather(isPair(symbol) ? drawn(part) : part, tf * 60000, true).slice(-700), true), ...(isPair(symbol) ? { track: trackOf(), dollars: [(k) => k.c * k.v, (k) => k.v].map((price) => gather(drawn(part.map((k) => { const c = price(k); return { t: k.t, o: c, h: c, l: c, c }; })), tf * 60000, true).slice(-700).map((k) => [k.t, k.o, k.h, k.l, k.c])) } : {}) };
+  const part = all.slice(Math.max(0, lo - 700 * tf / 15), lo); return { ...out(gather(isPair(symbol) ? drawn(part) : part, tf * 60000, true).slice(-700), true), ...(isPair(symbol) ? { track: trackOf(), ...w.runs, dollars: [(k) => k.c * k.v, (k) => k.v].map((price) => gather(drawn(part.map((k) => { const c = price(k); return { t: k.t, o: c, h: c, l: c, c }; })), tf * 60000, true).slice(-700).map((k) => [k.t, k.o, k.h, k.l, k.c])) } : {}) };
 }
 async function flow(place) {
   const w = worlds[place], symbol = w.purse.c.symbol; if (place === "offline") throw Error("В истории стакана нет");

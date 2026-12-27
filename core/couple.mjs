@@ -17,8 +17,16 @@ export const paid = (sum) => Math.max(0, sum * (1 - COUPLE.cost) * COUPLE.pool /
 /* The ways of the pair. Each says only what part of the tokens should be POLIS, 0.5 is half and half; whether to sit in
    USDC at all is another question, see mood(). They look at the price of POLIS in ATLAS. There is no volume in this history,
    so the strong buyer cannot be seen in it. k: what is known by now, s: what the way itself remembers. */
+/* The owner's observation (27.12.2026): "it goes strictly one way up to its limit, then turns round and goes back". True, but
+   who joins on the way loses: a turn is seen too late (docs/LAB.md). At the limit it is known. LIMIT: how many times the
+   price must leave the middle of all the years; there all goes into the one left behind, until the middle. */
+export const LIMIT = 1.3;
+export function atLimit(price, mid, s) { if (!price || !mid) return s.side || 0; if (price >= mid * LIMIT) s.side = -1; else if (price <= mid / LIMIT) s.side = 1; else if (s.side > 0 && price >= mid || s.side < 0 && price <= mid) s.side = 0; return s.side || 0; }
 export const WAYS = {
-  hold: () => 0.5, auto: () => 0.5,
+  // null: nothing is changed.
+  hold: () => null, limit: (k, s) => 0.5 + 0.5 * atLimit(k.day, k.mid, s),
+  // The autopilot: the grid inside, everything at the limit.
+  auto: (k, s, c) => { const side = atLimit(k.day, k.mid, s), grid = WAYS.wide(k, s.grid ||= {}, c); return side ? 0.5 + 0.5 * side : grid; },
   // The one middle of all the years; what was given is taken back only there.
   wide: (k, s, c) => { if (!k.mid) return 0.5; s.level = levelAt(k.ratio, k.mid, s.level || 0, c.step); return shareAt(s.level, c.step, c.shape); },
   // The middle of the last 90 days, there and back at every line.
@@ -36,18 +44,21 @@ export const WAYS = {
 export class Couple {
   constructor(saved) { Object.assign(this, { dollars: 0, from: null, coins: [0, 0], usd: 0, own: {}, share: 0.5, inside: true, day: 0, spent: 0, swaps: 0, exits: 0, deals: [], trips: [], track: [], price: null }, saved); }
   get begun() { return !!this.from; }
-  // What is put in is ATLAS or USDC. Of ATLAS only one half has to be exchanged.
-  begin(t, P, A, amount, unit = "USDC") {
-    const dollars = unit === "ATLAS" ? amount * A : amount, one = paid(dollars / 2); this.dollars = dollars; this.price = [P, A]; this.coins = [one / P, unit === "ATLAS" ? amount / 2 : one / A]; this.spent = dollars - this.worth(); this.from = { t, P, A, amount, unit, coins: [...this.coins] };
+  // Both tokens are put in. even: what is more of one is exchanged at once for the other, so that they are equal in dollars.
+  begin(t, P, A, { atlas = 0, polis = 0, even = true }) {
+    const dollars = atlas * A + polis * P, more = (polis * P - atlas * A) / 2, sum = Math.abs(more); this.dollars = dollars; this.price = [P, A]; this.coins = [polis, atlas];
+    if (even && sum >= COUPLE.least) this.coins = more > 0 ? [polis - sum / P, atlas + paid(sum) / A] : [polis + paid(sum) / P, atlas - sum / A];
+    this.share = this.coins[0] * P / this.worth(); if (even) this.share = 0.5; this.spent = dollars - this.worth(); this.from = { t, P, A, atlas, polis, even, coins: [...this.coins] };
     this.trips.push({ t, P, A, money: dollars, coins: [...this.coins], swaps: 0 }); this.mark(t);
   }
   worth(P = this.price?.[0], A = this.price?.[1]) { return this.coins[0] * P + this.coins[1] * A + this.usd; }
-  hold(P = this.price[0], A = this.price[1]) { return this.from.coins[0] * P + this.from.coins[1] * A; }
+  // What would be if the tokens that were put in had not been touched at all.
+  hold(P = this.price[0], A = this.price[1]) { return this.from.polis * P + this.from.atlas * A; }
   mark(t) { this.track.push([t, this.worth(), this.hold(), this.usd > this.worth() / 2 ? 1 : 0]); if (this.track.length > 2600) this.track = this.track.filter((_, i) => i % 2 === 0); }
   note(d) { this.deals.push(d); if (this.deals.length > 400) this.deals.shift(); }
   /* One price of the market. k: only what was known before it, see knowledge(). c: { mode, cash, shape, step }. */
   step(t, P, A, k, c) {
-    this.price = [P, A]; const day = Math.floor(t / 864e5), r = P / A, share = (WAYS[c.mode] || WAYS.hold)(k, this.own, c); let come = false;
+    this.price = [P, A]; const day = Math.floor(t / 864e5), r = P / A, asked = (WAYS[c.mode] || WAYS.hold)(k, this.own, c); let share = asked ?? this.share, come = false;
     if (c.cash && c.mode !== "hold" && day !== this.day) {
       const inside = mood(k.last, k.mean, this.inside);
       if (inside !== this.inside) {
@@ -86,17 +97,29 @@ export function knowledge(candles) {
   const rsi = [null]; let up = 0, down = 0; for (let i = 1; i < ratio.length; i += 1) { const d = ratio[i] - ratio[i - 1], u = Math.max(d, 0), w = Math.max(-d, 0), n = Math.min(i, 14); up = i <= 14 ? up + u / 14 : (up * 13 + u) / 14; down = i <= 14 ? down + w / 14 : (down * 13 + w) / 14; rsi.push(n < 14 ? null : down ? 100 - 100 / (1 + up / down) : 100); }
   // A figure is known on the day it is finished, not before.
   const figures = new Map(); for (const f of read(ratio.map((c, i) => { const o = i ? ratio[i - 1] : c; return { t: days[i], o, h: Math.max(o, c), l: Math.min(o, c), c, v: 0 }; })).figures) if (f.side && f.kind !== "doji") figures.set(f.t, f.side);
-  return (t, n, i4 = null) => {
+  const know = (t, n, i4 = null) => {
     const d = Math.floor(t / 864e5); let i = at.get(d); if (i === undefined) { i = days.length; while (i && days[i - 1] >= d) i -= 1; } i -= 1; const four = i4 === null ? {} : { ratio: candles[i4 - 1]?.c, before: candles[i4 - 7]?.c };
     if (i < 0) return { n: 0, mid: null, near: null, last: null, mean: null, slow: null, rsi: null, high: null, ...four };
     return { n: days[i], mid: mids[i], near: near[i], last: index[i], mean: mean(i, n), day: ratio[i], slow: slow(i, n), rsi: rsi[i], high: edge(i, 20, Math.max), low: edge(i, 20, Math.min), roof: edge(i, 10, Math.max), floor: edge(i, 10, Math.min), figure: figures.get(days[i]) || 0, ...four };
   };
+  return Object.assign(know, { days, ratio, mids });
+}
+/* For the picture, and only from the days that are over by the moment `now`. runs: the straight ways from one turn to the
+   next (a turn is seen when the price has gone back by a fifth); signs: the days when a limit was reached. */
+export function runsOf({ days, ratio, mids }, now, turn = 0.2) {
+  const n = days.findLastIndex((d) => (d + 1) * 864e5 <= now) + 1, runs = [], signs = [], s = {}; let way = 0, from = 0, end = 0, lo = 0, hi = 0, was = 0; const add = (a, b, w, over) => runs.push({ a: days[a] * 864e5, b: days[b] * 864e5, p: ratio[a], q: ratio[b], way: w, over });
+  for (let i = 0; i < n; i += 1) {
+    const x = ratio[i], side = atLimit(x, mids[i], s); if (side && side !== was) signs.push({ t: (days[i] + 1) * 864e5, side }); was = side;
+    if (!way) { if (x < ratio[lo]) lo = i; if (x > ratio[hi]) hi = i; if (x > ratio[lo] * (1 + turn)) [way, from, end] = [1, lo, i]; else if (x < ratio[hi] / (1 + turn)) [way, from, end] = [-1, hi, i]; continue; }
+    if (way > 0 ? x >= ratio[end] : x <= ratio[end]) end = i; else if (way > 0 ? x < ratio[end] / (1 + turn) : x > ratio[end] * (1 + turn)) { add(from, end, way, true); from = end; end = i; way = -way; }
+  }
+  if (way) add(from, end, way, false); const mid = n ? mids[n - 1] : null; return { runs: runs.slice(-60), signs: signs.slice(-60), lines: mid && { mid, high: mid * LIMIT, low: mid / LIMIT } };
 }
 export const daysOf = (sense) => Math.round(200 * 0.1 ** sense);
 /** One candle of the history for the purse: what was decided at the last price is done at this one. */
-export function live(w, C, i, knows, c) { const k = C[i], t = k.t + 9e5, A = k.v, P = k.c * A; if (!w.begun) w.begin(t, P, A, c.amount, c.unit); else w.step(t, P, A, knows(t, daysOf(c.sense), i), c); }
+export function live(w, C, i, knows, c) { const k = C[i], t = k.t + 9e5, A = k.v, P = k.c * A; if (!w.begun) w.begin(t, P, A, c); else w.step(t, P, A, knows(t, daysOf(c.sense), i), c); }
 /** All the ways from the same day with the same money, in tokens only and with USDC. */
 export function compare(C, knows, from, c) {
-  return Object.keys(WAYS).flatMap((mode) => (mode === "hold" ? [false] : [false, true]).map((cash) => { if (mode === "auto" && !cash) return null; const w = new Couple(); for (let i = 1; i < C.length; i += 1) if (C[i].t + 9e5 > from) live(w, C, i, knows, { ...c, mode, cash }); if (!w.begun) return null; const best = [...w.trips].sort((a, b) => (b.result ?? w.worth()) / b.money - (a.result ?? w.worth()) / a.money)[0], gain = (best.result ?? w.worth()) / best.money; return { mode, cash, start: w.dollars, end: w.worth(), times: w.worth() / w.hold(), swaps: w.swaps, trips: w.trips.length, spent: w.spent, best: { t: best.t, end: best.end || null, gain }, rest: w.worth() / Math.max(1, gain) }; })).filter(Boolean);
+  return Object.keys(WAYS).flatMap((mode) => (mode === "hold" ? [false] : [false, true]).map((cash) => { const w = new Couple(); for (let i = 1; i < C.length; i += 1) if (C[i].t + 9e5 > from) live(w, C, i, knows, { ...c, mode, cash }); if (!w.begun) return null; const best = [...w.trips].sort((a, b) => (b.result ?? w.worth()) / b.money - (a.result ?? w.worth()) / a.money)[0], gain = (best.result ?? w.worth()) / best.money; return { mode, cash, start: w.dollars, end: w.worth(), atlas: w.worth() / w.price[1] / (w.dollars / w.from.A), times: w.worth() / w.hold(), swaps: w.swaps, trips: w.trips.length, spent: w.spent, best: { t: best.t, end: best.end || null, gain }, rest: w.worth() / Math.max(1, gain) }; })).filter(Boolean);
 }
 export { WIDE };
