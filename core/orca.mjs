@@ -52,11 +52,16 @@ export function events(record, places) {
   return out;
 }
 
+/* The SOL of the wallet (the owner, 27.12.2026: "it is eaten by crumbs and comes back, always something strange"). free: pays
+   for the net; locked: a deposit in the cells, one for each token and NFT ever held; it comes back when a cell is closed, and an
+   empty cell can be closed. ONE: what one record of the net has cost here, floor: under this there is not enough for a new cell. */
+export const FUEL = { one: 0.000007, floor: 0.01, mint: "So11111111111111111111111111111111111111112" };
+export function fuelOf(cells, lamports, price = null) { const sum = (l) => l.reduce((a, x) => a + (x.lamports || 0), 0) / 1e9, empty = cells.filter((x) => x.amount === "0"), free = lamports / 1e9; return { free, price, cells: cells.length, locked: sum(cells), empty: empty.length, back: sum(empty), times: Math.floor(free / FUEL.one), low: free < FUEL.floor }; }
 export class OrcaWatch {
   constructor({ file, journal, net = globalThis.fetch, pause = 1200, tries = 5, every = 600000, rest = 500 }) { const s = readSafe(file) || {}; Object.assign(this, { file, journal, net, pause, tries, every, rest, address: s.address || null, past: s.past || {}, noted: s.noted || 0, list: [], at: 0, error: null, busy: false, left: 0 }); }
   save() { writeSafe(this.file, JSON.stringify({ address: this.address, past: this.past, noted: this.noted })); }
   set(address) { const a = cleanAddress(address); if (a !== this.address) { this.forget(); this.address = a; } this.error = null; this.save(); this.look(); }
-  forget() { this.address = null; this.past = {}; this.list = []; this.at = 0; this.left = 0; this.error = null; this.turn = (this.turn || 0) + 1; this.save(); }
+  forget() { this.address = null; this.past = {}; this.list = []; this.fuel = null; this.at = 0; this.left = 0; this.error = null; this.turn = (this.turn || 0) + 1; this.save(); }
   async rpc(method, params) {
     let why = "сеть Solana молчит"; for (let i = 0; i < this.tries; i += 1) { try { const r = await this.net(RPC[i % RPC.length], { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal: AbortSignal.timeout(20000) }), j = await r.json(); if (j.result !== undefined) return j.result; why = j.error?.code === 429 ? "сеть Solana занята" : j.error?.message || why; } catch { /* once more */ } await new Promise((ok) => setTimeout(ok, this.pause * (i + 1))); }
     throw Error(why);
@@ -72,8 +77,9 @@ export class OrcaWatch {
   async ask(path) { const r = await this.net(ORCA + path, { signal: AbortSignal.timeout(20000) }); if (!r.ok) throw Error("Orca не отвечает"); return (await r.json()).data; }
   async accounts(keys) { return keys.length ? (await this.rpc("getMultipleAccounts", [keys, { encoding: "base64" }])).value.map((v) => v && Buffer.from(v.data[0], "base64")) : []; }
   async read() {
-    const mints = [];
-    for (const programId of TOKENS) for (const a of (await this.rpc("getTokenAccountsByOwner", [this.address, { programId }, { encoding: "jsonParsed" }])).value) { const i = a.account.data.parsed.info; if (i.tokenAmount.decimals === 0 && i.tokenAmount.amount === "1") mints.push(i.mint); }
+    const mints = [], cells = [];
+    for (const programId of TOKENS) for (const a of (await this.rpc("getTokenAccountsByOwner", [this.address, { programId }, { encoding: "jsonParsed" }])).value) { const i = a.account.data.parsed.info; cells.push({ lamports: a.account.lamports, amount: i.tokenAmount.amount }); if (i.tokenAmount.decimals === 0 && i.tokenAmount.amount === "1") mints.push(i.mint); }
+    this.cells = cells;
     const found = []; for (let k = 0; k < mints.length; k += 100) (await this.accounts(mints.slice(k, k + 100).map(positionOf))).forEach((b) => { if (b?.length >= 216) found.push(readPosition(b)); });
     const pools = new Map(), prices = new Map(); for (const p of found) if (!pools.has(p.pool)) pools.set(p.pool, await this.ask("/pools/" + p.pool));
     for (const q of pools.values()) for (const t of [q.tokenA.address, q.tokenB.address]) if (!prices.has(t)) prices.set(t, Number((await this.ask("/tokens/" + t).catch(() => null))?.priceUsdc) || null);
@@ -85,6 +91,8 @@ export class OrcaWatch {
     }
     return list.filter((x) => x.L !== "0" || x.feeWorth > 0).sort((a, b) => (b.worth || 0) - (a.worth || 0));
   }
+  /** The SOL is only looked at. When the net does not say, the last word stays. */
+  async gauge() { try { const b = await this.rpc("getBalance", [this.address]); if (!Number.isFinite(b?.value)) return this.fuel || null; const price = Number((await this.ask("/tokens/" + FUEL.mint).catch(() => null))?.priceUsdc) || null; return fuelOf(this.cells || [], b.value, price); } catch { return this.fuel || null; } }
   note(list, now) { if (this.journal && now - this.noted > 3600000) { this.noted = now; appendFileSync(this.journal, JSON.stringify({ t: now, list: list.map(({ mint, price, have, fee, worth, share }) => ({ mint, price, have, fee, worth, share })) }) + "\n"); } }
   /* All the harvests from the first day, out of the records of the net itself. They are many and the net is slow with them,
      so it goes on from where it stopped; what is read once is not asked again. */
@@ -108,8 +116,8 @@ export class OrcaWatch {
   }
   async look() {
     if (this.busy || !this.address) return; this.busy = true; const turn = this.turn = (this.turn || 0) + 1;
-    try { const list = await this.read(); if (turn === this.turn) { this.note(list, Date.now()); this.list = list; this.at = Date.now(); this.error = null; this.save(); this.remember(turn); } } catch (e) { if (turn === this.turn) this.error = e.message; } finally { this.busy = false; }
+    try { const list = await this.read(); if (turn === this.turn) { this.note(list, Date.now()); this.list = list; this.fuel = await this.gauge(); this.at = Date.now(); this.error = null; this.save(); this.remember(turn); } } catch (e) { if (turn === this.turn) this.error = e.message; } finally { this.busy = false; }
   }
   run() { this.look(); this.clock = setInterval(() => this.look(), this.every); }
-  view() { const a = this.address; return { place: "solana", address: a && a.slice(0, 4) + "…" + a.slice(-4), age: this.at ? Date.now() - this.at : null, busy: this.busy, error: this.error, left: this.left, list: this.list.map((x) => ({ ...x, L: undefined, vaults: undefined, past: this.sums(x.mint) })) }; }
+  view() { const a = this.address; return { place: "solana", address: a && a.slice(0, 4) + "…" + a.slice(-4), age: this.at ? Date.now() - this.at : null, busy: this.busy, error: this.error, fuel: this.fuel || null, left: this.left, list: this.list.map((x) => ({ ...x, L: undefined, vaults: undefined, past: this.sums(x.mint) })) }; }
 }

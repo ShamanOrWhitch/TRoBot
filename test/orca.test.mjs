@@ -49,3 +49,9 @@ test("the watch: reads, counts what was taken, forgets, and a silent net is only
     assert.ok(asked.every((m) => m.startsWith("get")), "it only asks");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("the SOL of the wallet: what pays, what is only locked in the cells and what comes back from the empty ones", async () => {
+  const { FUEL, OrcaWatch, fuelOf } = await import("../core/orca.mjs"), f = fuelOf([{ lamports: 2039280, amount: "5" }, { lamports: 2039280, amount: "0" }], 24680000, 60);
+  assert.equal(f.cells, 2); assert.equal(f.empty, 1); assert.ok(Math.abs(f.locked - 0.00407856) < 1e-12 && Math.abs(f.back - 0.00203928) < 1e-12); assert.equal(f.times, Math.floor(0.02468 / FUEL.one)); assert.equal(f.low, false); assert.equal(fuelOf([], 9e6).low, true);
+  const w = Object.assign(Object.create(OrcaWatch.prototype), { fuel: f, cells: [], rpc: async () => { throw Error("сеть молчит"); }, ask: async () => null }); assert.equal(await w.gauge(), f, "the last word stays"); w.rpc = async () => ({ value: 5e6 }); assert.equal((await w.gauge()).low, true);
+});

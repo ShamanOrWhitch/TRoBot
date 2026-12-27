@@ -8,7 +8,7 @@ import { WIDE, levelAt, middle, middles, shareAt, stepsOf } from "./wide.mjs";
    its end is the money at the beginning of the next one, so the whole sum can be followed by hand.
    What an exchange takes: cost - the fee of the pool and the way to the next price; and only when it is asked for: pool - how much money stands in the
    pools on each side, a big sum pushes the price away from itself; net - the fee of Solana, in dollars. */
-export const COUPLE = { cost: 0.01, band: 0.05, pool: 50000, net: 0.02, least: 0.5 };
+export const COUPLE = { cost: 0.01, band: 0.05, pool: 50000, net: 0.001, least: 0.5 };
 export const both = (P, A) => Math.sqrt(P * A);
 /** Do both grow, both fall, or neither (then as it was)? last: the last finished day, mean: of the days before. */
 export const mood = (last, mean, was) => !(mean > 0) ? was : last < mean * (1 - COUPLE.band) ? false : last > mean * (1 + COUPLE.band) ? true : was;
