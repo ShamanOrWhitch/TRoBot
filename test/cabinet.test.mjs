@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Cabinet, advise, aim } from "../core/cabinet.mjs";
+import { Cabinet, advise, ahead, aim } from "../core/cabinet.mjs";
 import { LIMIT, knowledge } from "../core/couple.mjs";
 const H4 = 144e5, C = Array.from({ length: 4000 }, (_, i) => ({ t: Date.UTC(2025, 0, 1) + i * H4 - 9e5, c: 80 * Math.exp(0.05 * Math.sin(i / 30)), v: 0.0001 })), NOW = C.at(-1).t + 9e5 + 1000, CONF = { mode: "limit", shape: "edge", step: 0.05, sense: 0.7, cash: false, away: 1 };
 test("one exchange brings the purse nearer to its aim, never more than the limit, and none for a trifle", () => {
@@ -13,6 +13,9 @@ test("one exchange brings the purse nearer to its aim, never more than the limit
 test("the aim follows the way that was copied: at a limit all goes into the one left behind", () => {
   const k = knowledge(C), at = (ratio, c = CONF) => aim(C, k, NOW, ratio, c); assert.deepEqual(at(80).parts, [0.5, 0.5, 0]); assert.equal(aim(C, k, NOW, 80, { ...CONF, mode: "hold" }), null); const w = at(120, { ...CONF, mode: "wide" }); assert.ok(w.parts[0] < 0.4 && w.parts[1] > 0.6, "POLIS is dear: more ATLAS");
   const high = C.map((x, i) => i > 3980 ? { ...x, c: 80 * LIMIT * 1.05 } : x); assert.deepEqual(aim(high, knowledge(high), NOW, 110, CONF).parts, [0, 1, 0]); const fall = C.map((x, i) => i > 3900 ? { ...x, v: 0.00005 } : x); assert.deepEqual(aim(fall, knowledge(fall), NOW, 80, { ...CONF, cash: true }).parts.at(-1), 1); assert.equal(aim(fall, knowledge(fall), NOW, 80, CONF).parts.at(-1), 0, "without the word of the owner nothing goes into USDC");
+});
+test("it says at what price it will act next, upwards and downwards", () => {
+  const k = knowledge(C), p = [0.008, 0.0001], a = ahead(C, k, NOW, 80, CONF, [500, 40000, 0], p, 1e9); assert.ok(a.up.ratio > 80 && a.down.ratio < 80); assert.deepEqual([a.up.from, a.down.from], ["POLIS", "ATLAS"]); assert.ok(a.up.ratio <= 80 * LIMIT * 1.03, String(a.up.ratio)); assert.deepEqual(ahead(C, k, NOW, 80, { ...CONF, mode: "hold" }, [1, 1, 0], p, 1e9), { up: null, down: null });
 });
 test("the cabinet: copied by one key, USDC is off until it is asked for, an old history gives no advice", () => {
   const dir = mkdtempSync(join(tmpdir(), "cab-")); try {

@@ -10,7 +10,7 @@ export const TOKENS = { POLIS: { mint: "poLisWXnNRwC6oBu1vHiuKQzFjGL4XDSu4g9qjz9
 export const STAY = { POLIS: 10, ATLAS: 100, USDC: 0 }, whole = (name) => name !== "USDC";
 export const spare = (name, have) => Math.max(0, whole(name) ? Math.floor(have - STAY[name]) : have);
 const JUP = "https://lite-api.jup.ag/swap/v1", TOKEN = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", ATA = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", ROUTER = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4", ALLOWED = new Set(["ComputeBudget111111111111111111111111111111", ATA, ROUTER]);
-export const LIMITS = { one: [0.1, 50, 2], day: [0.1, 200, 10], loss: [0.1, 5, 1] }, LIFE = 40000, SLIP = 50, SOL = 0.004;   // SOL: the most an exchange may take, with a new cell
+export const NONE = 1e9, LIMITS = { one: [0.1, NONE, NONE], day: [0.1, NONE, NONE], loss: [0.1, 20, 1] }, LIFE = 40000, SLIP = 50, SOL = 0.004;   // SOL: the most an exchange may take, with a new cell
 export const cell = (owner, name) => derived([decode(owner), decode(TOKEN), decode(TOKENS[name].mint)], ATA);
 /** What is written in an unsigned record of the net: who pays, who signs, which programs are called. */
 export function takeApart(bytes) {
@@ -25,7 +25,7 @@ export function check(bytes, owner) {
 }
 const held = (a) => a ? Buffer.from(a.data[0], "base64").readBigUInt64LE(64) : 0n, day = (t) => Math.floor(t / 864e5);
 export class Swaps {
-  constructor({ file, orca, net = globalThis.fetch, now = Date.now, floor = FUEL.floor }) { this.floor = floor; const s = readSafe(file) || {}; Object.assign(this, { file, orca, net, now, limits: { one: LIMITS.one[2], day: LIMITS.day[2], loss: LIMITS.loss[2], ...s.limits }, list: s.list || [], order: s.order && !["shown"].includes(s.order.state) ? s.order : null, busy: false, asked: false, note: null }); if (this.order?.state === "signing") this.order.state = "lost"; }
+  constructor({ file, orca, net = globalThis.fetch, now = Date.now, floor = FUEL.floor }) { this.floor = floor; const s = readSafe(file) || {}; Object.assign(this, { file, orca, net, now, limits: { one: LIMITS.one[2], day: LIMITS.day[2], loss: LIMITS.loss[2], ...s.limits, ...(s.limits?.one === 2 ? { one: NONE } : {}), ...(s.limits?.day === 10 ? { day: NONE } : {}) }, list: s.list || [], order: s.order && !["shown"].includes(s.order.state) ? s.order : null, busy: false, asked: false, note: null }); if (this.order?.state === "signing") this.order.state = "lost"; }
   save() { writeSafe(this.file, JSON.stringify({ limits: this.limits, list: this.list.slice(-500), order: this.order && { ...this.order, tx: undefined } })); }
   get open() { return this.order && ["signing", "sent", "lost"].includes(this.order.state); }
   get today() { return this.list.filter((x) => day(x.t) === day(this.now())).reduce((a, x) => a + (x.value || 0), 0); }

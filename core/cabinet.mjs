@@ -17,12 +17,20 @@ export function advise(have, prices, parts, most) {
   const off = worth.map((x, i) => x - parts[i] * all), from = off.indexOf(Math.max(...off)), to = off.indexOf(Math.min(...off)), whole = Math.min(off[from], -off[to]); if (whole < Math.max(LEAST, all * PART)) return { all, why: "Монеты уже лежат как надо, менять нечего" };
   const sum = Math.min(whole, most), most1 = Math.min(spare(NAMES[from], have[from]), sum / prices[from]), amount = integer(NAMES[from]) ? Math.floor(most1) : Math.floor(most1 * 1e4) / 1e4; if (!(amount * prices[from] >= LEAST * 0.95)) return { all, why: "Остался только неприкосновенный запас, менять нечего" }; return { all, from: NAMES[from], to: NAMES[to], amount, value: amount * prices[from], rest: whole - sum };
 }
+/** At what price the next exchange will come, upwards and downwards: the memory of the way is lived through once, then prices
+    are tried one after another. */
+export function ahead(C, knows, now, ratio, c, have, prices, most) {
+  if (c.mode === "hold") return { up: null, down: null }; const w = new Couple(), conf = { ...c, thin: false, fee: 0.003, atlas: 1000, polis: 0, even: true, mark: 0, take: "farm" }; for (let i = 1; i < C.length; i += 1) if (C[i].t + 9e5 > now - 400 * DAY && C[i].t + 9e5 <= now) live(w, C, i, knows, conf);
+  const k = knows(now, daysOf(c.sense), C.length), inside = !c.cash || mood(k.last, k.mean, w.inside), usd = inside ? 0 : c.away ?? 1, look = (dir) => { for (let i = 1; i <= 70; i += 1) { const r = ratio * 1.01 ** (dir * i), share = (WAYS[c.mode] || WAYS.hold)({ ...k, ratio: r, day: r, before: ratio }, structuredClone(w.own), conf) ?? 0.5, p = [prices[1] * r, prices[1], 1], a = advise(have, p, [(1 - usd) * share, (1 - usd) * (1 - share), usd], most); if (a.from) return { ratio: r, from: a.from, to: a.to, amount: a.amount }; } return null; };
+  return { up: look(1), down: look(-1) };
+}
 export class Cabinet {
   constructor({ file, candles, now = Date.now }) { Object.assign(this, { file, candles, now, config: readSafe(file)?.config || null, seen: null }); }
   save() { writeSafe(this.file, JSON.stringify({ config: this.config })); this.seen = null; }
   /** Selling both for USDC is not copied: with real tokens it is switched on here, by hand. */
   copy(c) { if (!WAYS[c.mode]) throw Error("Этот режим не для POLIS/ATLAS. Выбери другой в ОФЛАЙНЕ"); this.config = { ...Object.fromEntries(TAKEN.map((k) => [k, c[k]])), cash: false, at: this.now() }; this.save(); }
   set({ cash }) { if (!this.config) throw Error("Сначала перенеси настройки"); if (typeof cash === "boolean") this.config.cash = cash; this.save(); }
+  plan(purse, price, most) { const c = this.config; if (!c || !this.data || !price) return null; const ratio = price[0] / price[1], key = [Math.round(Math.log(ratio) * 200), Math.round(purse.POLIS), Math.round(purse.ATLAS / 10), c.at, c.cash].join(); if (this.planned?.key !== key || this.now() - this.planned.at > 1800000) try { this.planned = { key, at: this.now(), ...ahead(this.data.C, this.data.knows, this.now(), ratio, c, NAMES.map((n) => purse[n] || 0), [...price, 1], most) }; } catch { return null; } return { up: this.planned.up, down: this.planned.down }; }
   forget() { this.data = null; this.seen = null; }
   /** price: [POLIS, ATLAS] in dollars from the pools of now. */
   view(purse, price, limits) {
