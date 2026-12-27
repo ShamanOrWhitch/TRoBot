@@ -37,7 +37,7 @@ function draw(s) {
     document.body.classList.remove("off"); $("time").hidden = true; $("desert").hidden = true; each("[data-place]", (b) => { b.classList.toggle("on", b.dataset.place === place); b.setAttribute("aria-pressed", b.dataset.place === place); });
     for (const id of ["top", "mode", "net", "account", "orders", "fills", "hint", "lamps"]) $(id).textContent = ""; $("basket").replaceChildren(); $("now").textContent = s.vault.open ? "Введи ключ биржи в разделе «Вход и биржа»." : "Биржа заперта. Войди в разделе «Вход и биржа»."; closedChart($("now").textContent); return;
   }
-  if (s.couple?.dollars) Object.assign(s.account, { funds: s.couple.dollars, begun: s.couple.dollars, equity: s.couple.now, bot: s.couple.now, box: 0 }); else if (s.couple) Object.assign(s.account, { funds: s.config.dollars, begun: s.config.dollars, equity: s.config.dollars, bot: s.config.dollars, box: 0 });
+  if (s.couple?.dollars) Object.assign(s.account, { funds: s.couple.dollars, begun: s.couple.dollars, equity: s.couple.now, bot: s.couple.now, box: 0 }); else if (s.couple) Object.assign(s.account, { funds: s.couple.put, begun: s.couple.put, equity: s.couple.put, bot: s.couple.put, box: 0 });
   const c = s.config, v = s.view, a = s.account, k = v?.s, off = place === "offline";
   document.body.classList.toggle("off", off); $("time").hidden = !off; $("desert").hidden = off || place === "real"; $("anew").hidden = place !== "online"; if (!s.couple) $("track").hidden = true; $("autobox").hidden = !["auto", "figure"].includes(c.mode); $("shorts").closest("label").hidden = c.mode === "figure"; drawSky(s);
   each("[data-place]", (b) => { b.classList.toggle("on", b.dataset.place === place); b.setAttribute("aria-pressed", b.dataset.place === place); });
@@ -49,7 +49,8 @@ function draw(s) {
   if (document.activeElement !== $("sense")) $("sense").value = c.sense; $("days").textContent = "средняя за " + Math.round(200 * 0.1 ** $("sense").value) + " дн."; $("shorts").checked = c.shorts;
   drawPower(c, s); const pair = c.symbol === "POLISATLAS", grid = c.mode === "wide" || pair && c.mode === "range"; $("power").hidden = grid || pair; $("widebox").hidden = !grid; $("cashBox").hidden = !s.couple || c.mode === "hold"; $("cash").checked = c.cash; if (s.couple) { $("autobox").hidden = !(c.cash && c.mode !== "hold" || c.mode === "up" || c.mode === "down"); $("shorts").closest("label").hidden = true; $("hint").textContent = PAIRWAY[c.mode] + (c.mode === "hold" ? "" : c.cash ? "\nОбе падают — ждёт в USDC." : "\nВсегда в монетах."); }
   each("[data-set^='mode=']", (b) => { b.disabled = !!s.couple && b.dataset.set === "mode=buyer"; b.title = b.disabled ? PAIRWAY.buyer : ""; }); if (document.activeElement !== $("shape")) $("shape").value = c.shape; if (document.activeElement !== $("step")) $("step").value = String(c.step); drawTries(s);
-  if (!touched) { for (const n of FORM) { const el = $("form").elements[n], x = n === "funds" && s.couple ? c.dollars : n === "coins" ? s.coins.map(coin).join(" ") : n === "symbol" ? coin(c.symbol) : c[n]; el.value = x === null ? "" : n === "maxLoss" ? Number((x * 100).toFixed(2)) : x; } $("form").elements.own.checked = c.own; }
+  if (!touched) { for (const n of FORM) { const el = $("form").elements[n], x = n === "funds" && s.couple ? c.amount : n === "coins" ? s.coins.map(coin).join(" ") : n === "symbol" ? coin(c.symbol) : c[n]; el.value = x === null ? "" : n === "maxLoss" ? Number((x * 100).toFixed(2)) : x; } $("form").elements.own.checked = c.own; $("unit").value = c.unit; }
+  $("unitBox").hidden = !s.couple; worthOf();
   // First what the bot has now, then where the rest is, and only at the end how it has come to that.
   const open = s.basket.reduce((x, y) => x + y.open, 0), day = a.days >= 30 ? total / a.days : null;
   drawLedger(s); if (s.couple) coupleAccount(s); else show($("account"), [...(place === "real" ? ["На бирже " + num(s.wealth) + " USD"] : []), ["СЕЙЧАС У БОТА ", [num(a.bot), "b"]], a.worth ? "  из них в сделках " + num(Math.min(a.bot, a.worth / Math.max(1, a.power))) + (a.worth > a.bot * 1.02 ? ", с плечом " + num(a.worth) : "") : "  всё свободно", ...(s.wide ? [`  ${many(s.wide.a)} ${c.symbol === "POLISATLAS" ? "POLIS" : coin(c.symbol)} + ${many(s.wide.b)} ${unit(c.symbol)}`, ["  к хранению обеих ", [(s.wide.more > 0 ? "+" : "") + num(s.wide.more * 100, 1) + "%", s.wide.more < 0 ? "i" : "span"]]] : []),
@@ -155,18 +156,19 @@ $("shorts").onchange = () => set({ shorts: $("shorts").checked });
 each("[data-place]", (b) => { b.onclick = () => { place = b.dataset.place; try { localStorage.setItem("trobot-place", place); } catch { /* no memory, no matter */ } touched = false; $("msg").textContent = ""; $("coins").dataset.v = ""; ready = 0; load(); }; });
 each("[data-set]", (b) => { b.onclick = () => { const [k, v] = b.dataset.set.split("="); set({ [k]: v }); }; });
 each("[data-side]", (b) => { b.onclick = () => act({ do: "lever", side: b.dataset.side, all: "all" in b.dataset }); });
-$("form").oninput = () => { touched = true; };
+$("form").oninput = () => { touched = true; worthOf(); };
 $("form").onsubmit = async (e) => {
   e.preventDefault();
   const patch = { own: $("form").elements.own.checked }, bad = [];
   for (const n of FORM) {
-    const el = $("form").elements[n], t = el.value.trim().replace(",", ".");
+    if (last.couple && n !== "funds" && n !== "symbol" && n !== "coins") continue;   // the fine settings say nothing to the pair and are not shown
+    const el = $("form").elements[n], t = el.value.replace(/\s/g, "").replace(",", ".");
     if (n === "coins") patch.coins = el.value.replace(/POLIS.?ATLAS/gi, "POLISATLAS"); else if (n === "symbol") patch.symbol = /^POLIS.?ATLAS$/i.test(t) ? "POLISATLAS" : coin(t.toUpperCase()) + "USDT"; else if (n === "kind" || n === "levels") patch[n] = t;
     else if ((n === "min" || n === "max") && !t) patch[n] = null; else if (!t || !Number.isFinite(Number(t))) bad.push(el.closest("label").firstChild.textContent); else patch[n] = n === "maxLoss" ? Number(t) / 100 : Number(t);
   }
   if (bad.length) { $("msg").textContent = "Нужно число: " + bad.join(", "); return; }
-  // For the pair the sum is dollars; another sum is another beginning.
-  const pair = !!last.couple, anew = pair && last.couple.dollars && last.couple.dollars !== patch.funds; if (pair) { patch.dollars = patch.funds; delete patch.funds; }
+  // For the pair the sum is ATLAS or USDC; another sum is another beginning.
+  const pair = !!last.couple, begun = last.couple?.from; if (pair) { patch.amount = patch.funds; patch.unit = $("unit").value; delete patch.funds; } const anew = begun && (begun.amount !== patch.amount || begun.unit !== patch.unit);
   if (await set(patch)) { touched = false; if (anew) await act({ do: "restart", day: $("day").value }); draw(last); }
 };
 addEventListener("resize", () => last && !last.closed && paintChart(last));

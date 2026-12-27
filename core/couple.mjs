@@ -36,8 +36,9 @@ export const WAYS = {
 export class Couple {
   constructor(saved) { Object.assign(this, { dollars: 0, from: null, coins: [0, 0], usd: 0, own: {}, share: 0.5, inside: true, day: 0, spent: 0, swaps: 0, exits: 0, deals: [], trips: [], track: [], price: null }, saved); }
   get begun() { return !!this.from; }
-  begin(t, P, A, dollars) {
-    const one = paid(dollars / 2); this.dollars = dollars; this.price = [P, A]; this.coins = [one / P, one / A]; this.spent = dollars - 2 * one; this.from = { t, P, A, coins: [...this.coins] };
+  // What is put in is ATLAS or USDC. Of ATLAS only one half has to be exchanged.
+  begin(t, P, A, amount, unit = "USDC") {
+    const dollars = unit === "ATLAS" ? amount * A : amount, one = paid(dollars / 2); this.dollars = dollars; this.price = [P, A]; this.coins = [one / P, unit === "ATLAS" ? amount / 2 : one / A]; this.spent = dollars - this.worth(); this.from = { t, P, A, amount, unit, coins: [...this.coins] };
     this.trips.push({ t, P, A, money: dollars, coins: [...this.coins], swaps: 0 }); this.mark(t);
   }
   worth(P = this.price?.[0], A = this.price?.[1]) { return this.coins[0] * P + this.coins[1] * A + this.usd; }
@@ -93,9 +94,9 @@ export function knowledge(candles) {
 }
 export const daysOf = (sense) => Math.round(200 * 0.1 ** sense);
 /** One candle of the history for the purse: what was decided at the last price is done at this one. */
-export function live(w, C, i, knows, c) { const k = C[i], t = k.t + 9e5, A = k.v, P = k.c * A; if (!w.begun) w.begin(t, P, A, c.dollars); else w.step(t, P, A, knows(t, daysOf(c.sense), i), c); }
+export function live(w, C, i, knows, c) { const k = C[i], t = k.t + 9e5, A = k.v, P = k.c * A; if (!w.begun) w.begin(t, P, A, c.amount, c.unit); else w.step(t, P, A, knows(t, daysOf(c.sense), i), c); }
 /** All the ways from the same day with the same money, in tokens only and with USDC. */
 export function compare(C, knows, from, c) {
-  return Object.keys(WAYS).flatMap((mode) => (mode === "hold" ? [false] : [false, true]).map((cash) => { if (mode === "auto" && !cash) return null; const w = new Couple(); for (let i = 1; i < C.length; i += 1) if (C[i].t + 9e5 > from) live(w, C, i, knows, { ...c, mode, cash }); if (!w.begun) return null; const best = [...w.trips].sort((a, b) => (b.result ?? w.worth()) / b.money - (a.result ?? w.worth()) / a.money)[0], gain = (best.result ?? w.worth()) / best.money; return { mode, cash, end: w.worth(), times: w.worth() / w.hold(), swaps: w.swaps, trips: w.trips.length, spent: w.spent, best: { t: best.t, end: best.end || null, gain }, rest: w.worth() / Math.max(1, gain) }; })).filter(Boolean);
+  return Object.keys(WAYS).flatMap((mode) => (mode === "hold" ? [false] : [false, true]).map((cash) => { if (mode === "auto" && !cash) return null; const w = new Couple(); for (let i = 1; i < C.length; i += 1) if (C[i].t + 9e5 > from) live(w, C, i, knows, { ...c, mode, cash }); if (!w.begun) return null; const best = [...w.trips].sort((a, b) => (b.result ?? w.worth()) / b.money - (a.result ?? w.worth()) / a.money)[0], gain = (best.result ?? w.worth()) / best.money; return { mode, cash, start: w.dollars, end: w.worth(), times: w.worth() / w.hold(), swaps: w.swaps, trips: w.trips.length, spent: w.spent, best: { t: best.t, end: best.end || null, gain }, rest: w.worth() / Math.max(1, gain) }; })).filter(Boolean);
 }
 export { WIDE };

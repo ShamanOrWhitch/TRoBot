@@ -11,6 +11,7 @@ export class Offline {
   // tries: { list, save }: how every run of the owner has ended, so that they can be compared.
   constructor(history, saved, log, save, tries = { list: [], save() {} }) {
     Object.assign(this, { tries, trial: saved?.trial || null, history, save, log, error: null, lives: new Map(), data: new Map(), coins: [], leaders: [], speed: clamp(saved?.speed, 1), now: Number(saved?.now) || Date.UTC(2025, 6, 1) });
+    const typed = saved?.config; if (typed?.dollars > 0 && !typed.amount) saved = { ...saved, config: { ...typed, amount: typed.dollars, unit: "ATLAS" } };   // until 0.7.8 the owner's ATLAS were read as dollars
     this.purse = new Purse(saved, log, { levels: "chart" }); this.couple = isPair(this.purse.c.symbol) ? new Couple(saved?.couple?.trips ? saved.couple : null) : null;
   }
   state() { return { ...this.purse.save(), now: this.now, speed: this.speed, trial: this.trial, couple: this.couple?.save() }; }
@@ -18,14 +19,14 @@ export class Offline {
   first(symbol = this.purse.c.symbol) { return isPair(symbol) ? Date.UTC(2021, 11, 8) : Date.UTC(2022, 11, 20); }
   get seen() { const p = this.purse; return MANY.includes(p.c.mode) ? p.coins : [p.c.symbol]; }
   priceAt(symbol, t) { const c = this.data.get(symbol + this.purse.c.tf)?.candles; if (!c?.length) return null; let lo = 0, hi = c.length; while (lo < hi) { const m = lo + hi >> 1; if (c[m].t < t) lo = m + 1; else hi = m; } return c[Math.min(lo, c.length - 1)].c; }
-  key() { const { mode, lever, smart, save, sense, shape, step, iso, stake, tf, risk } = this.purse.c; return JSON.stringify([mode, lever, smart, save, iso ? stake : 0, this.couple ? this.purse.c.cash : 0, mode === "wide" ? step : 0, mode === "auto" || mode === "figure" ? sense : 0, mode === "wide" ? shape : 0, mode === "figure" ? risk : 0, tf, this.seen]); }
-  begin() { const { lever, save, shape, step, iso, stake } = this.purse.c, mode = isPair(this.purse.c.symbol) && this.purse.c.mode === "range" ? "wide" : this.purse.c.mode; this.trial = { key: this.key(), mode, lever, save, shape, step, iso, stake, coins: [...this.seen], from: this.now, start: this.equity, top: this.equity, fall: 0, day: 0, mixed: false }; }
+  key() { if (this.couple) { const { mode, sense, shape, step, cash } = this.purse.c; return JSON.stringify([mode, sense, shape, step, cash]); } const { mode, lever, smart, save, sense, shape, step, iso, stake, tf, risk } = this.purse.c; return JSON.stringify([mode, lever, smart, save, iso ? stake : 0, this.couple ? this.purse.c.cash : 0, mode === "wide" ? step : 0, mode === "auto" || mode === "figure" ? sense : 0, mode === "wide" ? shape : 0, mode === "figure" ? risk : 0, tf, this.seen]); }
+  begin() { const { lever, save, shape, step, iso, stake } = this.purse.c, mode = this.purse.c.mode; this.trial = { key: this.key(), mode, lever, save, shape, step, iso, stake, coins: [...this.seen], from: this.now, start: this.equity, top: this.equity, fall: 0, day: 0, mixed: false }; }
   // Once a day of the history: the deepest fall on the way.
   follow() { const t = this.trial; if (!t) return; const day = Math.floor(this.now / DAY); if (day === t.day) return; t.day = day; const e = this.equity; t.top = Math.max(t.top, e); t.fall = Math.max(t.fall, 1 - e / t.top); }
   finish(why) {
     const t = this.trial; this.trial = null; if (!t || this.now - t.from < 30 * DAY) return; const ways = t.coins.map((s) => this.priceAt(s, this.now) / this.priceAt(s, t.from)).filter((x) => x > 0), one = this.purse.engines.get(t.coins[0])?.broker;
     const half = this.couple ? this.couple.hold() / this.couple.dollars : t.mode === "wide" && one?.born ? 0.5 + 0.5 * ways[0] : null;
-    this.tries.list.push({ at: Date.now(), mode: t.mode, lever: t.lever, save: t.save, shape: t.shape, step: t.step, iso: t.iso, stake: t.stake, coins: t.coins, from: t.from, to: this.now, start: t.start, end: this.equity, ...(this.couple ? { times: this.couple.worth() / this.couple.hold(), cash: this.way.cash } : {}), fall: t.fall, hold: half ?? (ways.length ? ways.reduce((a, x) => a + x, 0) / ways.length : null), mixed: t.mixed, why }); this.tries.list.splice(0, Math.max(0, this.tries.list.length - 300)); this.tries.save();
+    this.tries.list.push({ at: Date.now(), mode: t.mode, lever: t.lever, save: t.save, shape: t.shape, step: t.step, iso: t.iso, stake: t.stake, coins: t.coins, from: t.from, to: this.now, start: this.couple ? this.couple.dollars : t.start, end: this.equity, ...(this.couple ? { amount: this.couple.from.amount, unit: this.couple.from.unit, times: this.couple.worth() / this.couple.hold(), cash: this.way.cash } : {}), fall: t.fall, hold: half ?? (ways.length ? ways.reduce((a, x) => a + x, 0) / ways.length : null), mixed: t.mixed, why }); this.tries.list.splice(0, Math.max(0, this.tries.list.length - 300)); this.tries.save();
   }
   // Whether the pair may sit in USDC. HOLD never does.
   get way() { const c = this.purse.c; return { cash: c.cash && c.mode !== "hold" }; }
@@ -39,8 +40,11 @@ export class Offline {
     if (!C[i]) return false; this.ci = i + 1; this.now = C[i].t + BASE; live(this.couple, C, i, d.knows, this.purse.c); return true;
   }
   /** Every way of the pair from one day to the last one: nothing of the run that goes on is touched. */
-  contest(day) { if (!this.couple) throw Error("Это для пары POLIS/ATLAS"); const d = this.source(), t = Math.max(this.first(), Date.parse(day + "T00:00:00Z") || 0); d.knows ||= knowledge(d.candles); this.table = { from: t, dollars: this.purse.c.dollars, step: this.purse.c.step, shape: this.purse.c.shape, sense: this.purse.c.sense, list: compare(d.candles, d.knows, t, this.purse.c) }; }
-  get equity() { return this.couple ? this.couple.begun ? this.couple.worth() : this.purse.c.dollars : this.purse.equity(); }
+  contest(day) { if (!this.couple) throw Error("Это для пары POLIS/ATLAS"); const d = this.source(), t = Math.max(this.first(), Date.parse(day + "T00:00:00Z") || 0); d.knows ||= knowledge(d.candles); this.table = { from: t, amount: this.purse.c.amount, unit: this.purse.c.unit, step: this.purse.c.step, shape: this.purse.c.shape, sense: this.purse.c.sense, list: compare(d.candles, d.knows, t, this.purse.c) }; }
+  /** The prices at which the run would begin on the day that is chosen: so the sum is known in dollars before START. */
+  get quote() { try { const C = this.source().candles; let lo = 0, hi = C.length - 1; while (lo < hi) { const m = lo + hi >> 1; if (C[m].t + BASE <= this.now) lo = m + 1; else hi = m; } const k = C[lo]; return { t: k.t + BASE, P: k.c * k.v, A: k.v }; } catch { return null; } }
+  get put() { const c = this.purse.c; return c.unit === "ATLAS" ? c.amount * (this.quote?.A || 0) : c.amount; }
+  get equity() { return this.couple ? this.couple.begun ? this.couple.worth() : this.put : this.purse.equity(); }
   /** Another coin: a new run with it alone, from the same day when it was there already. */
   pick(symbol, day) { if (!isSymbol(symbol)) throw Error("Нет такой монеты"); const old = this.purse;
     // A coin of the basket is only looked at: the run of the whole basket goes on.

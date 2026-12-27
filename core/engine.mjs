@@ -45,16 +45,17 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   // own: the owner's own goal, stop and trail instead of the presets.
   // The grid of the wide way. shape: the further the bigger, or all steps the same; step: how far apart its lines are.
   shape: "edge", step: 0.05,
-  // dollars, cash: for ATLAS and POLIS, see couple.mjs: how much is put in, and whether it steps aside while both fall.
-  dollars: 20, cash: true,
+  // amount, unit, cash: for ATLAS and POLIS, see couple.mjs: how much is put in and of what, and whether it steps aside
+  // while both fall. The owner counts in ATLAS; what it is in dollars follows from the price of that day.
+  amount: 10000, unit: "ATLAS", cash: true,
   // iso: a deal is given `stake` dollars and nothing more. There is no stop: its liquidation is the stop (the owner's way).
   iso: false, stake: 1,
   own: false, goal: 3, stop: 6, trail: 0 };
-const LIMITS = { funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 120], stake: [0.1, 10000], dollars: [1, 1e6], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
-const WORDS = { order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"], shape: ["edge", "even"] };
+const LIMITS = { funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 120], stake: [0.1, 10000], amount: [1, 36e9], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
+const WORDS = { order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"], shape: ["edge", "even"], unit: ["ATLAS", "USDC"] };
 
 export function cleanConfig(old, patch) {
-  const c = { ...DEFAULTS, ...old };
+  const c = { ...DEFAULTS, ...old }; if (old?.dollars > 0 && !old.amount) c.amount = old.dollars;   // until 0.7.8 the number was read as dollars
   for (const k of Object.keys(c)) if (!(k in DEFAULTS)) delete c[k];
   for (const [k, v] of Object.entries(patch || {})) {
     if (k === "running" || k === "own" || k === "shorts" || k === "grow" || k === "smart" || k === "iso" || k === "cash") c[k] = v === true;
