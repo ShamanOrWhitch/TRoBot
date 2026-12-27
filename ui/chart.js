@@ -3,7 +3,8 @@
    The scale of the picture is the owner's; the candles the bot decides by are set apart, in the fine settings. */
 const Chart = { tf: 60, parts: { ma: true, figs: true, vol: true, rsi: true, cmo: false, walls: true, flow: true, cells: false }, step: 1, count: 120, off: 0, data: null, flow: null, state: null, at: null, busy: false, error: "" };
 try { const k = JSON.parse(localStorage.getItem("trobot-chart")); if (k) { if ([1, 5, 15, 60, 240, 1440].includes(k.tf)) Chart.tf = k.tf; if ([1, 5, 10, 50].includes(k.step)) Chart.step = k.step; for (const p in Chart.parts) if (typeof k.parts?.[p] === "boolean") Chart.parts[p] = k.parts[p]; } } catch { /* the first time */ }
-const COLOR = { up: "#3dff7c", down: "#ff5a36", grid: "#12302f", text: "#8fb8a8", bright: "#e8dfae", ma: "#ffc14a", slow: "#5cc8ff", back: "#061014" };
+// rise, fall: the candles, violet and gold as the owner wants them; up, down: good and bad everywhere else.
+const COLOR = { rise: "#a866ff", fall: "#ffc62e", sell: "#ff5a36", up: "#3dff7c", down: "#ff5a36", grid: "#12302f", text: "#8fb8a8", bright: "#e8dfae", ma: "#6ff0c0", slow: "#5cc8ff", back: "#061014" };
 const MONTH = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
 
 // A round step for the axis: 1, 2 or 5 of some power of ten.
@@ -60,7 +61,7 @@ function paintChart(s) {
   const ma = smaLine(closes, 50), slow = smaLine(closes, 200);
   if (shown) paintCells(g, { ks, y, w, thin, shown, step: Chart.cells.step, bottom });
   // A candle with clusters stands aside, thin, at the left of its place.
-  ks.forEach((k, i) => { const up = k[4] >= k[1]; g.fillStyle = up ? COLOR.up : COLOR.down; if (shown?.has(k[0])) { g.fillRect(i * w + 1 + thin / 2 - 0.5, y(k[2]), 1, Math.max(1, y(k[3]) - y(k[2]))); g.fillRect(i * w + 1, y(Math.max(k[1], k[4])), thin, Math.max(1.5, Math.abs(y(k[1]) - y(k[4])))); return; } g.fillRect(Math.round(X(i)) - (w > 6 ? 1 : 0), y(k[2]), w > 6 ? 2 : 1, Math.max(1, y(k[3]) - y(k[2]))); g.fillRect(i * w + w * 0.14, y(Math.max(k[1], k[4])), Math.max(1, w * 0.72), Math.max(1.5, Math.abs(y(k[1]) - y(k[4])))); });
+  ks.forEach((k, i) => { const up = k[4] >= k[1]; g.fillStyle = up ? COLOR.rise : COLOR.fall; if (shown?.has(k[0])) { g.fillRect(i * w + 1 + thin / 2 - 0.5, y(k[2]), 1, Math.max(1, y(k[3]) - y(k[2]))); g.fillRect(i * w + 1, y(Math.max(k[1], k[4])), thin, Math.max(1.5, Math.abs(y(k[1]) - y(k[4])))); return; } g.fillRect(Math.round(X(i)) - (w > 6 ? 1 : 0), y(k[2]), w > 6 ? 2 : 1, Math.max(1, y(k[3]) - y(k[2]))); g.fillRect(i * w + w * 0.14, y(Math.max(k[1], k[4])), Math.max(1, w * 0.72), Math.max(1.5, Math.abs(y(k[1]) - y(k[4])))); });
   if (Chart.parts.ma) { path(ma, COLOR.ma, y); path(slow, COLOR.slow, y); }
   // The icebergs: from the moment one was noticed to its end, at its own price.
   if (Chart.parts.walls && s.tape) for (const e of s.tape.here) {
@@ -70,7 +71,7 @@ function paintChart(s) {
   if (d.runs) paintRuns(g, { d, ks, y, w, bottom }); paintSigns(g, { d, ks, w, right, bottom });
   if (Chart.parts.figs && d.ways) paintEyes(g, { d, ks, X, y, w, right, bottom });
   // What the bot has done: a triangle at its candle.
-  for (const f of s.fills) if (f.symbol === s.config.symbol) { const i = ks.findIndex((k, j) => f.time >= k[0] && (j === ks.length - 1 ? f.time < k[0] + Chart.tf * 6e4 : f.time < ks[j + 1][0])); if (i < 0) continue; const up = f.side === "Buy", py = y(f.price), q = up ? 1 : -1; g.fillStyle = up ? "#fff" : COLOR.ma; g.strokeStyle = "#000"; g.beginPath(); g.moveTo(X(i), py); g.lineTo(X(i) - 6, py + 11 * q); g.lineTo(X(i) + 6, py + 11 * q); g.closePath(); g.fill(); g.stroke(); }
+  for (const f of s.fills) if (f.symbol === s.config.symbol) { const i = ks.findIndex((k, j) => f.time >= k[0] && (j === ks.length - 1 ? f.time < k[0] + Chart.tf * 6e4 : f.time < ks[j + 1][0])); if (i < 0) continue; const up = f.side === "Buy", py = y(f.price), q = up ? 1 : -1; g.fillStyle = up ? "#fff" : COLOR.sell; g.strokeStyle = "#000"; g.beginPath(); g.moveTo(X(i), py); g.lineTo(X(i) - 6, py + 11 * q); g.lineTo(X(i) + 6, py + 11 * q); g.closePath(); g.fill(); g.stroke(); }
   g.restore();
   // Lines of the bot. One that is out of the picture is named at its edge with an arrow.
   const tags = [], line = (p, color, text, dash) => {
@@ -92,13 +93,13 @@ function paintChart(s) {
   low.forEach((name, i) => {
     const t = bottom + i * band, [a, b, marks] = name === "rsi" ? [0, 100, [30, 50, 70]] : [-100, 100, [-50, 0, 50]], Y = (q) => t + 8 + (b - q) / (b - a) * (band - 14); g.fillStyle = "#1c4a47"; g.fillRect(0, t, W, 1);
     g.fillStyle = "#0b2320"; g.fillRect(0, Y(marks[2]), right, Y(marks[0]) - Y(marks[2])); for (const m of marks) { g.fillStyle = COLOR.grid; g.fillRect(0, Math.round(Y(m)), right, 1); g.fillStyle = COLOR.text; g.fillText(String(m), right + 6, Y(m)); }
-    path(lines[name], name === "rsi" ? "#c79bff" : "#5cc8ff", Y); const q = lines[name][end - 1]; g.fillStyle = COLOR.bright; g.fillText((name === "rsi" ? "RSI 14: " : "CMO 9: ") + num(q, 1), 6, t + 12);
+    path(lines[name], name === "rsi" ? "#e8dfae" : "#5cc8ff", Y); const q = lines[name][end - 1]; g.fillStyle = COLOR.bright; g.fillText((name === "rsi" ? "RSI 14: " : "CMO 9: ") + num(q, 1), 6, t + 12);
   });
   g.fillStyle = "#1c4a47"; g.fillRect(right, 0, 1, H - 20); g.fillRect(0, H - 21, W, 1);
   // The words above: of the candle under the pointer, or of the last one.
   const over = Chart.at && Chart.at.x < right && Chart.at.y < H - 21 ? Math.min(ks.length - 1, Math.floor(Chart.at.x / w)) : null, k = ks[over ?? ks.length - 1], j = start + (over ?? ks.length - 1), c = clockOf(k[0], off), chg = (k[4] / k[1] - 1) * 100;
   let at = 6; const say = (text, color) => { g.fillStyle = color; if (at + g.measureText(text).width > right) return; g.fillText(text, at, 10); at += g.measureText(text).width + 10; }; g.fillStyle = "#061014cc"; g.fillRect(0, 0, right, 20);
-  say(`${c.d} ${MONTH[c.m]}${Chart.tf < 1440 ? " " + c.hm : " " + c.y}`, COLOR.bright); say(`${chg >= 0 ? "+" : ""}${num(chg)}%`, chg >= 0 ? COLOR.up : COLOR.down); for (const [name, q] of [["откр", k[1]], ["макс", k[2]], ["мин", k[3]], ["закр", k[4]]]) say(name + " " + price(q), COLOR.text); if (Chart.parts.vol) say("объём " + money(k[5] * k[4]), COLOR.text); const mineCells = shown?.get(k[0]); if (mineCells) { const [b, q] = mineCells[2].reduce((x, r) => [x[0] + r[1], x[1] + r[2]], [0, 0]); say("куплено " + money(b), COLOR.up); say("продано " + money(q), COLOR.down); } if (Chart.parts.ma) { if (ma[j]) say("ср50 " + price(ma[j]), COLOR.ma); if (slow[j]) say("ср200 " + price(slow[j]), COLOR.slow); }
+  say(`${c.d} ${MONTH[c.m]}${Chart.tf < 1440 ? " " + c.hm : " " + c.y}`, COLOR.bright); say(`${chg >= 0 ? "+" : ""}${num(chg)}%`, chg >= 0 ? COLOR.rise : COLOR.fall); for (const [name, q] of [["откр", k[1]], ["макс", k[2]], ["мин", k[3]], ["закр", k[4]]]) say(name + " " + price(q), COLOR.text); if (Chart.parts.vol) say("объём " + money(k[5] * k[4]), COLOR.text); const mineCells = shown?.get(k[0]); if (mineCells) { const [b, q] = mineCells[2].reduce((x, r) => [x[0] + r[1], x[1] + r[2]], [0, 0]); say("куплено " + money(b), COLOR.up); say("продано " + money(q), COLOR.down); } if (Chart.parts.ma) { if (ma[j]) say("ср50 " + price(ma[j]), COLOR.ma); if (slow[j]) say("ср200 " + price(slow[j]), COLOR.slow); }
   if (over !== null) {
     g.strokeStyle = "#7d8a70"; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(X(over), 20); g.lineTo(X(over), H - 21); g.moveTo(0, Chart.at.y); g.lineTo(right, Chart.at.y); g.stroke(); g.setLineDash([]);
     if (Chart.at.y < bottom) { g.fillStyle = COLOR.bright; g.fillRect(right, Chart.at.y - 9, 74, 18); g.fillStyle = COLOR.back; g.fillText(fix(value(Chart.at.y)), right + 6, Chart.at.y); }
@@ -123,6 +124,13 @@ function paintCells(g, { ks, y, w, thin, shown, step, bottom }) {
     }
     if (c[1] < 0.95) { const text = Math.max(1, Math.round(c[1] * 100)) + "%", size = g.measureText(text).width; if (size <= w) { g.fillStyle = "#061014dd"; g.fillRect(i * w + (w - size) / 2 - 2, bottom - 22, size + 4, 13); g.fillStyle = COLOR.ma; g.fillText(text, i * w + (w - size) / 2, bottom - 15); } }
   });
+  // All the clusters in sight put together: the levels as they grow. The three strongest are named by their sum.
+  const sum = new Map(); for (const k of ks) for (const [q, b, s] of shown.get(k[0])?.[2] || []) { const r = sum.get(q) || [0, 0]; r[0] += b; r[1] += s; sum.set(q, r); }
+  if (sum.size > 2) {
+    const right = ks.length * w, rows = [...sum].map(([q, [b, s]]) => ({ q, b, s, all: b + s })), top = Math.max(...rows.map((r) => r.all)), long = Math.min(130, right * 0.22), strong = []; for (const r of [...rows].sort((a, b) => b.all - a.all)) if (strong.length < 3 && strong.every((x) => Math.abs(y(x.q * step) - y(r.q * step)) > 16)) strong.push(r);
+    for (const r of rows) { const at = y((r.q + 1) * step), high = Math.max(1, y(r.q * step) - at - 1), wide = r.all / top * long, green = wide * r.b / (r.all || 1); g.globalAlpha = strong.includes(r) ? 0.75 : 0.3; g.fillStyle = "#1f9e52"; g.fillRect(right - wide, at, green, high); g.fillStyle = "#b8442c"; g.fillRect(right - wide + green, at, wide - green, high); }
+    g.globalAlpha = 1; for (const r of strong) { const at = y((r.q + 0.5) * step), text = "уровень " + brief(r.all) + "$", size = g.measureText(text).width; g.fillStyle = "#061014dd"; g.fillRect(right - size - 8, at - 7, size + 6, 14); g.fillStyle = COLOR.bright; g.fillText(text, right - size - 5, at + 0.5); }
+  }
   g.restore();
 }
 
@@ -150,7 +158,7 @@ function paintSigns(g, { d, ks, w, right, bottom }) {
    with their names; those the bot trades are bright. */
 function paintEyes(g, { d, ks, X, y, w, right, bottom }) {
   const at = (t) => { let lo = 0, hi = ks.length; while (lo < hi) { const m = lo + hi >> 1; if (ks[m][0] < t) lo = m + 1; else hi = m; } return lo; }, first = ks[0][0];
-  let j = 0; ks.forEach((k, i) => { while (j + 1 < d.ways.length && d.ways[j + 1].t <= k[0]) j += 1; const way = d.ways[j].way; g.fillStyle = way > 0 ? "#1fbf5c" : way < 0 ? "#d8401f" : "#40524e"; g.fillRect(i * w, bottom - 6, Math.ceil(w), 6); });
+  let j = 0; ks.forEach((k, i) => { while (j + 1 < d.ways.length && d.ways[j + 1].t <= k[0]) j += 1; const way = d.ways[j].way; g.fillStyle = way > 0 ? "#8a4ae0" : way < 0 ? "#d9a21b" : "#40524e"; g.fillRect(i * w, bottom - 6, Math.ceil(w), 6); });
   const taken = []; for (const f of [...d.figures].reverse()) {
     if (f.kind === "cross" || f.t < first || f.t > ks.at(-1)[0]) continue; const color = f.traded ? "#ffffff" : "#8fb8a8", pts = f.marks.map((m) => [X(at(m.t)), y(m.price)]), end = [X(at(f.t)), y(ks[at(f.t)][4])];
     g.strokeStyle = color; g.lineWidth = f.traded ? 2 : 1; g.beginPath(); pts.forEach(([x, q], i) => i && f.kind !== "break" ? g.lineTo(x, q) : g.moveTo(x, q)); if (f.kind === "break") g.lineTo(...pts.at(-1)); g.lineTo(...end); g.stroke(); g.lineWidth = 1; for (const [x, q] of pts) { g.fillStyle = color; g.fillRect(x - 2, q - 2, 5, 5); }

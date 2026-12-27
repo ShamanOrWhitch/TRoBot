@@ -110,6 +110,7 @@ function command(place, { do: what, patch, side, all, day, speed, sure, funds, p
     mkdirSync(join(dir, "archive"), { recursive: true }); writeSafe(join(dir, "archive", place + "-" + new Date().toISOString().slice(0, 19).replace(/:/g, "-") + ".json"), JSON.stringify(w.state()));
     if (place === "offline") w.restart(day); else w.restart(Number.isFinite(funds) && funds >= 5 && funds <= 1e6 ? funds : 0);
   }
+  else if (what === "pay" && place === "offline") w.payNow();
   else if (what === "contest" && place === "offline") { w.contest(day); return; }
   else if (what === "speed" && place === "offline") w.speed = clamp(speed, w.speed);
   else throw Error("Неизвестная команда");

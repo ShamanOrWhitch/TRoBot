@@ -4,7 +4,7 @@ import { isPair, isSymbol } from "./pair.mjs";
 import { WIDE, levelAt, shareAt, usualOf } from "./wide.mjs";
 import { IcebergWatch, WallWatch, ladder, roundTo, stands, walls } from "./density.mjs";
 
-export const MODES = ["up", "down", "range", "contra", "break", "figure", "auto", "hold", "knife", "buyer", "wide", "limit"];
+export const MODES = ["up", "down", "range", "contra", "break", "figure", "auto", "hold", "knife", "buyer", "wide", "limit", "swing"];
 // These trade all the coins of the basket at once.
 export const MANY = ["auto", "figure", "knife", "buyer"];
 /* The strong buyer (the owner, 26.12.2026: "it was beaten down for long, then a strong buyer comes, look at the volumes, buy
@@ -30,7 +30,7 @@ export const PRESETS = {
   contra: { goal: 6, stop: 12, trail: 0 }, break: { goal: 6, stop: 2, trail: 0 }, auto: { goal: 0, stop: 12, trail: 0 },
   // Bought at once with everything and held through any loss, until the owner says so or his loss limit is reached.
   hold: { goal: 0, stop: 0, trail: 0 },
-  knife: { goal: 0, stop: 0, trail: 0 }, buyer: { goal: 0, stop: 0, trail: 0 }, wide: { goal: 0, stop: 0, trail: 0 }, limit: { goal: 0, stop: 0, trail: 0 }
+  knife: { goal: 0, stop: 0, trail: 0 }, buyer: { goal: 0, stop: 0, trail: 0 }, wide: { goal: 0, stop: 0, trail: 0 }, limit: { goal: 0, stop: 0, trail: 0 }, swing: { goal: 0, stop: 0, trail: 0 }
 };
 export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "limit", mode: "auto", turn: "even", sense: 0.8, shorts: true, tf: 240, levels: "both",
   // sense: how fast the autopilot is, see compass(); shorts: may it sell in a falling market.
@@ -52,11 +52,17 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   atlas: 10000, polis: 0, even: true, cash: true, thin: false,
   // away: the part of the tokens that goes into USDC while both fall; the rest is never sold and works on between the two.
   away: 1,
+  // The savings box: what goes there never comes back into the work. mark: the control sum in dollars, 0 - none. take:
+  // "sum" - all that works has reached the mark, `give` dollars go; "farm" - what was farmed has reached it, the part `spit`
+  // of it goes and the rest is added to the work. jump: it waits until both have jumped so far above their mean, 0 - at once.
+  mark: 0, take: "farm", give: 50, spit: 0.5, jump: 0,
+  // fee: what one exchange between the two takes. On 27.12.2026 it was 0.1-0.3% for $3-25 and 1-2% for $250.
+  fee: 0.01,
   // iso: a deal is given `stake` dollars and nothing more. There is no stop: its liquidation is the stop (the owner's way).
   iso: false, stake: 1,
   own: false, goal: 3, stop: 6, trail: 0 };
-const LIMITS = { funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 120], stake: [0.1, 10000], atlas: [0, 36e9], polis: [0, 36e7], away: [0.05, 1], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
-const WORDS = { order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"], shape: ["edge", "even"] };
+const LIMITS = { funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 120], stake: [0.1, 10000], atlas: [0, 36e9], polis: [0, 36e7], away: [0.05, 1], mark: [0, 1e9], spit: [0.05, 1], give: [1, 1e9], jump: [0, 1], fee: [0, 0.05], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
+const WORDS = { order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"], shape: ["edge", "even"], take: ["sum", "farm"] };
 
 export function cleanConfig(old, patch) {
   const c = { ...DEFAULTS, ...old };
@@ -70,7 +76,7 @@ export function cleanConfig(old, patch) {
     else if (LIMITS[k] && v !== null && v !== "" && Number.isFinite(Number(v))) c[k] = Math.max(LIMITS[k][0], Math.min(LIMITS[k][1], Number(v)));
   }
   if (!(c.atlas + c.polis > 0)) throw Error("Введи, сколько ATLAS или POLIS");
-  if (c.mode === "limit" && !isPair(c.symbol)) c.mode = "auto";   // only the pair always comes back to its middle
+  if ((c.mode === "limit" || c.mode === "swing") && !isPair(c.symbol)) c.mode = "auto";   // only the pair always comes back to its middle
   if (!c.iso) c.lever = Math.min(10, c.lever);
   if (c.min && c.max && c.min >= c.max) throw Error("Нижняя граница должна быть меньше верхней");
   return c;

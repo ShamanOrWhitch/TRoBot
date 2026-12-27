@@ -53,3 +53,4 @@ header .plate:first-child{gap:5px}header .plate:first-child .key{flex:1 1 auto;p
 .sheet{color:#e8dfae;margin-top:10px}.sheet[hidden]{display:none}.sheet p{margin:4px 0 8px;color:#c9d8c8}.sheet .wide{overflow:auto;max-height:420px;margin:8px 0 14px}.sheet th{position:sticky;top:0;background:#0b2320}#account{max-height:none;white-space:pre-wrap}
 .couple #form details{display:none}#unitBox[hidden],#fundsBox[hidden]{display:none}#worthOf{margin:2px 0 8px;font-weight:700}
 #awayBox[hidden],#thinBox[hidden]{display:none}
+#spitBox[hidden],#feeBox[hidden],#spitBar[hidden],#giveBox[hidden]{display:none}#spitBox p{margin:2px 0 6px}#spitBox .key{width:100%;white-space:normal}

@@ -13,7 +13,7 @@ export const both = (P, A) => Math.sqrt(P * A);
 /** Do both grow, both fall, or neither (then as it was)? last: the last finished day, mean: of the days before. */
 export const mood = (last, mean, was) => !(mean > 0) ? was : last < mean * (1 - COUPLE.band) ? false : last > mean * (1 + COUPLE.band) ? true : was;
 /** What is left of a sum in dollars after an exchange. */
-export const paid = (sum, thin = false) => thin ? Math.max(0, sum * (1 - COUPLE.cost) * COUPLE.pool / (COUPLE.pool + sum) - COUPLE.net) : sum * (1 - COUPLE.cost);
+export const paid = (sum, thin = false, cost = COUPLE.cost) => thin ? Math.max(0, sum * (1 - cost) * COUPLE.pool / (COUPLE.pool + sum) - COUPLE.net) : sum * (1 - cost);
 /* The ways of the pair. Each says only what part of the tokens should be POLIS, 0.5 is half and half; whether to sit in
    USDC at all is another question, see mood(). They look at the price of POLIS in ATLAS. There is no volume in this history,
    so the strong buyer cannot be seen in it. k: what is known by now, s: what the way itself remembers. */
@@ -31,6 +31,8 @@ export const WAYS = {
   wide: (k, s, c) => { if (!k.mid) return 0.5; s.level = levelAt(k.ratio, k.mid, s.level || 0, c.step); return shareAt(s.level, c.step, c.shape); },
   // The middle of the last 90 days, there and back at every line.
   range: (k, s, c) => { if (!k.near) return 0.5; const n = stepsOf(c.step), x = Math.log(k.ratio / k.near) / Math.log(1 + c.step); if (Math.abs(x - (s.level || 0)) >= 1) s.level = Math.max(-n, Math.min(n, Math.trunc(x))); return shareAt(s.level || 0, c.step, c.shape); },
+  // The small swings: the middle of the last forty days, five lines to each side, there and back.
+  swing: (k, s, c) => { if (!k.close) return 0.5; const x = Math.log(k.ratio / k.close) / Math.log(1 + c.step); if (Math.abs(x - (s.level || 0)) >= 1) s.level = Math.max(-5, Math.min(5, Math.trunc(x))); return 0.5 - 0.1 * (s.level || 0); },
   // POLIS grows against ATLAS: all in POLIS. It falls: all in ATLAS.
   up: (k, s) => { if (k.slow) s.side = k.day > k.slow * 1.02 ? 1 : k.day < k.slow * 0.98 ? 0 : s.side || 0; return s.side ? 1 : 0.5; },
   down: (k, s) => { if (k.slow) s.side = k.day < k.slow * 0.98 ? 1 : k.day > k.slow * 1.02 ? 0 : s.side || 0; return s.side ? 0 : 0.5; },
@@ -42,33 +44,43 @@ export const WAYS = {
   knife: (k, s) => { const x = k.before ? Math.log(k.ratio / k.before) : 0; if (!s.side && Math.abs(x) > 0.15) Object.assign(s, { side: -Math.sign(x), goal: Math.sqrt(k.ratio * k.before), until: k.n + 3 }); else if (s.side && (s.side > 0 ? k.ratio >= s.goal : k.ratio <= s.goal) || s.side && k.n > s.until) s.side = 0; return 0.5 + 0.5 * (s.side || 0); }
 };
 export class Couple {
-  constructor(saved) { Object.assign(this, { dollars: 0, from: null, coins: [0, 0], usd: 0, own: {}, share: 0.5, inside: true, day: 0, spent: 0, swaps: 0, exits: 0, deals: [], trips: [], track: [], price: null }, saved); }
+  constructor(saved) { Object.assign(this, { dollars: 0, from: null, coins: [0, 0], usd: 0, own: {}, share: 0.5, inside: true, day: 0, spent: 0, swaps: 0, exits: 0, deals: [], trips: [], track: [], price: null, box: 0, pays: [], base: null }, saved); }
   get begun() { return !!this.from; }
   // Both tokens are put in. even: what is more of one is exchanged at once for the other, so that they are equal in dollars.
-  begin(t, P, A, { atlas = 0, polis = 0, even = true, thin = false }) {
-    this.thin = thin; const least = thin ? COUPLE.least : 0;
+  begin(t, P, A, { atlas = 0, polis = 0, even = true, thin = false, fee }) {
+    this.thin = thin; this.fee = fee ?? COUPLE.cost; const least = thin ? COUPLE.least : 0;
     const dollars = atlas * A + polis * P, more = (polis * P - atlas * A) / 2, sum = Math.abs(more); this.dollars = dollars; this.price = [P, A]; this.coins = [polis, atlas];
-    if (even && sum > least) this.coins = more > 0 ? [polis - sum / P, atlas + paid(sum, thin) / A] : [polis + paid(sum, thin) / P, atlas - sum / A];
+    if (even && sum > least) this.coins = more > 0 ? [polis - sum / P, atlas + paid(sum, thin, this.fee) / A] : [polis + paid(sum, thin, this.fee) / P, atlas - sum / A];
     this.share = this.coins[0] * P / this.worth(); if (even) this.share = 0.5; this.spent = dollars - this.worth(); this.from = { t, P, A, atlas, polis, even, coins: [...this.coins] };
     this.trips.push({ t, P, A, money: dollars, coins: [...this.coins], swaps: 0 }); this.mark(t);
   }
   worth(P = this.price?.[0], A = this.price?.[1]) { return this.coins[0] * P + this.coins[1] * A + this.usd; }
   // What would be if the tokens that were put in had not been touched at all.
   hold(P = this.price[0], A = this.price[1]) { return this.from.polis * P + this.from.atlas * A; }
-  mark(t) { this.track.push([t, this.worth(), this.hold(), this.usd > this.worth() / 2 ? 1 : 0, this.from.coins[0] * this.price[0] + this.from.coins[1] * this.price[1]]); if (this.track.length > 2600) this.track = this.track.filter((_, i) => i % 2 === 0); }
+  mark(t) { this.track.push([t, this.worth(), this.hold(), this.usd > this.worth() / 2 ? 1 : 0, this.from.coins[0] * this.price[0] + this.from.coins[1] * this.price[1], this.box]); if (this.track.length > 2600) this.track = this.track.filter((_, i) => i % 2 === 0); }
+  /** What the exchanges have brought: what it is worth now against the tokens it began with, at the prices of now. So a fall
+      of the dollar price is not a loss here, and a rise of it is not a gain. */
+  get farmed() { const b = this.base || this.from.coins; return this.worth() - b[0] * this.price[0] - b[1] * this.price[1]; }
+  /** So many dollars leave the work for the savings box: the same part of everything that lies in the purse. */
+  pay(t, sum, thin = false) {
+    const [P, A] = this.price, all = this.worth(), f = Math.min(1, sum / all); if (!(f > 0)) return 0; const usd = this.usd * f, coins = this.coins.map((x) => x * f), got = usd + [coins[0] * P, coins[1] * A].filter((x) => x > 0).reduce((a, x) => a + paid(x, thin, this.fee), 0);
+    this.usd -= usd; this.coins = this.coins.map((x, i) => x - coins[i]); this.box += got; this.spent += all * f - got; const trip = this.trips.at(-1); trip.taken = (trip.taken || 0) + all * f; this.pays.push({ t, sum: got, at: all }); this.note({ t, kind: "pay", sum: got, coins, price: P / A }); return got;
+  }
+  // What was not taken is work now: the next harvest is counted from here.
+  rebase() { const now = this.worth(), b = this.base || this.from.coins, was = b[0] * this.price[0] + b[1] * this.price[1]; if (now > 0 && was > 0) this.base = b.map((x) => x * now / was); }
   note(d) { this.deals.push(d); if (this.deals.length > 400) this.deals.shift(); }
   /* One price of the market. k: only what was known before it, see knowledge(). c: { mode, cash, shape, step }. */
   step(t, P, A, k, c) {
-    this.price = [P, A]; const thin = this.thin = c.thin === true, day = Math.floor(t / 864e5), r = P / A, asked = (WAYS[c.mode] || WAYS.hold)(k, this.own, c); let share = asked ?? this.share, come = false;
+    this.price = [P, A]; const thin = this.thin = c.thin === true; this.fee = c.fee ?? COUPLE.cost; const day = Math.floor(t / 864e5), r = P / A, asked = (WAYS[c.mode] || WAYS.hold)(k, this.own, c); let share = asked ?? this.share, come = false;
     if (c.cash && c.mode !== "hold" && day !== this.day) {
       const inside = mood(k.last, k.mean, this.inside);
       if (inside !== this.inside) {
         if (!inside) {
           // Only a part is sold: what is left stays in the tokens, so a sudden rise is never missed with everything.
-          const away = c.away ?? 1, sold = this.coins.map((x) => x * away), got = sold[0] * P + sold[1] * A, sum = [sold[0] * P, sold[1] * A].filter((x) => x > 0).reduce((a, x) => a + paid(x, thin), 0); this.note({ t, kind: "out", sum, coins: sold, price: r });
+          const away = c.away ?? 1, sold = this.coins.map((x) => x * away), got = sold[0] * P + sold[1] * A, sum = [sold[0] * P, sold[1] * A].filter((x) => x > 0).reduce((a, x) => a + paid(x, thin, this.fee), 0); this.note({ t, kind: "out", sum, coins: sold, price: r });
           this.usd += sum; this.spent += got - sum; this.coins = away === 1 ? [0, 0] : this.coins.map((x) => x * (1 - away)); Object.assign(this.trips.at(-1), { end: t, P2: P, A2: A, sold, result: this.worth() });
         } else {
-          const all = this.usd, money = this.worth(), kept = this.coins[0] + this.coins[1] > 0; if (kept) share = this.share; const part = [all * share, all * (1 - share)], got = part.map((x) => x > 0 ? paid(x, thin) : 0); this.coins = [this.coins[0] + got[0] / P, this.coins[1] + got[1] / A]; this.spent += all - got[0] - got[1]; this.usd = 0; this.share = share; come = !kept; share = asked ?? share;
+          const all = this.usd, money = this.worth(), kept = this.coins[0] + this.coins[1] > 0; if (kept) share = this.share; const part = [all * share, all * (1 - share)], got = part.map((x) => x > 0 ? paid(x, thin, this.fee) : 0); this.coins = [this.coins[0] + got[0] / P, this.coins[1] + got[1] / A]; this.spent += all - got[0] - got[1]; this.usd = 0; this.share = share; come = !kept; share = asked ?? share;
           this.trips.push({ t, P, A, money, coins: [...this.coins], swaps: 0 }); this.note({ t, kind: "in", sum: all, coins: [...this.coins], price: r });
         }
         this.inside = inside; this.exits += 1;
@@ -78,31 +90,35 @@ export class Couple {
       const has = this.coins[0] * P, all = has + this.coins[1] * A, move = share * all - has, sum = Math.min(Math.abs(move), move > 0 ? this.coins[1] * A : has);
       // An exchange that is smaller than what it costs is not made.
       if (sum > (thin ? COUPLE.least : 0)) {
-        const got = paid(sum, thin), was = this.coins; this.coins = move > 0 ? [was[0] + got / P, Math.max(0, was[1] - sum / A)] : [Math.max(0, was[0] - sum / P), was[1] + got / A];
+        const got = paid(sum, thin, this.fee), was = this.coins; this.coins = move > 0 ? [was[0] + got / P, Math.max(0, was[1] - sum / A)] : [Math.max(0, was[0] - sum / P), was[1] + got / A];
         this.spent += sum - got; this.swaps += 1; this.trips.at(-1).swaps += 1; this.share = share; this.note({ t, kind: move > 0 ? "buy" : "sell", sum, coins: move > 0 ? [got / P, sum / A] : [sum / P, got / A], price: r });
       }
     }
+    // The control sum is reached: it is done at this very price, or at the first one after a jump.
+    if (c.mark > 0 && (!(c.jump > 0) || k.mean > 0 && k.index >= k.mean * (1 + c.jump))) {
+      if (c.take === "farm") { const got = this.farmed; if (got >= c.mark) { this.pay(t, got * c.spit, thin); this.rebase(); } } else if (this.worth() >= c.mark) this.pay(t, Math.min(c.give, this.worth()), thin);
+    }
     if (day !== this.day) { this.day = day; this.mark(t); }
   }
-  save() { const { dollars, from, coins, usd, own, share, inside, day, spent, swaps, exits, deals, trips, track, price } = this; return { dollars, from, coins, usd, own, share, inside, day, spent, swaps, exits, deals, trips, track, price }; }
+  save() { const { fee, base, box, pays, dollars, from, coins, usd, own, share, inside, day, spent, swaps, exits, deals, trips, track, price } = this; return { fee, base, box, pays, dollars, from, coins, usd, own, share, inside, day, spent, swaps, exits, deals, trips, track, price }; }
   view() {
     if (!this.from) return { dollars: null }; const [P, A] = this.price, now = this.worth(), hold = this.hold();
     // equal: how many tokens this money would buy now, half and half: they are not in the purse while it waits in USDC.
-    return { dollars: this.dollars, from: this.from, coins: this.coins, usd: this.usd, inside: this.inside, now, hold, times: now / hold, grown: now / (this.from.coins[0] * P + this.from.coins[1] * A), equal: [now / 2 / P, now / 2 / A], prices: [P, A], spent: this.spent, swaps: this.swaps, exits: this.exits, trips: this.trips, deals: this.deals.slice(-60).reverse() };
+    return { farmed: this.farmed, box: this.box, pays: this.pays.slice(-200), paid: this.pays.length, dollars: this.dollars, from: this.from, coins: this.coins, usd: this.usd, inside: this.inside, now, hold, times: now / hold, grown: now / (this.from.coins[0] * P + this.from.coins[1] * A), equal: [now / 2 / P, now / 2 / A], prices: [P, A], spent: this.spent, swaps: this.swaps, exits: this.exits, trips: this.trips, deals: this.deals.slice(-60).reverse() };
   }
 }
 /** What was known on each day of the pair's candles: c is ATLAS for one POLIS, v is dollars for one ATLAS. */
 export function knowledge(candles) {
   const days = [], ratio = [], index = [], began = []; for (const k of candles) { const d = Math.floor((k.t + 9e5) / 864e5), x = both(k.c * k.v, k.v); if (days.at(-1) !== d) { days.push(d); ratio.push(k.c); index.push(x); began.push(k.t); } else { ratio[ratio.length - 1] = k.c; index[index.length - 1] = x; } }
   const add = (l) => { const s = [0]; for (const x of l) s.push(s.at(-1) + x); return (i, n) => i + 1 >= n ? (s[i + 1] - s[i + 1 - n]) / n : null; }, mean = add(index), slow = add(ratio), mids = middles(ratio), at = new Map(days.map((d, i) => [d, i]));
-  const near = ratio.map((_, i) => i + 1 >= WIDE.least ? middle(ratio.slice(Math.max(0, i - 89), i + 1)) : null), edge = (i, n, f) => i >= n ? f(...ratio.slice(i - n, i)) : null;
+  const near = ratio.map((_, i) => i + 1 >= WIDE.least ? middle(ratio.slice(Math.max(0, i - 89), i + 1)) : null), close = ratio.map((_, i) => i + 1 >= WIDE.least ? middle(ratio.slice(i - 39, i + 1)) : null), edge = (i, n, f) => i >= n ? f(...ratio.slice(i - n, i)) : null;
   const rsi = [null]; let up = 0, down = 0; for (let i = 1; i < ratio.length; i += 1) { const d = ratio[i] - ratio[i - 1], u = Math.max(d, 0), w = Math.max(-d, 0), n = Math.min(i, 14); up = i <= 14 ? up + u / 14 : (up * 13 + u) / 14; down = i <= 14 ? down + w / 14 : (down * 13 + w) / 14; rsi.push(n < 14 ? null : down ? 100 - 100 / (1 + up / down) : 100); }
   // A figure is known on the day it is finished, not before.
   const figures = new Map(); for (const f of read(ratio.map((c, i) => { const o = i ? ratio[i - 1] : c; return { t: days[i], o, h: Math.max(o, c), l: Math.min(o, c), c, v: 0 }; })).figures) if (f.side && f.kind !== "doji") figures.set(f.t, f.side);
   const know = (t, n, i4 = null) => {
-    const d = Math.floor(t / 864e5); let i = at.get(d); if (i === undefined) { i = days.length; while (i && days[i - 1] >= d) i -= 1; } i -= 1; const four = i4 === null ? {} : { ratio: candles[i4 - 1]?.c, before: candles[i4 - 7]?.c };
-    if (i < 0) return { n: 0, mid: null, near: null, last: null, mean: null, slow: null, rsi: null, high: null, ...four };
-    return { n: days[i], mid: mids[i], near: near[i], last: index[i], mean: mean(i, n), day: ratio[i], slow: slow(i, n), rsi: rsi[i], high: edge(i, 20, Math.max), low: edge(i, 20, Math.min), roof: edge(i, 10, Math.max), floor: edge(i, 10, Math.min), figure: figures.get(days[i]) || 0, ...four };
+    const d = Math.floor(t / 864e5); let i = at.get(d); if (i === undefined) { i = days.length; while (i && days[i - 1] >= d) i -= 1; } i -= 1; const z = i4 === null ? null : candles[i4 - 1], four = i4 === null ? {} : { ratio: z?.c, before: candles[i4 - 7]?.c, index: z ? both(z.c * z.v, z.v) : null };
+    if (i < 0) return { n: 0, mid: null, near: null, close: null, last: null, mean: null, slow: null, rsi: null, high: null, ...four };
+    return { n: days[i], mid: mids[i], near: near[i], close: close[i], last: index[i], mean: mean(i, n), day: ratio[i], slow: slow(i, n), rsi: rsi[i], high: edge(i, 20, Math.max), low: edge(i, 20, Math.min), roof: edge(i, 10, Math.max), floor: edge(i, 10, Math.min), figure: figures.get(days[i]) || 0, ...four };
   };
   return Object.assign(know, { days, ratio, mids });
 }
@@ -122,6 +138,6 @@ export const daysOf = (sense) => Math.round(200 * 0.1 ** sense);
 export function live(w, C, i, knows, c) { const k = C[i], t = k.t + 9e5, A = k.v, P = k.c * A; if (!w.begun) w.begin(t, P, A, c); else w.step(t, P, A, knows(t, daysOf(c.sense), i), c); }
 /** All the ways from the same day with the same money, in tokens only and with USDC. */
 export function compare(C, knows, from, c) {
-  return Object.keys(WAYS).flatMap((mode) => (mode === "hold" ? [false] : [false, true]).map((cash) => { const w = new Couple(); for (let i = 1; i < C.length; i += 1) if (C[i].t + 9e5 > from) live(w, C, i, knows, { ...c, mode, cash }); if (!w.begun) return null; const best = [...w.trips].sort((a, b) => (b.result ?? w.worth()) / b.money - (a.result ?? w.worth()) / a.money)[0], gain = (best.result ?? w.worth()) / best.money; return { mode, cash, start: w.dollars, end: w.worth(), grown: w.view().grown, times: w.worth() / w.hold(), swaps: w.swaps, trips: w.trips.length, spent: w.spent, best: { t: best.t, end: best.end || null, gain }, rest: w.worth() / Math.max(1, gain) }; })).filter(Boolean);
+  return Object.keys(WAYS).flatMap((mode) => (mode === "hold" ? [false] : [false, true]).map((cash) => { const w = new Couple(); for (let i = 1; i < C.length; i += 1) if (C[i].t + 9e5 > from) live(w, C, i, knows, { ...c, mode, cash }); if (!w.begun) return null; const best = [...w.trips].sort((a, b) => (b.result ?? w.worth()) / b.money - (a.result ?? w.worth()) / a.money)[0], gain = (best.result ?? w.worth()) / best.money; return { mode, cash, start: w.dollars, end: w.worth() + w.box, box: w.box, paid: w.pays.length, grown: w.view().grown, times: w.worth() / w.hold(), swaps: w.swaps, trips: w.trips.length, spent: w.spent, best: { t: best.t, end: best.end || null, gain }, rest: w.worth() / Math.max(1, gain) }; })).filter(Boolean);
 }
 export { WIDE };
