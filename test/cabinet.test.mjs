@@ -27,3 +27,10 @@ test("the cabinet: copied by one key, USDC is off until it is asked for, an old 
     assert.match(c.view({}, null, { one: 2 }).why, /цену/); now += 5 * 864e5; assert.match(see().why, /отстала/); assert.equal(see().from, undefined);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("the finer the grid, the smaller the exchange; the step of a tenth is as it was", async () => {
+  const { leastOf, advise: say, LEAST: low, PART: part } = await import("../core/cabinet.mjs");
+  assert.deepEqual(leastOf(0.1), { part, sum: low }); for (const step of [0.05, 0.03, 0.02, 0.01]) assert.ok(leastOf(step).part <= 0.02 && leastOf(step).sum >= 0.03);
+  const have = [240, 24800, 0], prices = [0.0069, 0.00008133, 1], parts = [0.43, 0.57, 0];
+  assert.equal(say(have, prices, parts, 100).from, undefined); const fine = say(have, prices, parts, 100, leastOf(0.03)); assert.equal(fine.from, "POLIS"); assert.ok(fine.value > 0.03 && fine.value < 0.2);
+});
