@@ -18,7 +18,7 @@ export class Room {
     const { do: what, id } = o, { orca, swaps, cabinet, robot } = this; if (swaps.open && (what === "address" || what === "forget")) throw Error("Сначала закончится начатый обмен"); if (what.startsWith("robot-") && robot.broken) throw Error(robot.broken);
     switch (what) {
       case "address": orca.set(o.address); break; case "look": orca.look(); break; case "forget": orca.forget(); break;
-      case "robot-create": await robot.create(); robot.quick = Date.now() + 60000; robot.run(); break; case "robot-fund": return { tx: await robot.prepareFund(o.sums || {}) }; case "robot-funded": robot.funded(o.signature); break;
+      case "robot-create": await robot.create(); robot.quick = Date.now() + 60000; robot.run(); break; case "robot-fund": return { tx: await robot.prepareFund(o.sums || {}) }; case "robot-funded": robot.funded(o.signature); for (const t of [6000, 16000, 40000]) setTimeout(() => orca.look(), t).unref?.(); break;   // what is left with the owner is told at once, not in ten minutes
       case "robot-start": if (!cabinet.config) cabinet.copy(this.common.play()); robot.start({ keep: o.keep }); robot.quick = Date.now() + 60000; robot.tick(); break; case "robot-stop": robot.stop(); break;
       case "robot-try": await robot.tryBack(); robot.quick = Date.now() + 120000; robot.run(); break; case "robot-out": await robot.bringOut(o.sums || {}); robot.quick = Date.now() + 120000; robot.run(); break; case "robot-give": robot.setGive(o.give); break; case "robot-back": await robot.bringBack({ close: o.close === true }); robot.quick = Date.now() + 120000; robot.run(); break;
       case "robot-limits": robot.swaps.setLimits(o.limits); break; case "robot-key": return { key: await robot.copyKey(o.sure), only: true };
