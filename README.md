@@ -21,6 +21,7 @@
 | `core/pair.mjs`, `core/wide.mjs` | пара ATLAS/POLIS для машины времени и правило широкого хода |
 | `core/couple.mjs`, `ui/track.js`, `ui/ledger.js` | кошелёк POLIS, ATLAS и доллар, его график |
 | `core/robot.mjs`, `core/tx.mjs`, `core/seal.mjs` | Тробот со своим маленьким кошельком: сам меняет настоящие ATLAS и POLIS; записи сети; замок ключа |
+| `site/`, `tools/site.mjs` | страница для сайта: учебный Тробот прямо в браузере гостя; `node tools/site.mjs G:/BCM4StarAtlas/mini-sim/trobot` собирает её в игру |
 | `ui/trobot.js` | живой экран Тробота: деньги, чем занят, график, чего ждёт, журнал |
 | `core/people.mjs`, `core/room.mjs` | вход по логину: у каждого свой кошелёк, настройки и Тробот |
 | `core/cabinet.mjs` | настройки с учебного и совет для настоящих монет |
