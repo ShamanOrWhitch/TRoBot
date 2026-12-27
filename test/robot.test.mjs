@@ -74,3 +74,11 @@ test("a big purse is not refused: it is exchanged by parts that the pools take; 
     const b = x.bot, { w } = x; await b.create(); await b.tick(); assert.deepEqual(b.given, [0, 0, 0], "a new one knows only what comes"); w.have.ATLAS = 5000; await b.read(); assert.equal(b.moves.at(-1).kind, "in"); assert.equal(b.given[1], 5000); assert.equal(b.view().limits.one, 1e9); b.start(); await b.tick(); assert.ok(b.swaps.order, b.note); assert.ok(b.swaps.order.value < 1000 && b.swaps.order.value > 60, "a part: " + b.swaps.order.value); await b.tick(); assert.equal(b.view().list[0].state, "done"); const n = b.moves.length; await b.read(); await b.read(); assert.equal(b.moves.length, n, "an exchange is not a filling"); assert.ok(b.view().looks > 2 && b.track.length > 0); assert.deepEqual(x.again().given, b.given);
   } finally { x.end(); }
 });
+test("a filling after an exchange is counted as given, not as earned; one that was missed is found again in the journal", async () => {
+  const x = world({ have: { POLIS: 100, ATLAS: 0, USDC: 0 } }); try {
+    const { w } = x; let b = x.bot; await b.create(); await b.tick(); b.start({}); await b.tick(); for (let i = 0; i < 8 && !b.swaps.list.some((q) => q.state === "done"); i += 1) { w.t += 30000; await b.tick(); } assert.ok(b.swaps.list.some((q) => q.state === "done"), "an exchange has been made"); b.stop();
+    w.q = null; await b.read(); assert.ok(b.known, "the purse is learnt again"); const was = b.given; w.t += 60000; w.have.POLIS += 500; w.have.ATLAS += 9000; await b.read(); assert.deepEqual(b.given.map(Math.round), [was[0] + 500, was[1] + 9000, 0].map(Math.round));
+    // As it was with the owner: signed, come, and not counted.
+    const given = b.given, t = b.moves.at(-1).t; b.moves.pop(); b.save(); writeFileSync(join(x.dir, "robot.jsonl"), JSON.stringify({ t: t - 20000, event: "fund", polis: 500, atlas: 9000 }) + "\n" + JSON.stringify({ t: t - 15000, event: "fund", polis: 77, atlas: 0 }) + "\n"); b = x.again(); await b.read(); assert.deepEqual(b.given.map(Math.round), given.map(Math.round), "found by the journal and the purse"); assert.equal(b.moves.filter((m) => m.POLIS === 77).length, 0, "what never came is not counted"); await b.read(); b = x.again(); await b.read(); assert.deepEqual(b.given.map(Math.round), given.map(Math.round), "only once");
+  } finally { x.end(); }
+});

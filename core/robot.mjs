@@ -29,7 +29,19 @@ export class Robot {
   notice() {
     const p = this.purse, n = NAMES.map((x) => p[x]); if (!this.moves) { let old = []; try { old = readFileSync(this.dir + "/robot.jsonl", "utf8").trim().split("\n").map((l) => JSON.parse(l)); } catch { /* a new one */ } this.moves = old.filter((x) => x.event === "fund").map((x) => ({ t: x.t, kind: "in", POLIS: x.polis, ATLAS: x.atlas, USDC: 0 })).concat(this.returns.map((x) => ({ t: x.t, kind: x.kind, POLIS: -x.came.POLIS, ATLAS: -x.came.ATLAS, USDC: -x.came.USDC }))).sort((a, b) => a.t - b.t); this.known = n; this.save(); }
     else if (!this.swaps.open && !this.back && this.known) { const d = n.map((x, i) => x - this.known[i]); if (d.some((x, i) => x > [0.5, 5, 0.01][i])) { this.moves.push({ t: this.now(), kind: "in", POLIS: Math.max(0, d[0]), ATLAS: Math.max(0, d[1]), USDC: Math.max(0, d[2]) }); this.peak = 0; this.log("came", { POLIS: d[0], ATLAS: d[1] }); this.known = n; this.save(); } }
+    // After an exchange or a return the purse is learnt anew. It used not to be, and the next filling passed for a harvest (27.12.2026: "+548%").
+    else if (!this.swaps.open && !this.back) { this.known = n; this.save(); }
+    this.mend();
     const price = this.price(), last = this.track.at(-1); if (price && (!last || this.now() - last[0] > 600000 || n.some((x, i) => Math.abs(x - last[i + 1]) > 0.01))) { this.track.push([this.now(), ...n, price[0], price[1]]); if (this.track.length > 4000) this.track = this.track.filter((x, i) => i % 2 || i > 3000); try { writeSafe(this.dir + "/robot-track.json", JSON.stringify({ track: this.track })); } catch { /* the disk is full */ } }
+  }
+  /** Once after a start: a filling that is in the journal, and is seen to have come in the line of the purse, but was not counted. */
+  mend() {
+    if (this.mended || !this.moves) return; this.mended = true; let old = []; try { old = readFileSync(this.dir + "/robot.jsonl", "utf8").trim().split("\n").map((l) => JSON.parse(l)); } catch { return; } const near = (x, y) => Math.abs(x - y) <= Math.max(1, y * 0.01), fresh = [];
+    for (const x of old) {
+      if (x.event !== "fund" || this.moves.some((m) => m.kind === "in" && m.t >= x.t - 1000 && m.t < x.t + 36e5 && near(m.POLIS, x.polis) && near(m.ATLAS, x.atlas))) continue;
+      const i = this.track.findIndex((p, k) => k && p[0] >= x.t && p[0] < x.t + 36e5 && near(p[1] - this.track[k - 1][1], x.polis) && near(p[2] - this.track[k - 1][2], x.atlas)); if (i > 0) fresh.push({ t: this.track[i][0], kind: "in", POLIS: x.polis, ATLAS: x.atlas, USDC: 0 });
+    }
+    if (fresh.length) { this.moves = [...this.moves, ...fresh].sort((a, b) => a.t - b.t); this.log("mended", { count: fresh.length }); this.save(); }
   }
   /** What was given to him, less what was taken back. */
   get given() { return (this.moves || []).reduce((a, x) => NAMES.map((n, i) => a[i] + (x[n] || 0)), [0, 0, 0]); }
