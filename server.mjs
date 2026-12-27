@@ -14,9 +14,9 @@ import { TRADED } from "./core/engine.mjs";
 import { nameOf, read } from "./core/figures.mjs";
 import { ODDS } from "./core/odds.mjs";
 import { Collector, POOLS } from "./core/collector.mjs";
-import { STAY, Swaps, TOKENS } from "./core/swap.mjs";
-import { Cabinet } from "./core/cabinet.mjs";
-import { Robot } from "./core/robot.mjs";
+import { TOKENS } from "./core/swap.mjs";
+import { People } from "./core/people.mjs";
+import { Room } from "./core/room.mjs";
 import { seal, unseal } from "./core/seal.mjs";
 import { hoursOf, levels } from "./core/levels.mjs";
 import { MINTS, PAIR, drawn, isPair, isSymbol } from "./core/pair.mjs";
@@ -37,11 +37,20 @@ if (readSafe(join(dir, "online.json"))?.config?.running === true) worlds.online.
 worlds.offline = new Offline(history, readSafe(join(dir, "offline.json")), log("offline"), save.offline, { list: readSafe(join(dir, "tries.json"))?.list || [], save() { try { writeSafe(join(dir, "tries.json"), JSON.stringify({ list: this.list })); } catch (e) { console.error(e.message); } } });
 const tape = new Recorder({ file: join(dir, "tape.json"), journal: join(dir, "ice.jsonl"), players: join(dir, "players.jsonl"), dir: join(dir, "tape") }), cells = new CellStore(tape);
 // The owner's positions on Orca: only looked at, by a public address that stays on this disk.
-const orca = new OrcaWatch({ file: join(dir, "solana.json"), journal: join(dir, "solana.jsonl") });
+// The net itself, with nobody's address: prices and pools for all.
+const orca = new OrcaWatch({ file: join(dir, "net.json") });
 // Our own collector: play money, the real pool. The middle is that of all days since 2021, from the same candles the time machine has.
-async function years() { await history.update(PAIR); cabinet.forget(); const days = new Map(); for (const k of history.candles(PAIR)) days.set(Math.floor((k.t + 9e5) / 864e5), [k.c, Math.sqrt(k.c) * k.v]); return [...days].map(([d, x]) => [d, ...x]); }
-const collector = new Collector({ file: join(dir, "collector.json"), ask: (path) => orca.ask(path), past: years }), // A real exchange: prepared here, signed by the owner in Phantom. There is no key on this side.
-  swaps = new Swaps({ file: join(dir, "swaps.json"), orca }), cabinet = new Cabinet({ file: join(dir, "cabinet.json"), candles: () => history.candles(PAIR) }), free = () => Object.fromEntries(Object.entries(TOKENS).map(([n, t]) => [n, orca.purse?.[t.mint] || 0])), priced = () => orca.list.find((x) => x.names[0] === "POLIS" && x.names[1] === "ATLAS")?.usd || collector.pools?.find?.((m) => m?.usd)?.usd || null, robot = (() => { try { return new Robot({ dir, orca, cabinet, seal, unseal }); } catch (e) { console.error(e.message); return { broken: e.message, view: () => ({ broken: e.message }), run() {} }; } })(), solana = () => ({ ...orca.view(), robot: robot.view(), stay: STAY, swap: swaps.view(), cabinet: orca.address ? cabinet.view(free(), priced(), swaps.limits) : null, purse: free(), own: collector.view(), levels: rows.list });
+async function years() { await history.update(PAIR); people.each((r) => r.cabinet.forget()); const days = new Map(); for (const k of history.candles(PAIR)) days.set(Math.floor((k.t + 9e5) / 864e5), [k.c, Math.sqrt(k.c) * k.v]); return [...days].map(([d, x]) => [d, ...x]); }
+const collector = new Collector({ file: join(dir, "collector.json"), ask: (path) => orca.ask(path), past: years }), rate = { usd: null, sol: null, at: 0 };
+async function lookRate() { try { const [p, a, s] = (await Promise.all([TOKENS.POLIS.mint, TOKENS.ATLAS.mint, "So11111111111111111111111111111111111111112"].map((m) => orca.ask("/tokens/" + m)))).map((x) => Number(x?.priceUsdc)); if (p > 0 && a > 0 && s > 0) Object.assign(rate, { usd: [p, a], sol: s, at: Date.now() }); } catch { /* the last one stays, with its age */ } }
+// Real money: each person has a room of his own behind his own login.
+const common = { candles: () => history.candles(PAIR), rate: () => (rate.usd ? rate : null), play: () => worlds.offline.purse.c }, people = new People({ dir, room: (d) => new Room({ dir: d, common, seal, unseal }) });
+const solana = (who) => who ? { ...who.room.view(), who: who.name, own: collector.view(), levels: rows.list } : { place: "solana", door: people.door() };
+async function personal(o, header) {
+  const what = String(o.do || ""); if (what === "make" || what === "enter") { const t = await people[what](o.name, o.password, o.keep === true); return { ...solana(people.who(t)), session: t }; } if (what === "leave") { people.leave(header); return solana(null); }
+  const who = people.who(header); if (!who) return solana(null); if (what === "password") { await people.password(who.id, o.old, o.fresh); return solana(null); }
+  if (what === "start") await collector.start({ pool: o.pool, width: o.width, rule: o.rule, shape: o.shape, step: o.step, cash: o.cash === true, money: o.money }); else if (what === "stop") collector.stop(o.id); else { if (what === "look") collector.look(); const r = await who.room.command({ ...o, do: what }); if (r.only) return { key: r.key }; return { ...solana(who), ...r }; } return solana(who);
+}
 /* Where the volumes are: what stands in the pools now, every half an hour, and what has been changed in the last months, once a day. */
 const rows = { list: null, busy: false, kept: readSafe(join(dir, "levels.json")) || { at: 0, trades: [] } };
 async function lookLevels() {
@@ -159,17 +168,17 @@ const server = createServer((q, r) => {
   if (q.method === "GET" && look) { const tf = TF[look[3]] ? Number(look[3]) : 60; (worlds[look[2]] ? look[1] === "chart" ? chart(look[2], tf) : flow(look[2]) : Promise.reject(Error("Нет входа"))).then((x) => send(200, JSON.stringify(x)), (e) => send(400, JSON.stringify({ error: e.message }))); return; }
   const cell = /^\/api\/cells-(online|real)\?/.exec(q.url);
   if (q.method === "GET" && cell) { try { if (!worlds[cell[1]]) throw Error("Нет входа"); return send(200, JSON.stringify(clusters(cell[1], new URL(q.url, "http://x").searchParams))); } catch (e) { return send(400, JSON.stringify({ error: e.message })); } }
-  if (q.method === "GET" && q.url === "/api/solana") return send(200, JSON.stringify(solana()));
+  if (q.method === "GET" && q.url === "/api/solana") return send(200, JSON.stringify(solana(people.who(q.headers["x-who"]))));
   if (q.method === "GET" && q.url === "/api/vault") return send(200, JSON.stringify(vaultState()));
   if (q.method === "GET" && /^\/api\/(online|offline|real)$/.test(q.url)) return send(200, JSON.stringify({ boot, ...state(place) }));
   if (q.method === "POST" && /^\/api\/(online|offline|real|vault|solana)$/.test(q.url)) {
     if (q.headers["x-trobot"] !== token) return send(403, '{"error":"Обнови страницу"}');
     let text = "";
     q.on("data", (d) => { text += d; if (text.length > 4096) q.destroy(); });
-    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } const o = JSON.parse(text); if (place === "offline" && o.do === "coin") { await another(String(o.symbol || "").toUpperCase(), o.day); return send(200, JSON.stringify({ boot, ...state(place) })); } if (place === "solana") { const { do: what, address, pool, width, rule, shape, step, cash, money, id, from, to, amount, account, signature, sure, limits } = JSON.parse(text); let tx; if (swaps.open && (what === "address" || what === "forget")) throw Error("Сначала закончится начатый обмен"); if (what?.startsWith("robot-") && robot.broken) throw Error(robot.broken); if (what === "robot-create") { await robot.create(); robot.quick = Date.now() + 60000; robot.run(); } else if (what === "robot-fund") tx = await robot.prepareFund(o.sums || {}); else if (what === "robot-funded") robot.funded(signature); else if (what === "robot-start") { if (!cabinet.config) cabinet.copy(worlds.offline.purse.c); robot.start({ keep: o.keep }); robot.quick = Date.now() + 60000; robot.tick(); } else if (what === "robot-stop") robot.stop(); else if (what === "robot-back") await robot.bringBack({ close: o.close === true }); else if (what === "robot-limits") robot.swaps.setLimits(limits); else if (what === "robot-key") return send(200, JSON.stringify({ key: await robot.copyKey(sure) })); else if (what === "cabinet-copy") cabinet.copy(worlds.offline.purse.c); else if (what === "cabinet-set") cabinet.set({ cash }); else if (what === "swap-show") await swaps.prepare({ from, to, amount }); else if (what === "swap-sign") tx = swaps.sign({ id, account }); else if (what === "swap-sent") { swaps.sent({ id, signature }); swaps.poll(); } else if (what === "swap-no") swaps.refuse({ id, sure }); else if (what === "swap-limits") swaps.setLimits(limits); else if (what === "address") orca.set(address); else if (what === "look") { orca.look(); collector.look(); } else if (what === "start") await collector.start({ pool, width, rule, shape, step, cash: cash === true, money }); else if (what === "stop") collector.stop(id); else if (what === "forget") orca.forget(); else throw Error("Неизвестная команда"); return send(200, JSON.stringify({ ...solana(), ...(tx ? { tx } : {}) })); } command(place, JSON.parse(text)); send(200, JSON.stringify({ boot, ...state(place) })); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
+    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } const o = JSON.parse(text); if (place === "offline" && o.do === "coin") { await another(String(o.symbol || "").toUpperCase(), o.day); return send(200, JSON.stringify({ boot, ...state(place) })); } if (place === "solana") return send(200, JSON.stringify(await personal(o, q.headers["x-who"]))); command(place, JSON.parse(text)); send(200, JSON.stringify({ boot, ...state(place) })); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
     return;
   }
   send(404, "{}");
 });
 server.on("error", (e) => { console.error(e.code === "EADDRINUSE" ? "TroBot уже запущен: http://127.0.0.1:" + port : e.message); process.exit(1); });
-server.listen(port, "127.0.0.1", () => { console.log("TroBot: http://127.0.0.1:" + port + "  (ОНЛАЙН и ОФЛАЙН на учебные деньги, БИРЖА после входа)"); worlds.online.run(); worlds.offline.run(); orca.run(); setInterval(() => swaps.poll(), 4000); robot.run(); setInterval(() => history.update(PAIR).then(() => cabinet.forget()).catch(() => {}), 4 * 36e5); collector.remember().catch(() => {}).then(() => collector.look()).then(lookLevels); setInterval(() => collector.look(), 120000); setInterval(lookLevels, 1800000); worlds.online.scan(); setInterval(() => worlds.online.scan(), 600000); });
+server.listen(port, "127.0.0.1", () => { console.log("TroBot: http://127.0.0.1:" + port + "  (ОНЛАЙН и ОФЛАЙН на учебные деньги, БИРЖА после входа)"); worlds.online.run(); worlds.offline.run(); lookRate().then(() => people.each((r) => r.run())); setInterval(lookRate, 60000); setInterval(() => history.update(PAIR).then(() => people.each((r) => r.cabinet.forget())).catch(() => {}), 4 * 36e5); collector.remember().catch(() => {}).then(() => collector.look()).then(lookLevels); setInterval(() => collector.look(), 120000); setInterval(lookLevels, 1800000); worlds.online.scan(); setInterval(() => worlds.online.scan(), 600000); });
