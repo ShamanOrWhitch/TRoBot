@@ -55,7 +55,7 @@ export class Couple {
   worth(P = this.price?.[0], A = this.price?.[1]) { return this.coins[0] * P + this.coins[1] * A + this.usd; }
   // What would be if the tokens that were put in had not been touched at all.
   hold(P = this.price[0], A = this.price[1]) { return this.from.polis * P + this.from.atlas * A; }
-  mark(t) { this.track.push([t, this.worth(), this.hold(), this.usd > this.worth() / 2 ? 1 : 0]); if (this.track.length > 2600) this.track = this.track.filter((_, i) => i % 2 === 0); }
+  mark(t) { this.track.push([t, this.worth(), this.hold(), this.usd > this.worth() / 2 ? 1 : 0, this.from.coins[0] * this.price[0] + this.from.coins[1] * this.price[1]]); if (this.track.length > 2600) this.track = this.track.filter((_, i) => i % 2 === 0); }
   note(d) { this.deals.push(d); if (this.deals.length > 400) this.deals.shift(); }
   /* One price of the market. k: only what was known before it, see knowledge(). c: { mode, cash, shape, step }. */
   step(t, P, A, k, c) {
