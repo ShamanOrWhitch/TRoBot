@@ -44,3 +44,8 @@ test("a price grows old; a refusal leaves nothing; a silence is asked of the net
     await y.prepare(ASK); y.sign({ id: y.order.id, account: ME }); y.sent({ id: y.order.id, signature: SIG }); x.w.status = { err: { InstructionError: 1 } }; await y.poll(); assert.equal(y.view().list[0].state, "failed"); assert.match(y.view().note, /отклонила/);
   } finally { x.end(); }
 });
+test("the page starts beside a real Phantom, that nails its names to the window", async () => {
+  const { runInContext, createContext, Script } = await import("node:vm"), at = (n) => readFileSync(new URL("../ui/" + n, import.meta.url), "utf8");
+  for (const file of ["chart.js", "track.js", "ledger.js", "app.js", "solana.js", "swap.js"]) { const page = createContext({}); runInContext('for (const n of ["phantom", "solana", "ethereum", "phantomSolana"]) Object.defineProperty(globalThis, n, { value: {}, writable: false })', page); try { new Script(at(file)).runInContext(page); } catch (e) { assert.notEqual(e.name, "SyntaxError", file + ": " + e.message); } }
+  const page = createContext({}); runInContext('Object.defineProperty(globalThis, "phantom", { value: {}, writable: false })', page); assert.throws(() => new Script("const phantom = 1;").runInContext(page), (e) => e.name === "SyntaxError", "the test itself sees such a clash");
+});

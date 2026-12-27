@@ -1,4 +1,7 @@
 "use strict";
+/* All in a room of its own: Phantom nails the names phantom and solana to the page, and a script that takes one of them at the
+   top does not start at all (27.12.2026: the button did nothing). Only drawSwap goes out. */
+(() => {
 /* The window of a real exchange. The bot prepares and shows; Phantom asks the owner and signs. This page never sees a key.
    Phantom is found the common way of the wallets of Solana (Wallet Standard): it takes the record as bytes. */
 let real = null;   // what the bot has said last
@@ -15,13 +18,14 @@ async function wake() {
   try { const r = await w.features["standard:connect"].connect({ silent: true }); Wallet.account = r?.accounts?.[0] || null; } catch { /* not connected before */ } drawWallet();
 }
 async function connectWallet() {
-  const w = phantom(); if (!w || Wallet.busy) { drawWallet(); return null; } Wallet.busy = true; Wallet.error = ""; drawWallet();
+  const w = phantom(); if (!w || Wallet.busy && Date.now() - Wallet.busy < 12000) { drawWallet(); return null; } const mine = Wallet.busy = Date.now(); Wallet.error = ""; drawWallet();
   try { const r = await w.features["standard:connect"].connect(); Wallet.account = r?.accounts?.[0] || w.accounts?.[0] || null; if (!Wallet.account) Wallet.error = "Phantom не дал адрес"; else if (real && !real.address) await askSwap({ do: "address", address: Wallet.account.address }); }
-  catch (e) { Wallet.error = sayWhy(e) ? "Ты отказался подключать" : "Phantom не открылся. Разблокируй его и нажми ещё раз"; } finally { Wallet.busy = false; drawWallet(); } return Wallet.account;
+  catch (e) { Wallet.error = sayWhy(e) ? "Ты отказался подключать" : "Phantom не открылся. Разблокируй его и нажми ещё раз"; } finally { if (Wallet.busy === mine) Wallet.busy = false; drawWallet(); } return Wallet.account;
 }
 function drawWallet() {
   const here = phantom(), a = Wallet.account, same = a && real?.address === short(a.address), bar = $("walletBar"), go = $("walletGo"), say = (cls, text, help, key, on = true) => { bar.className = cls; $("walletSay").textContent = text; $("walletHelp").textContent = help; go.hidden = !key; if (key && go.textContent !== key) go.textContent = key; go.disabled = !on; }; $("walletOff").hidden = !a || !here?.features["standard:disconnect"];
   if (!here) say("odd", "Phantom не виден", "Открой эту страницу в Brave, где стоит Phantom. Если он там: в меню расширений разреши ему работать на этом сайте и обнови страницу.", "ОБНОВИТЬ СТРАНИЦУ");
+  else if (Wallet.busy && Date.now() - Wallet.busy >= 12000) say("odd", "Phantom ждёт тебя, но окно спряталось", "Нажми на значок Phantom справа от адреса страницы (или на значок-пазл), введи там свой пароль и разреши подключение.", "ПОЗВАТЬ ЕЩЁ РАЗ");
   else if (Wallet.busy) say("", "Жду тебя в окне Phantom", "Окно могло открыться справа вверху, у значка расширений.", "ЖДУ…", false);
   else if (!a) say(Wallet.error ? "odd" : "", Wallet.error || "Кошелёк не подключён", "Подключение только показывает боту адрес. Деньги без твоей подписи не двигаются.", "ПОДКЛЮЧИТЬ PHANTOM");
   else if (!real?.address) say("", "Подключён " + short(a.address), "Бот ещё не смотрит этот кошелёк.", "СМОТРЕТЬ ЭТОТ КОШЕЛЁК");
@@ -67,3 +71,5 @@ $("swapSign").onclick = signSwap; $("swapNo").onclick = () => real?.swap?.order 
 for (const k of ["one", "day", "loss"]) $("lim-" + k).onchange = () => { $("lim-" + k).blur(); askSwap({ do: "swap-limits", limits: { [k]: typed("lim-" + k) } }); };
 dispatchEvent(new CustomEvent("wallet-standard:app-ready", { detail: walletApi }));
 setTimeout(wake, 0);
+window.drawSwap = drawSwap;
+})();
