@@ -142,11 +142,13 @@ function clusters(place, q) {
 /* For the picture under the chart: what the dollars were worth and what simply holding would have been. */
 const trackOf = () => { const l = worlds.offline.couple?.track || [], n = Math.ceil(l.length / 700); return l.filter((_, i) => i % n === 0 || i === l.length - 1); };
 const files = { "/ledger.js": ["ui/ledger.js", "text/javascript"], "/track.js": ["ui/track.js", "text/javascript"], "/solana.js": ["ui/solana.js", "text/javascript"], "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
+// The page is taken once, at the start: a newer page on the disk must not meet the server that is still the old one.
+for (const x of Object.values(files)) x.push(readFileSync(new URL(x[0], here), "utf8").replace("%TOKEN%", token));
 const server = createServer((q, r) => {
   const send = (code, body, type = "application/json") => { r.writeHead(code, { "content-type": type + "; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'self'; frame-ancestors 'none'" }); r.end(body); };
   // Only this computer, and only this page: a foreign site in the same browser can neither read nor press.
   if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(q.headers.host)) return send(403, "{}");
-  if (q.method === "GET" && files[q.url]) return send(200, readFileSync(new URL(files[q.url][0], here), "utf8").replace("%TOKEN%", token), files[q.url][1]);
+  if (q.method === "GET" && files[q.url]) return send(200, files[q.url][2], files[q.url][1]);
   const place = q.url.split(/[/?]/)[2], look = /^\/api\/(chart|flow)-(online|offline|real)(?:\?tf=(\d+))?$/.exec(q.url);
   if (q.method === "GET" && look) { const tf = TF[look[3]] ? Number(look[3]) : 60; (worlds[look[2]] ? look[1] === "chart" ? chart(look[2], tf) : flow(look[2]) : Promise.reject(Error("Нет входа"))).then((x) => send(200, JSON.stringify(x)), (e) => send(400, JSON.stringify({ error: e.message }))); return; }
   const cell = /^\/api\/cells-(online|real)\?/.exec(q.url);
