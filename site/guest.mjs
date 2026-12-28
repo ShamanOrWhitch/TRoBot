@@ -1,0 +1,57 @@
+/* The desk of TroBot in a guest's own browser (the owner, 28.12.2026: "put the robot into the menu of the site, in that very design, with
+   the palms and the clouds"). The same pages and the same core as at home; instead of the server on the owner's computer this file answers
+   the desk. ONLINE is play money on the live prices of Bybit, OFFLINE is the time machine. There is no real exchange here, no wallet, no
+   key and nothing to steal: what the guest plays with lies in the memory of his own browser. tools/guest.mjs builds the page; the words
+   between the marks come out of server.mjs, so that the two do not part. */
+import { Bybit } from "../core/bybit.mjs";
+import { BASE, gather } from "../core/history.mjs";
+import { Offline, clamp } from "../core/offline.mjs";
+import { Online } from "../core/online.mjs";
+import { TRADED } from "../core/engine.mjs";
+import { nameOf, read } from "../core/figures.mjs";
+import { ODDS } from "../core/odds.mjs";
+import { PAIR, RULES, drawn, isPair, isSymbol, pairCandles } from "../core/pair.mjs";
+import { Feed, STREAMS } from "../core/stream.mjs";
+// A browser gives its fetch only to the window itself.
+const outside = window.fetch.bind(window); window.fetch = outside;
+const YEARS = 2.5 * 365 * 864e5, base = new URL("./", document.currentScript?.src || location.href), api = new Bybit();
+const memory = (k) => { try { return JSON.parse(localStorage.getItem("trobot-guest-" + k)); } catch { return null; } }, remember = (k, x) => { try { localStorage.setItem("trobot-guest-" + k, JSON.stringify(x)); } catch { /* no room: the game goes on, it only is not remembered */ } };
+/* The years behind: two coins and the pair come with the page, any other one is asked from the exchange for as long. */
+const PACKED = { XRPUSDT: 1, ADAUSDT: 1, [PAIR]: 1 };
+class GuestHistory {
+  constructor() { this.kept = new Map(); this.facts = new Map(); }
+  get coins() { return [...new Set([...Object.keys(PACKED), ...this.kept.keys()])].sort(); }
+  has(s) { return this.kept.has(s); }
+  candles(s) { return this.kept.get(s) || []; }
+  info(s) { return this.facts.get(s) || { funding: [], rules: null }; }
+  async open(s) {
+    if (this.kept.has(s)) return; const r = await fetch(new URL(`history/${s}.bin`, base)); if (!r.ok) throw Error("история не открылась"); const b = await r.arrayBuffer(), [t0, n] = new Float64Array(b.slice(0, 16)), x = new Float32Array(b.slice(16)), pair = isPair(s), out = new Array(n);
+    for (let i = 0, j = 0; i < n; i += 1) { const t = t0 + x[j++] * BASE; out[i] = { t, o: x[j], h: x[j + 1], l: x[j + 2], c: x[j + 3], v: x[j + 4] }; j += 5; }
+    this.facts.set(s, pair ? { funding: [], rules: RULES } : await (await fetch(new URL(`history/${s}.json`, base))).json()); this.kept.set(s, out);
+  }
+  async update(s) {
+    if (PACKED[s]) await this.open(s); if (isPair(s)) { const all = await pairCandles(this.candles(s), Date.now()).catch(() => []); if (all.length) this.kept.set(s, all); return; }
+    const old = this.candles(s), end = Math.floor(Date.now() / BASE) * BASE, from = old.length ? old.at(-1).t + BASE : end - YEARS, jobs = [], got = []; for (let t = from; t < end; t += 1000 * BASE) jobs.push(t);
+    // Without the net the years that came with the page are enough: only a coin that did not come needs the exchange.
+    try { await Promise.all([0, 1, 2, 3].map(async () => { for (let t; (t = jobs.shift()) !== undefined;) got.push(...await api.klines(s, "15", t, Math.min(end, t + 1000 * BASE) - 1)); })); } catch (e) { if (!old.length) throw e; return; }
+    this.kept.set(s, [...old, ...got].sort((a, b) => a.t - b.t).filter((k, i, l) => k.t < end && (!i || k.t !== l[i - 1].t))); this.facts.set(s, { rules: this.info(s).rules || await api.rules(s), funding: this.info(s).funding });
+  }
+}
+const history = new GuestHistory(), worlds = {}, last = {}, keeper = (n) => (now) => { if (!now && Date.now() - (last[n] || 0) < 4000) return; last[n] = Date.now(); remember(n, worlds[n].state()); }, FIRST = { config: { symbol: "XRPUSDT", funds: 100 }, coins: ["XRPUSDT", "ADAUSDT"] }, save = { online: keeper("online"), offline: keeper("offline") }, quiet = () => {};
+worlds.online = new Online(api, memory("online") || FIRST, quiet, save.online); worlds.online.feed = new Feed(api, STREAMS.live);
+worlds.offline = new Offline(history, memory("offline") || FIRST, quiet, save.offline, { list: memory("tries") || [], save() { remember("tries", this.list); } });
+const vault = { view: () => ({ made: false, open: false }) }, tape = { view: () => null, set() { throw Error("Запись айсбергов ведёт только Тробот на своём компьютере"); } }, cells = null, dir = "", join = (...a) => a.join("/"), mkdirSync = quiet, writeSafe = quiet;
+/*=SERVER=*/
+let opened = null; const past = () => opened ||= fetchHistory([PAIR, "XRPUSDT", "ADAUSDT"]);
+const answer = (code, body) => new Response(JSON.stringify(body), { status: code, headers: { "content-type": "application/json" } });
+window.fetch = async (url, options) => {
+  const u = String(url?.url || url); if (!u.startsWith("/api/")) return outside(url, options); const q = u.split(/[/?]/)[2];
+  try {
+    if (q === "vault") return answer(200, vault.view()); if (q === "solana") return answer(200, { place: "solana", boot, door: { made: false } });
+    const look = /^\/api\/(chart|flow)-(online|offline)(?:\?tf=(\d+))?$/.exec(u); if (look) { const tf = TF[look[3]] ? Number(look[3]) : 60; if (look[2] === "offline") await past(); return answer(200, await (look[1] === "chart" ? chart(look[2], tf) : flow(look[2]))); }
+    if (q !== "online" && q !== "offline") return answer(404, { error: "Этого в гостевом пульте нет" });
+    if (q === "offline") past(); if (options?.method !== "POST") return answer(200, { boot, ...state(q) });
+    const o = JSON.parse(options.body); if (q === "offline" && o.do === "coin") await another(String(o.symbol || "").toUpperCase(), o.day); else command(q, o); return answer(200, { boot, ...state(q) });
+  } catch (e) { return answer(400, { error: e.message }); }
+};
+worlds.online.run(); worlds.offline.run(); addEventListener("pagehide", () => { for (const n of ["online", "offline"]) save[n](true); });
