@@ -18,7 +18,7 @@ test("the least exchange: the purse is measured as it lies, as the real Trobot d
   const w = new Couple(); w.begin(0, 8, 0.1, { atlas: 200, fee: 0 }); const calm = { n: 1, mid: 80, ratio: 80, day: 80 }; w.step(864e5, 12, 0.1, calm, { ...CONF, mode: "wide", least: 0.3 }); assert.equal(w.swaps, 0); w.step(864e5, 12, 0.1, calm, { ...CONF, mode: "wide", least: 0.05 }); assert.equal(w.swaps, 1);
 });
 test("the odds of a channel are counted, not promised", () => {
-  const day = canalOdds(C, 4), month = canalOdds(C, 84); assert.ok(day.stay < month.stay && month.stay > 0.8 && day.wide < month.wide && month.inside <= 1, JSON.stringify([day, month])); assert.equal(canalOdds(C.slice(0, 5), 42), null);
+  const day = canalOdds(C, 4), month = canalOdds(C, 84); assert.ok(day.stay < month.stay && month.stay > 0.8 && day.wide < month.wide && month.inside <= 1, JSON.stringify([day, month])); assert.equal(canalOdds(C.slice(0, 5), 42), null); assert.equal(canalOdds([], 42), null, "the page opens before the history has come");
 });
 test("the cabinet takes the channel, shows its lines, and refuses numbers that are not on the list", () => {
   const c = new Cabinet({ file: "D:/claude-temp/no-such-" + process.pid + "/x.json", candles: () => C, now: () => NOW }); c.save = () => {}; c.way({ mode: "auto", step: 0.02, canal: 0.3, bars: 24 }); assert.deepEqual([c.config.canal, c.config.bars], [0.3, 24]); c.way({ step: 0.05 }); assert.equal(c.config.canal, 0.3, "it stays when it is not asked about");

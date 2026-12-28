@@ -58,6 +58,7 @@ export function canalAt(k, s, c) {
 export function shareOf(k, own, c) { const main = (WAYS[c.mode] || WAYS.hold)(k, own, c), part = c.canal || 0; return part > 0 ? (main ?? 0.5) * (1 - part) + canalAt(k, own, c) * part : main; }
 /** How wide the channel of so many candles usually is, and how often of a hundred the price stayed in it the whole day after, or was in it a day later. */
 export function canalOdds(C, bars, days = 365) {
+  if (!C.length) return null;
   const from = C.at(-1).t - days * 864e5, wide = []; let all = 0, stay = 0, inside = 0; for (let i = bars; i + 6 <= C.length; i += 1) { if (C[i].t < from) continue; let low = Infinity, high = 0; for (let j = i - bars; j < i; j += 1) { const x = C[j].c; if (x < low) low = x; if (x > high) high = x; } const next = C.slice(i, i + 6).map((k) => k.c); all += 1; wide.push(high / low - 1); if (next.every((x) => x >= low && x <= high)) stay += 1; if (next[5] >= low && next[5] <= high) inside += 1; }
   return all ? { wide: wide.sort((a, b) => a - b)[wide.length >> 1], stay: stay / all, inside: inside / all, all } : null;
 }
