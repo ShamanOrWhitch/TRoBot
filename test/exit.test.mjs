@@ -1,4 +1,4 @@
-import test from "node:test"; import assert from "node:assert/strict"; import { DEFAULTS, Engine, cleanConfig, compass, counted, plan, wayOut, partsOf, waves } from "../core/engine.mjs"; import { again, greater, marks, strong } from "../core/indicators.mjs"; import { PaperBroker } from "../core/paper.mjs";
+import test from "node:test"; import assert from "node:assert/strict"; import { DEFAULTS, Engine, cleanConfig, compass, counted, plan, wayOut, partsOf, waves } from "../core/engine.mjs"; import { again, greater, marks, strong, tails } from "../core/indicators.mjs"; import { PaperBroker } from "../core/paper.mjs";
 /* The owner, 29.12.2026: "very short stops, and they cannot be switched off". They were the average of the days crossed by one percent. */
 const days = (last) => [...Array.from({ length: 60 }, (_, i) => ({ c: 100 + (i % 2) })), { c: last }];
 test("how far beyond the average the day must close is the owner's to say; the way in stays the same", () => {
@@ -81,4 +81,8 @@ test("a deal down is led by the four-hour candles: the first green one means not
 test("the levels are big ones, out of all the days", () => {
   const days = []; let p = 100; const to = (x, n) => { const a = p; for (let i = 1; i <= n; i += 1) { p = a * (x / a) ** (i / n) * (i % 2 ? 1.01 : 0.99); days.push({ t: days.length * 864e5, o: p, h: p * 1.01, l: p * 0.99, c: p }); } }; to(300, 60); to(90, 60); to(500, 80); to(95, 60); to(200, 40); to(180, 6); to(210, 8); to(150, 30);
   const l = strong(days, 0.2).map((x) => x.price); assert.ok(l.length <= 5, l.join()); for (const x of [92, 300, 500, 210]) assert.ok(l.some((y) => Math.abs(y / x - 1) < 0.1), "no level at " + x + ": " + l.join());
+});
+test("the end of a throw that nobody has traded out draws the goal to itself; once it was reached, it is gone", () => {
+  const days = Array.from({ length: 60 }, (_, i) => ({ t: i * 864e5, o: 100, h: 101, l: 99, c: 100 })); days[40] = { ...days[40], l: 70 }; const x = tails(days); assert.equal(x.length, 1); assert.equal(x[0].up, -1); assert.ok(x[0].price > 72 && x[0].price < 78, String(x[0].price));
+  assert.equal(tails([...days, { t: 60 * 864e5, o: 76, h: 77, l: 74, c: 75 }]).length, 0); const c = cleanConfig(DEFAULTS, { rule: true, frame: 240, goals: 3, under: 1 }), s = { ...LOOK, marks: [{ price: 108 }], tails: x }, w = wayOut(c, s, 100, -1, 2); assert.ok(Math.abs(w.goal - x[0].price) < 1, "the goal " + w.goal); assert.ok(wayOut(c, { ...s, tails: [] }, 100, -1, 2).goal !== w.goal);
 });

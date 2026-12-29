@@ -1,4 +1,4 @@
-import { again, atr, cmo, deeper, greater, marks, regime, rsi, second, sma, swings, touches, fours, strong } from "./indicators.mjs";
+import { again, atr, cmo, deeper, greater, marks, regime, rsi, second, sma, swings, touches, fours, strong, tails } from "./indicators.mjs";
 import { read } from "./figures.mjs";
 import { isPair, isSymbol } from "./pair.mjs";
 import { WIDE, levelAt, shareAt, usualOf } from "./wide.mjs";
@@ -118,7 +118,7 @@ export function signals(candles) {
 export const SCALE = { 240: { room: 1.5, pad: 0.5 }, 1440: { room: 0.7, pad: 0.3 }, 10080: { room: 0.45, pad: 0.2 } };
 export function framed(s, days, frame) {
   if (frame !== 1440 && frame !== 10080) return { atr: s.atr, marks: deeper(s.marks, days, days.at(-1)?.c), lows: s.lows, highs: s.highs, two: s.two, ...SCALE[240] };
-  const last = days.slice(-400), l = frame === 1440 ? last : greater(last, frame).slice(0, -1), a = l.length > 15 && atr(l); if (!a) return null; const day = atr(last) / last.at(-1).c, z = frame === 1440 ? Math.max(0.12, Math.min(0.4, day * 4)) : Math.max(0.2, Math.min(0.7, day * 7)); return { atr: a, marks: strong(days, z), lows: l.slice(-30).map((k) => k.l), highs: l.slice(-30).map((k) => k.h), two: { up: again(l, 1), down: again(l, -1) }, ...SCALE[frame] };
+  const last = days.slice(-400), l = frame === 1440 ? last : greater(last, frame).slice(0, -1), a = l.length > 15 && atr(l); if (!a) return null; const day = atr(last) / last.at(-1).c, z = frame === 1440 ? Math.max(0.12, Math.min(0.4, day * 4)) : Math.max(0.2, Math.min(0.7, day * 7)); return { atr: a, marks: strong(days, z), tails: tails(days), lows: l.slice(-30).map((k) => k.l), highs: l.slice(-30).map((k) => k.h), two: { up: again(l, 1), down: again(l, -1) }, ...SCALE[frame] };
 }
 // Prices where the market has turned before, near ones put together. They stand in for walls where there is no book.
 export function chartLevels(candles) {
@@ -173,7 +173,7 @@ export function wayOut(c, s, avg, up, a, base = null) {
   /* One to three is three such ways one after another: each takes the same share of the price that is left, so downwards there is no end and
      no goal below nothing (the owner: "both ways it goes to infinity, the noughts only grow after the comma"). Near that place a real level is
      looked for, and the way out stands a little before it. */
-  if (c.goals && c.by !== "level") { const one = Math.abs(Math.log((stop ?? avg * (1 - up * c.dip)) / avg)), far = avg * Math.exp(up * one * c.goals), near = l.filter((x) => { const n = Math.log(x.price / avg) * up / one; return n > c.goals - 0.5 && n < c.goals + 0.75; }).sort((x, y) => Math.abs(Math.log(x.price / far)) - Math.abs(Math.log(y.price / far)))[0]; goal = near && (near.price - avg) * up > a * 0.3 ? near.price - up * a * 0.1 : far; }
+  if (c.goals && c.by !== "level") { const one = Math.abs(Math.log((stop ?? avg * (1 - up * c.dip)) / avg)), far = avg * Math.exp(up * one * c.goals), near = [...l, ...(c.mine?.[c.symbol]?.length ? [] : s.tails || []).filter((x) => x.up === up)].filter((x) => { const n = Math.log(x.price / avg) * up / one; return n > c.goals - 0.5 && n < c.goals + 0.75; }).sort((x, y) => Math.abs(Math.log(x.price / far)) - Math.abs(Math.log(y.price / far)))[0]; goal = near && (near.price - avg) * up > a * 0.3 ? near.price - up * a * 0.1 : far; }
   if (goal !== null && c.by === "level") goal -= up * a * 0.1; let outs = null, far = null;
   /* Down there is an end. A goal below nothing is no goal, and a deal without one is not to be read on the picture (the owner, 29.12.2026: "where
      are our goals? there are levels down there"). Then each part goes out at a real level, a little before it: as many of them as there are parts,
@@ -395,7 +395,7 @@ export class Engine {
     b.watch(price, s.atr); const strict = this.strict?.(), iso = c.iso && !strict && !spot && mode !== "wide", limit = mode === "wide" || spot || iso ? 0 : strict || mode !== "hold" ? c.maxLoss : c.lever > 1 ? 0.9 : 0; b.limit = limit; if (!b.qty) b.iso = iso ? { lever: c.lever, paid: 0 } : null; b.toll = rules.toll || 0;
     /* The way out of the owner is fixed at the entry and changes only when he changes it; the stop is drawn after the price and never back.
        After it the autopilot does not run in again at once: the price must leave the best of that deal behind, or the days must turn. */
-    if (c.rule) { { const key = c.frame + ":" + c.symbol; if (this.frameOf !== way || this.frameKey !== key) { this.framed = framed(s, way || [], c.frame); this.frameOf = way; this.frameKey = key; } } const f = this.framed; if (f && c.frame === 240) s = { ...s, marks: deeper(s.marks || [], way || [], price) }; else if (f) s = { ...s, marks: f.marks, lows: f.lows, highs: f.highs, two: f.two, reach: f.atr }; }
+    if (c.rule) { { const key = c.frame + ":" + c.symbol; if (this.frameOf !== way || this.frameKey !== key) { this.framed = framed(s, way || [], c.frame); this.frameOf = way; this.frameKey = key; } } const f = this.framed; if (f && c.frame === 240) s = { ...s, marks: deeper(s.marks || [], way || [], price) }; else if (f) s = { ...s, marks: f.marks, tails: f.tails, lows: f.lows, highs: f.highs, two: f.two, reach: f.atr }; }
     if (c.rule && b.qty && RULED.includes(b.tag)) {
       if (b.aim?.t) b.took = b.aim.t; const up = Math.sign(b.qty), a = s.reach || b.atr || s.atr, key = JSON.stringify([c.dip, c.under ? 0 : b.avg, c.wave, c.goals, c.under, c.pull, c.by, c.frame, c.mine?.[c.symbol], b.since]), old = b.aim || {}, base = old.base ?? null, start = c.under ? old.from ?? b.avg : b.avg; if (old.rule !== key) b.aim = { first: old.first ?? b.avg, t: old.t, base, plan: old.plan, parts: old.parts, size: old.size, sold: old.sold, wave: old.wave, from: start, rule: key, trail: null, ...wayOut(c, s, start, up, a, base) };
       if (Math.abs(b.qty) < (b.aim.size || 0) * 0.999) b.aim.sold = true; b.aim.size = Math.max(b.aim.size || 0, Math.abs(b.qty));
