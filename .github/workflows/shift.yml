@@ -4,6 +4,9 @@ on:
   schedule:
     - cron: "4,19,34,49 * * * *"
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [tools/shift.mjs, .github/workflows/shift.yml]
 permissions:
   contents: read
   id-token: write
