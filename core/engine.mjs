@@ -1,4 +1,4 @@
-import { again, atr, cmo, deeper, greater, marks, regime, rsi, second, sma, swings, touches, fours, strong, tails } from "./indicators.mjs";
+import { again, atr, cmo, deeper, greater, marks, regime, rsi, second, sma, swings, touches, broken, fours, strong, tails } from "./indicators.mjs";
 import { read } from "./figures.mjs";
 import { isPair, isSymbol } from "./pair.mjs";
 import { WIDE, levelAt, shareAt, usualOf } from "./wide.mjs";
@@ -413,7 +413,7 @@ export class Engine {
     const spot = isPair(c.symbol), mode = this.auto ? this.auto.mode : spot && c.mode === "range" ? "wide" : c.mode;
     // After a stop the bot does not run back in within the same candle.
     const out = b.fills.at(-1); if (out && out !== this.lastFill) { this.lastFill = out; if (out.role === "SL" || out.role === "СТОП" || out.role === "ЛИКВИД") this.rest = stamp;
-      if (c.flip && !this.over && !b.qty && out.role === "SL" && out.profit < 0 && s.atr) this.turnOver = { up: out.side === "Buy" ? 1 : -1, qty: out.qty, loss: -out.profit }; }
+      if (c.flip && !this.over && !b.qty && out.role === "SL" && out.profit < 0 && s.atr) this.turnOver = { up: out.side === "Buy" ? 1 : -1, qty: out.qty, till: now + 2 * 864e5 }; }
     this.over = !!(b.qty && b.aim?.flip);
     b.watch(price, s.atr); const strict = this.strict?.(), iso = c.iso && !strict && !spot && mode !== "wide", limit = mode === "wide" || spot || iso ? 0 : strict || mode !== "hold" ? c.maxLoss : c.lever > 1 ? 0.9 : 0; b.limit = limit; if (!b.qty) b.iso = iso ? { lever: c.lever, paid: 0 } : null; b.toll = rules.toll || 0;
     /* The way out of the owner is fixed at the entry and changes only when he changes it; the stop is drawn after the price and never back.
@@ -460,7 +460,10 @@ export class Engine {
     if (this.leaving) this.pull("монета уходит", (o) => o.hand && !o.reduce);
     if (b.orders.some((o) => o.hand && !o.reduce)) want = want.filter((w) => w.reduce);
     // Once, and only after a deal that was not itself a turning over: else a flat place would eat the money there and back.
-    if (this.turnOver) { const f = this.turnOver; this.turnOver = null; if (!b.qty && c.running && !over && f.qty * price >= rules.minWorth) want = [{ role: f.up > 0 ? "A+" : "A-", side: f.up > 0 ? "Buy" : "Sell", type: "market", price, qty: f.qty, tag: MODES.includes(c.mode) ? c.mode : "auto", aim: { flip: flipped(price, f.up, f.qty, f.loss, s.atr) } }]; }
+    // Not after any stop: only when a level where the price has long been held is broken by a closed candle. The way to the goal is as long as to
+    // the stop: so it was taken 61 times of 100, three times as far only 29 (docs/LAB.md).
+    if (this.turnOver && (b.qty || now > this.turnOver.till)) this.turnOver = null;
+    const gone = this.turnOver && broken(s.bars || [], this.turnOver.up); if (gone) { const f = this.turnOver, risk = Math.abs(price - gone.stop); this.turnOver = null; if (c.running && !over && (price - gone.stop) * f.up > 0 && f.qty * price >= rules.minWorth) want = [{ role: f.up > 0 ? "A+" : "A-", side: f.up > 0 ? "Buy" : "Sell", type: "market", price, qty: f.qty, tag: MODES.includes(c.mode) ? c.mode : "auto", aim: { flip: { goal: price + f.up * risk, stop: gone.stop, level: gone.level, ratio: 1, up: f.up, trail: null, far: null } } }]; }
     if (!this.c.running) want = this.halted ? [] : want.filter((w) => w.reduce);
     if (!this.halted) settle(b, want, rules.tick, now, rest);
     const need = Math.max(rules.minWorth, rules.qtyStep * price), first = c.mode === "figure" || c.mode === "hold" || c.mode === "knife" || c.mode === "buyer" || c.mode === "wide" ? work.funds : this.auto ? work.funds : Math.max(...ladder(work.funds, { min: rules.minWorth, kind: c.kind }), 0);

@@ -108,11 +108,17 @@ export function tails(days, most = 6) {
     hi = Math.max(hi, k.h); lo = Math.min(lo, k.l); }
   return [...out.filter((x) => x.up > 0).slice(0, most), ...out.filter((x) => x.up < 0).slice(0, most)];
 }
+/* A level everybody believed in, and it is broken (the owner, 29.12.2026: "a long trading, a support, all think it is a double bottom, and it falls
+   from there forty percent on all the coins"). Twenty days beside it, touched three times, and a candle closed beyond. up: 1 - broken upwards. */
+export function broken(bars, up) {
+  const n = 120, k = bars.at(-1); if (bars.length < n + 1) return null; const w = bars.slice(-n - 1, -1), a = w.reduce((x, q) => x + q.h - q.l, 0) / n, L = up > 0 ? Math.max(...w.map((q) => q.h)) : Math.min(...w.map((q) => q.l)), far = up > 0 ? Math.min(...w.map((q) => q.l)) : Math.max(...w.map((q) => q.h)); let t = 0, away = true;
+  for (const q of w) { const d = Math.abs((up > 0 ? q.h : q.l) - L); if (d <= a * 0.7 && away) { t += 1; away = false; } if (d > a * 2.5) away = true; } return t >= 3 && Math.abs(far - L) <= a * 14 && (k.c - L) * up >= a * 0.3 ? { level: L, stop: L - up * a * 1.2, touches: t } : null;
+}
 /** Candles of four hours, only finished ones: by their colour a deal is led. */
 export function fours(candles) {
-  const n = candles.length; if (n < 3) return []; const H = 144e5, gap = candles[n - 1].t - candles[n - 2].t; if (!(gap > 0) || gap >= H) return candles.slice(-40);
+  const n = candles.length; if (n < 3) return []; const H = 144e5, gap = candles[n - 1].t - candles[n - 2].t; if (!(gap > 0) || gap >= H) return candles.slice(-130);
   const out = []; let k = null; for (const c of candles) { const t = Math.floor(c.t / H) * H; if (!k || k.t !== t) { k = { t, o: c.o, h: c.h, l: c.l, c: c.c, end: c.t }; out.push(k); } else { k.h = Math.max(k.h, c.h); k.l = Math.min(k.l, c.l); k.c = c.c; k.end = c.t; } }
-  if (out.at(-1).end + gap < out.at(-1).t + H) out.pop(); if (out[0] && candles[0].t !== out[0].t) out.shift(); return out.slice(-40);
+  if (out.at(-1).end + gap < out.at(-1).t + H) out.pop(); if (out[0] && candles[0].t !== out[0].t) out.shift(); return out.slice(-130);
 }
 /* At a new low the last year has nothing below the price, and yet the coin has been there before: the next levels are taken from as far back as
    the days go, four on each side of what is known already. */
