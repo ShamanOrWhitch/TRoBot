@@ -79,7 +79,7 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   // part is bought at once, the others wait on the way down to the stop; the parts of the way out stand evenly on the way to the goal.
   // ride: the share that is not sold at the goal and goes on at the stop drawn after it. dip: without a first stop the parts are bought at
   // every such step down, and it is also the "1" of the goal, counted from the average price ("докупай, усредняй").
-  into: 1, outof: 1, ride: 0, dip: 0.1,
+  into: 1, outof: 3, ride: 0, dip: 0.1,
   own: false, goal: 3, stop: 6, trail: 0 };
 const LIMITS = { ride: [0, 0.9], dip: [0.02, 0.4], into: [1, 6], outof: [1, 6], goals: [0, 10], under: [0, 10], pull: [0, 30], band: [0.01, 0.25], funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 120], stake: [0.1, 10000], atlas: [0, 36e9], polis: [0, 36e7], away: [0.05, 1], mark: [0, 1e9], spit: [0.05, 1], give: [1, 1e9], jump: [0, 1], line: [0, 3], low: [1, 1000], high: [1, 1000], fee: [0, 0.05], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
 const WORDS = { order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"], shape: ["edge", "even"], by: ["ratio", "level"], enter: ["average", "bottom"], take: ["sum", "farm", "coins"], when: ["line", "wait", "both"] };
@@ -170,7 +170,9 @@ export function wayOut(c, s, avg, up, a, base = null) {
 }
 // So many prices on the way from one to the other, the last one is the end itself; and how many parts so much money can be cut into.
 export const steps = (from, to, n) => Array.from({ length: n }, (_, k) => from + (to - from) * (k + 1) / n);
-const cut = (n, worth, least) => Math.max(1, Math.min(Math.round(n), Math.floor(worth / (least * 1.05))));
+// A piece is never smaller than the exchange takes, in dollars and in coins: of ETH it is 0.01, some thirty dollars.
+export const piece = (m, price) => Math.max(m.qtyStep, Math.ceil(m.minWorth * 1.05 / price / m.qtyStep - 1e-9) * m.qtyStep);
+const cut = (n, qty, m, price) => Math.max(1, Math.min(Math.round(n), Math.floor(qty / piece(m, price) + 1e-6)));
 /* The orders that should stand now. pos: { qty, avg, tag, atr, best }; m: { price, tick, qtyStep, minWorth, bids, asks }.
    mode: what the switch, or the autopilot, says. */
 export function plan(c, mode, s, pos, m) {
@@ -186,7 +188,7 @@ export function plan(c, mode, s, pos, m) {
     const early = c.rule && c.enter === "bottom", two = early && [s.two?.up, 1] || [null, 0], other = early && c.shorts ? [s.two?.down, -1] : [null, 0], sign = [two, other].find(([x, k]) => x && x.t !== pos.took && (!c.along || mode === (k > 0 ? "up" : "down"))), side = early ? sign?.[1] || 0 : mode === "up" ? 1 : mode === "down" && c.shorts ? -1 : 0; let qty = side && qtyFor(Math.min(c.funds * c.share, m.room ?? Infinity), m.price);
     // After losses the careful part falls under what the exchange takes. Then it is the smallest order, not a silent wait.
     if (side && qty * m.price < m.minWorth) { qty = roundTo(m.minWorth / m.price, m.qtyStep, Math.ceil); if (qty * m.price > Math.min(c.funds, m.room ?? Infinity)) qty = 0; }
-    const parts = side && c.rule ? cut(c.into, qty * m.price, m.minWorth) : 1, plan = qty; if (parts > 1) qty = qtyFor(qty * m.price / parts, m.price);
+    const parts = side && c.rule ? cut(c.into, qty, m, m.price) : 1, plan = qty; if (parts > 1) qty = qtyFor(qty * m.price / parts, m.price);
     return side && qty * m.price >= m.minWorth ? [{ role: side > 0 ? "A+" : "A-", side: side > 0 ? "Buy" : "Sell", type: "market", price: m.price, qty, tag: "auto", ...(early || parts > 1 ? { aim: { ...(early ? { t: sign[0].t, base: sign[0].base } : {}), ...(parts > 1 ? { plan, parts } : {}) } } : {}) }] : [];
   }
   if (mode === "hold" && !held) { const qty = qtyFor(c.funds * 0.99, m.price); return qty * m.price >= m.minWorth ? [{ role: "H+", side: "Buy", type: "market", price: m.price, qty, tag: "hold" }] : []; }
@@ -253,8 +255,8 @@ export function plan(c, mode, s, pos, m) {
   }
   if (held && ruled) {
     const aim = pos.aim?.rule ? pos.aim : wayOut(c, s, pos.avg, held, pos.atr || s.atr, pos.aim?.base ?? null), close = { side: held > 0 ? "Sell" : "Buy", qty: Math.abs(pos.qty), reduce: true }, stop = aim.trail ?? aim.stop;
-    const left = Math.abs(pos.qty), size = Math.max(left, pos.aim?.size || 0), n = aim.goal === null ? 1 : cut(c.outof, size * m.price, m.minWorth), sale = aim.goal === null ? 1 : 1 - (c.pull ? c.ride : 0), done = Math.min(sale < 1 ? n : n - 1, Math.round((1 - left / size) / sale * n)), start = aim.from ?? pos.avg; let rest = left;
-    if (aim.goal !== null) steps(start, aim.goal, n).forEach((p, k) => { if (k < done || !(rest > 0)) return; const qty = k === n - 1 && sale === 1 ? rest : Math.min(rest, roundTo(Math.max(size * sale / n, m.minWorth * 1.05 / p), m.qtyStep, Math.floor)); rest = Number((rest - qty).toFixed(9)); if (qty > 0) out.push({ ...close, qty, role: n > 1 ? "TP" + (k + 1) : "TP", type: "limit", price: roundTo(p, m.tick, held > 0 ? Math.floor : Math.ceil) }); });
+    const left = Math.abs(pos.qty), size = Math.max(left, pos.aim?.size || 0), sale = aim.goal === null ? 1 : 1 - (c.pull ? c.ride : 0), n = aim.goal === null ? 1 : cut(c.outof, size * sale, m, pos.avg), done = Math.min(sale < 1 ? n : n - 1, Math.round((1 - left / size) / sale * n)), start = aim.from ?? pos.avg; let rest = left;
+    if (aim.goal !== null) steps(start, aim.goal, n).forEach((p, k) => { if (k < done || !(rest > 0)) return; const qty = k === n - 1 && sale === 1 ? rest : Math.min(rest, Math.max(piece(m, pos.avg), roundTo(size * sale / n, m.qtyStep, Math.floor))); rest = Number((rest - qty).toFixed(9)); if (qty > 0) out.push({ ...close, qty, role: n > 1 ? "TP" + (k + 1) : "TP", type: "limit", price: roundTo(p, m.tick, held > 0 ? Math.floor : Math.ceil) }); });
     // One part is taken: the rest must not end in a loss any more.
     const even = pos.avg * (1 + held * 0.0015), safe = done && (stop === null || (even - stop) * held > 0) && (m.price - even) * held > 0 ? even : stop;
     if (safe !== null && safe > 0) out.push({ ...close, role: "SL", type: "conditional", above: held < 0, price: roundTo(safe, m.tick) });
@@ -294,7 +296,8 @@ export function settle(broker, want, tick, now, rest = 5000) {
 
 export class Engine {
   constructor(broker, config, log = () => {}) { this.broker = broker; this.c = cleanConfig(DEFAULTS, config); this.log = log; this.reset(); }
-  reset() { this.wallWatch = new WallWatch(); this.ice = new IcebergWatch(); this.view = null; this.seen = 0; this.quiet = new Map(); this.trace = []; this.auto = null; this.sky = null; this.rest = undefined; this.lastFill = this.broker.fills.at(-1); }
+  deals = []; open = null;
+  reset() { this.deals = []; this.open = null; this.wallWatch = new WallWatch(); this.ice = new IcebergWatch(); this.view = null; this.seen = 0; this.quiet = new Map(); this.trace = []; this.auto = null; this.sky = null; this.rest = undefined; this.lastFill = this.broker.fills.at(-1); }
   configure(patch) {
     const old = this.c, c = cleanConfig(old, patch);
     if (c.symbol !== old.symbol && this.broker.qty) throw Error("Сначала закрой позицию по " + old.symbol);
@@ -362,8 +365,12 @@ export class Engine {
       if (b.aim?.t) b.took = b.aim.t; const up = Math.sign(b.qty), a = s.reach || b.atr || s.atr, key = JSON.stringify([c.dip, c.under ? 0 : b.avg, c.goals, c.under, c.pull, c.by, c.frame, c.mine?.[c.symbol], b.since]), old = b.aim || {}, base = old.base ?? null, start = c.under ? old.from ?? b.avg : b.avg; if (old.rule !== key) b.aim = { first: old.first ?? b.avg, t: old.t, base, plan: old.plan, parts: old.parts, size: old.size, sold: old.sold, from: start, rule: key, trail: null, ...wayOut(c, s, start, up, a, base) };
       if (Math.abs(b.qty) < (b.aim.size || 0) * 0.999) b.aim.sold = true; b.aim.size = Math.max(b.aim.size || 0, Math.abs(b.qty));
       const n = Math.round(c.pull), l = up > 0 ? s.lows : s.highs; if (n && l?.length >= n) { const t = (up > 0 ? Math.min(...l.slice(-n)) : Math.max(...l.slice(-n))) - up * a * 0.1; if ((t - b.avg) * up > b.avg * 0.002 && (b.aim.trail === null || (t - b.aim.trail) * up > 0)) b.aim.trail = t; }
+      this.open = { t: b.since, avg: b.aim.from, goal: b.aim.goal, stop: b.aim.stop, up };
       this.peak = c.enter === "bottom" ? null : { best: b.best, up, way: this.sky.mode };
     }
+    /* A deal that is over stays on the picture as it was: where it went in, where its goal and its stop stood, and how it ended (the owner,
+       29.12.2026: "я не вижу, что у нас достиглось"). */
+    if (this.open && (!b.qty || b.since !== this.open.t)) { const o = this.open, l = b.fills.filter((f) => f.profit !== null && f.time >= o.t && (!b.qty || f.time <= b.since)), last = l.at(-1); this.open = null; if (last) { this.deals.push({ ...o, end: last.time, price: last.price, role: last.role, parts: l.filter((f) => /^TP/.test(f.role)).length, profit: l.reduce((x, f) => x + f.profit, 0) }); if (this.deals.length > 40) this.deals.shift(); } }
     if (this.peak && !b.qty && (this.sky.mode !== this.peak.way || (price - this.peak.best) * this.peak.up > 0 || !c.rule)) this.peak = null;
     if (mode === "wide") { s = { ...s, usual: s.usual || usualOf(way) }; if (c.running && s.usual) b.born ||= { price, all: b.equity(price) }; } else b.born = null;
     if (b.qty && b.tag === "figure" && b.aim) b.took = b.aim.t;

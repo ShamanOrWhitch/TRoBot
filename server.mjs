@@ -10,7 +10,7 @@ import { BASE, History, gather } from "./core/history.mjs";
 import { Account, Real, recognise } from "./core/live.mjs";
 import { Offline, clamp } from "./core/offline.mjs";
 import { Online } from "./core/online.mjs";
-import { SCALE, TRADED, cleanConfig, counted, framed, levelsOf, steps, wayOut } from "./core/engine.mjs"; import { again, atr, greater, marks } from "./core/indicators.mjs";
+import { SCALE, TRADED, cleanConfig, counted, framed, levelsOf, piece, steps, wayOut } from "./core/engine.mjs"; import { again, atr, greater, marks } from "./core/indicators.mjs";
 import { nameOf, read } from "./core/figures.mjs";
 import { ODDS } from "./core/odds.mjs";
 import { Collector, POOLS } from "./core/collector.mjs";
@@ -152,8 +152,9 @@ function seen(list, tf, whole) { const done = whole ? list : list.filter((k) => 
 function signs(w, symbol, list, days) {
   const c = w.draft ? cleanConfig(w.purse.c, w.draft) : w.purse.c, l = isPair(symbol) ? [] : list.slice(-300), a4 = l.length && atr(l); if (!a4) return { marks: [], out: null };
   const f = framed({ atr: a4, marks: marks(l), lows: l.slice(-30).map((k) => k.l), highs: l.slice(-30).map((k) => k.h), two: {} }, days.slice(-400), c.rule ? c.frame : 240) || { atr: a4, marks: [], lows: [], highs: [] }, e = w.purse.engines.get(symbol), b = e?.broker.qty ? e.broker : null, price = l.at(-1).c, up = b ? Math.sign(b.qty) : 1, from = b ? b.avg : price, a = b && c.frame === 240 && b.atr || f.atr;
-  const live = !w.draft && c.running && e?.view?.out, low = up > 0 ? f.lows : f.highs, n = Math.round(c.pull), way = wayOut(c, f, from, up, a, b?.aim?.base ?? null);
-  return { marks: counted(levelsOf(c, f), from, up, a, SCALE[c.rule ? c.frame : 240].room), out: !c.rule ? null : { ...way, ...(live || {}), trail: b && c.pull ? b.aim?.trail ?? null : null, held: !!b, avg: from, draft: !!w.draft, outs: way.goal === null || b?.aim?.sold ? [] : steps(b?.aim?.from ?? from, way.goal, Math.round(c.outof)), adds: c.mode !== "auto" || c.into < 2 || b?.aim?.sold ? [] : way.stop === null ? Array.from({ length: Math.round(c.into) - 1 }, (_, k) => (b?.aim?.first ?? from) * (1 - up * c.dip * (k + 1))) : steps(b?.aim?.from ?? from, way.stop, Math.round(c.into)).slice(0, -1), follow: n && low.length >= n ? (up > 0 ? Math.min(...low.slice(-n)) : Math.max(...low.slice(-n))) - up * a * 0.1 : null } };
+  // A deal that stands keeps the goal and the stop it was taken with; only what is being turned on the page is counted anew.
+  const own = b && !w.draft && b.aim?.rule ? b.aim : null, low = up > 0 ? f.lows : f.highs, n = Math.round(c.pull), way = own ? { goal: own.goal, level: own.level, stop: own.stop, ratio: own.ratio, up } : wayOut(c, f, b?.aim?.from ?? from, up, a, b?.aim?.base ?? null), start = b?.aim?.from ?? from, parts = Math.round(c.outof), done = b?.aim?.size ? Math.round((1 - Math.abs(b.qty) / b.aim.size) / (1 - (c.pull ? c.ride : 0)) * parts) : 0;
+  return { marks: counted(levelsOf(c, f), from, up, a, SCALE[c.rule ? c.frame : 240].room), done: e?.deals || [], out: !c.rule ? null : { ...way, trail: own && c.pull ? own.trail ?? null : null, held: !!b, since: b ? b.since : null, waits: !b && c.running && !w.draft, avg: b ? b.avg : from, draft: !!w.draft, outs: way.goal === null ? [] : own ? b.orders.filter((q) => /^TP/.test(q.role)).map((q) => q.price).sort((p, q) => (p - q) * up) : steps(start, way.goal, parts).slice(done), least: (() => { const r = e?.rules || history.info(symbol)?.rules; return r ? piece(r, price) * price : null; })(), adds: c.mode !== "auto" || c.into < 2 || b?.aim?.sold ? [] : way.stop === null ? Array.from({ length: Math.round(c.into) - 1 }, (_, k) => (b?.aim?.first ?? from) * (1 - up * c.dip * (k + 1))) : steps(start, way.stop, Math.round(c.into)).slice(0, -1) } };
 }
 // Candles of any scale; weeks begin on Monday, months on the first day.
 const scaled = (list, tf) => tf > 1440 ? greater(gather(list, DAY, true), tf) : gather(list, tf * 60000, true);
