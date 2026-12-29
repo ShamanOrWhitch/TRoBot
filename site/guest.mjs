@@ -15,9 +15,10 @@ import { Feed, STREAMS } from "../core/stream.mjs";
 // A browser gives its fetch only to the window itself.
 const outside = window.fetch.bind(window); window.fetch = outside;
 const YEARS = 2.5 * 365 * 864e5, base = new URL("./", document.currentScript?.src || location.href), api = new Bybit();
-const memory = (k) => { try { return JSON.parse(localStorage.getItem("trobot-guest-" + k)); } catch { return null; } }, remember = (k, x) => { try { localStorage.setItem("trobot-guest-" + k, JSON.stringify(x)); } catch { /* no room: the game goes on, it only is not remembered */ } };
-/* The years behind: two coins and the pair come with the page, any other one is asked from the exchange for as long. */
-const PACKED = { XRPUSDT: 1, ADAUSDT: 1, [PAIR]: 1 };
+const memory = (k) => { try { return JSON.parse(localStorage.getItem("trobot-guest-" + k)); } catch { return null; } }, remember = (k, x) => { if (window.trobotStill) return; try { localStorage.setItem("trobot-guest-" + k, JSON.stringify(x)); } catch { /* no room: the game goes on, it only is not remembered */ } };
+/* The years behind: all the coins of the home desk lie by the page and are opened when they are needed; any other one is asked from the exchange. */
+const COINS = ["XRPUSDT", "SOLUSDT", "DOGEUSDT", "ETCUSDT", "ADAUSDT", "BTCUSDT", "ETHUSDT", "LTCUSDT", "OPUSDT", "CHZUSDT"], BASKET = COINS.slice(0, 5);
+const PACKED = Object.fromEntries([PAIR, ...COINS].map((s) => [s, 1]));
 class GuestHistory {
   constructor() { this.kept = new Map(); this.facts = new Map(); }
   get coins() { return [...new Set([...Object.keys(PACKED), ...this.kept.keys()])].sort(); }
@@ -37,12 +38,14 @@ class GuestHistory {
     this.kept.set(s, [...old, ...got].sort((a, b) => a.t - b.t).filter((k, i, l) => k.t < end && (!i || k.t !== l[i - 1].t))); this.facts.set(s, { rules: this.info(s).rules || await api.rules(s), funding: this.info(s).funding });
   }
 }
-const history = new GuestHistory(), worlds = {}, last = {}, keeper = (n) => (now) => { if (!now && Date.now() - (last[n] || 0) < 4000) return; last[n] = Date.now(); remember(n, worlds[n].state()); }, FIRST = { config: { symbol: "XRPUSDT", funds: 100 }, coins: ["XRPUSDT", "ADAUSDT"] }, save = { online: keeper("online"), offline: keeper("offline") }, quiet = () => {};
+const history = new GuestHistory(), worlds = {}, last = {}, keeper = (n) => (now) => { if (!now && Date.now() - (last[n] || 0) < 4000) return; last[n] = Date.now(); remember(n, worlds[n].state()); }, FIRST = { config: { symbol: "XRPUSDT", funds: 100 }, coins: BASKET }, save = { online: keeper("online"), offline: keeper("offline") }, quiet = () => {};
+// A desk of the first days held two coins only; what it has earned stays, the basket grows to the one of the home desk.
+for (const n of ["online", "offline"]) { const was = memory(n); if (was?.coins && [...was.coins].sort().join() === "ADAUSDT,XRPUSDT") remember(n, { ...was, coins: BASKET }); }
 worlds.online = new Online(api, memory("online") || FIRST, quiet, save.online); worlds.online.feed = new Feed(api, STREAMS.live);
 worlds.offline = new Offline(history, memory("offline") || FIRST, quiet, save.offline, { list: memory("tries") || [], save() { remember("tries", this.list); } });
 const vault = { view: () => ({ made: false, open: false }) }, tape = { view: () => null, set() { throw Error("Запись айсбергов ведёт только Тробот на своём компьютере"); } }, cells = null, dir = "", join = (...a) => a.join("/"), mkdirSync = quiet, writeSafe = quiet;
 /*=SERVER=*/
-let opened = null; const past = () => opened ||= fetchHistory([PAIR, "XRPUSDT", "ADAUSDT"]);
+let opened = null; const past = () => opened ||= fetchHistory([...new Set([PAIR, ...worlds.offline.purse.active.filter((s) => PACKED[s])])]);
 const answer = (code, body) => new Response(JSON.stringify(body), { status: code, headers: { "content-type": "application/json" } });
 window.fetch = async (url, options) => {
   const u = String(url?.url || url); if (!u.startsWith("/api/")) return outside(url, options); const q = u.split(/[/?]/)[2];
