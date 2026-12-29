@@ -9,3 +9,7 @@ test("the guest's desk asks for no wallet, no key and no password", () => {
   const guest = text("site/guest.mjs"); assert.doesNotMatch(guest, /vault\.mjs|live\.mjs|robot\.mjs|seal\.mjs|people\.mjs|swap\.mjs/); assert.doesNotMatch(guest, /worlds\.real\s*=/);
   assert.match(text("tools/guest.mjs"), /\[data-place=real\],\[data-place=solana\],#door/);
 });
+test("the cabinet of the guest has names of its own on the page", () => {
+  const page = text("ui/index.html"), all = [...(text("site/cabinet.js") + text("tools/guest.mjs")).matchAll(/id="([A-Za-z0-9]+)"/g)].map((m) => m[1]); assert.ok(all.includes("guestDoor"));
+  for (const id of all) if (id !== "guest" && id !== "dead") assert.ok(!page.includes(`id="${id}"`), id + " is taken on the desk");
+});
