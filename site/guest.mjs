@@ -4,7 +4,7 @@
    key and nothing to steal: what the guest plays with lies in the memory of his own browser. tools/guest.mjs builds the page; the words
    between the marks come out of server.mjs, so that the two do not part. */
 import { Bybit } from "../core/bybit.mjs";
-import { BASE, gather, unfold } from "../core/history.mjs"; import { prepare } from "../core/replay.mjs";
+import { BASE, gather, unfold } from "../core/history.mjs"; import { prepare } from "../core/replay.mjs"; import { Flow } from "../core/flow.mjs";
 import { Offline, clamp } from "../core/offline.mjs";
 import { Online } from "../core/online.mjs";
 import { SCALE, TRADED, cleanConfig, compass, counted, framed, levelsOf, partsOf, piece, steps, wayOut } from "../core/engine.mjs";
@@ -56,7 +56,7 @@ for (const n of ["online", "offline"]) { const was = memory(n); if (was?.coins &
 // The old numbers in reaches of a candle have left the page: whoever had them gets the same thing told by levels.
 for (const n of ["online", "offline"]) { const was = memory(n); if (was?.config?.own) remember(n, { ...was, config: { ...was.config, own: false, rule: true } }); }
 for (const n of ["online", "offline"]) { const was = memory(n); if (was?.config && was.config.soft === undefined) remember(n, { ...was, config: { ...was.config, soft: true } }); }
-worlds.online = new Online(api, memory("online") || FIRST, quiet, save.online); worlds.online.feed = new Feed(api, STREAMS.live); worlds.online.years = (s) => history.look(s);
+worlds.online = new Online(api, memory("online") || FIRST, quiet, save.online); worlds.online.feed = new Feed(api, STREAMS.live); worlds.online.years = (s) => history.look(s); worlds.online.flow = new Flow(history, memory("online")?.flow, quiet, save.online); worlds.online.flowOn = memory("online")?.flowOn === true;
 worlds.offline = new Offline(history, memory("offline") || FIRST, quiet, save.offline, { list: memory("tries") || [], save() { remember("tries", this.list); } });
 const vault = { view: () => ({ made: false, open: false }) }, tape = { view: () => null, set() { throw Error("Запись айсбергов ведёт только Тробот на своём компьютере"); } }, cells = null, dir = "", join = (...a) => a.join("/"), mkdirSync = quiet, writeSafe = quiet;
 /*=SERVER=*/
@@ -70,12 +70,12 @@ window.fetch = async (url, options) => {
   const u = String(url?.url || url); if (!u.startsWith("/api/")) return outside(url, options); const q = u.split(/[/?]/)[2];
   try {
     if (q === "vault") return answer(200, vault.view()); if (q === "solana") return answer(200, { place: "solana", boot, door: { made: false } });
-    const look = /^\/api\/(chart|flow)-(online|offline)(?:\?tf=(\d+))?$/.exec(u); if (look) { const tf = TF[look[3]] ? Number(look[3]) : 60; if (look[2] === "offline") { past(); await one(off.purse.c.symbol); } return answer(200, await (look[1] === "chart" ? chart(look[2], tf) : flow(look[2]))); }
+    const look = /^\/api\/(chart|flow)-(online|offline)(?:\?tf=(\d+))?$/.exec(u); if (look) { const tf = TF[look[3]] ? Number(look[3]) : 60; if (look[2] === "online" && worlds.online.flowOn) await one(PAIR); if (look[2] === "offline") { past(); await one(off.purse.c.symbol); } return answer(200, await (look[1] === "chart" ? chart(look[2], tf) : flow(look[2]))); }
     if (q !== "online" && q !== "offline") return answer(404, { error: "Этого в гостевом пульте нет" });
     if (q === "offline") past(); if (options?.method !== "POST") return answer(200, { boot, ...state(q) });
     const o = JSON.parse(options.body); if (q === "offline" && o.do === "coin") { const s = String(o.symbol || "").toUpperCase(); past(); if (isSymbol(s)) await one(s); await another(s, o.day); worlds.offline.settle(); } else { command(q, o); if (q === "online" && worlds.online.watch && o.do !== "draft" && o.do !== "scan") { worlds.online.pressed(o); window.trobotLive.changed?.(o); } } return answer(200, { boot, ...state(q) });
   } catch (e) { return answer(400, { error: e.message }); }
 };
 // For the cabinet: the robot of the site is shown on this desk, and told what has been pressed (site/cabinet.js).
-window.trobotLive = { get: () => JSON.stringify(worlds.online.state()), adopt: (x) => { worlds.online.adopt(x); save.online(true); }, press: (o) => { command("online", o); worlds.online.pressed(o); }, get running() { return worlds.online.purse.c.running; }, get lived() { return worlds.online.lived; }, changed: null };
-worlds.online.run(); worlds.offline.run(); addEventListener("pagehide", () => { for (const n of ["online", "offline"]) save[n](true); });
+window.trobotLive = { get: () => JSON.stringify(worlds.online.state()), adopt: (x) => { worlds.online.adopt(x); if (x.flow) worlds.online.flow.adopt(x.flow); else worlds.online.flow.watch = true; if (x.flowOn !== undefined) worlds.online.flowOn = x.flowOn === true; save.online(true); }, press: (o) => { command("online", o); worlds.online.pressed(o); }, get running() { return world("online").purse.c.running; }, get lived() { return worlds.online.flowOn ? worlds.online.flow.now : worlds.online.lived; }, changed: null };
+worlds.online.run(); worlds.online.flow.run(); worlds.offline.run(); addEventListener("pagehide", () => { for (const n of ["online", "offline"]) save[n](true); });

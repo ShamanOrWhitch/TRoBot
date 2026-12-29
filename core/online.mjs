@@ -5,7 +5,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), BAR = 9e5, EIGHT = 
    price, their candles and their days. */
 export class Online {
   constructor(api, saved, log, save) { Object.assign(this, { api, save, log, error: null, at: 0, coins: [], leaders: [], scanning: false, data: new Map(), seen: Number(saved?.at) || 0 }); this.purse = new Purse(saved, log); }
-  state() { return { ...this.purse.save(), at: this.watch ? this.lived : this.at || this.seen }; }
+  state() { return { ...this.purse.save(), at: this.watch ? this.lived : this.at || this.seen, ...(this.flow ? { flowOn: !!this.flowOn, flow: this.flow.state() } : {}) }; }
   /* watch: the game is played somewhere else, by the robot on the site (core/shift.mjs). Here it is only shown with the prices of now, and what the
      person presses changes it; not one order is made by this page. ghost: a copy that looks at the market, so that the signs can be drawn. */
   adopt(saved) { this.watch = true; this.turn = (this.turn || 0) + 1; this.purse = revive(saved, this.log); this.lived = Number(saved.at) || Date.now(); this.ghost = null; this.seen = 0; }

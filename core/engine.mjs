@@ -49,7 +49,7 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   // and whether it steps aside while both fall. What it is in dollars follows from the price of that day.
   // thin: the exchange is made worse by the small pools of today and by the fee of the net. Off, as the owner asked: it is
   // not known how deep the pools were in the years before.
-  atlas: 10000, polis: 0, even: true, cash: true, thin: false,
+  atlas: 10000, polis: 0, even: true, cash: false, thin: false,
   // away: the part of the tokens that goes into USDC while both fall; the rest is never sold and works on between the two.
   away: 1,
   // The savings box: what goes there never comes back into the work. mark: the control sum in dollars, 0 - none. take:

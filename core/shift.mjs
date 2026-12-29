@@ -2,7 +2,7 @@
    minutes"). It is woken with fresh quarters of an hour, lives through every one of them since it was last awake, exactly as the time
    machine does, and falls asleep again. If it was not woken for a day, it lives through that day: nothing is skipped and nothing is done
    twice, because the hour up to which it has lived is a part of the game. */
-import { revive } from "./purse.mjs"; import { Replay, prepare } from "./replay.mjs"; import { isPair, isSymbol } from "./pair.mjs"; import { BASE } from "./history.mjs";
+import { pour } from "./flow.mjs"; import { revive } from "./purse.mjs"; import { Replay, prepare } from "./replay.mjs"; import { isPair, isSymbol } from "./pair.mjs"; import { BASE } from "./history.mjs";
 export const ROOM = 62 * 864e5;   // three hundred candles of four hours want fifty days
 /** saved: { config, coins, brokers…, at }; market(symbol) -> { bars: quarters without holes, days, rules } or null; now: the hour of the market.
     -> { saved, lived: quarters, trades, note } */
@@ -22,6 +22,11 @@ export function shift(saved, market, now = Date.now(), most = 2000) {
   return { saved: out, lived, trades: Math.max(0, trades(p) - before), note: bad.size ? "Нет цен: " + [...bad].join(", ") : null };
 }
 const trades = (p) => [...p.engines.values()].reduce((n, e) => n + (e.broker.next || 0), 0);
+/** The whole game of a cabinet: the coins of the exchange, and POLIS with ATLAS beside them. */
+export function shiftAll(saved, market, pair, now = Date.now()) {
+  const a = shift(saved, market, now), b = saved?.flow?.config?.running === true ? pour(saved.flow, pair(), now) : { saved: saved?.flow, lived: 0 };
+  return { ...a, lived: a.lived + b.lived, saved: b.lived ? { ...a.saved, flow: b.saved, flowOn: saved.flowOn } : a.lived && saved.flow ? { ...a.saved, flow: saved.flow, flowOn: saved.flowOn } : a.saved };
+}
 /** Two rows of candles into one: sorted, no hour twice, the newer telling wins; holes are filled with the last price, for the exchange was silent. */
 export function join(old, fresh, step, keep = Infinity) {
   const m = new Map(); for (const k of [...old, ...fresh]) if (k && k.t % step === 0 && [k.o, k.h, k.l, k.c].every((x) => x > 0 && Number.isFinite(x)) && k.h >= k.l && k.v >= 0) m.set(k.t, k);

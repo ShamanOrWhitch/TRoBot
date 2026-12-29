@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { Bybit } from "./core/bybit.mjs";
 import { CellStore } from "./core/cells.mjs";
 import { readSafe, writeSafe } from "./core/disk.mjs";
-import { BASE, History, gather } from "./core/history.mjs"; import { prepare } from "./core/replay.mjs";
+import { BASE, History, gather } from "./core/history.mjs"; import { prepare } from "./core/replay.mjs"; import { Flow } from "./core/flow.mjs";
 import { Account, Real, recognise } from "./core/live.mjs";
 import { Offline, clamp } from "./core/offline.mjs";
 import { Online } from "./core/online.mjs";
@@ -32,7 +32,7 @@ mkdirSync(dir, { recursive: true });
 const log = (name) => (e) => { try { appendFileSync(join(dir, name + "-operations.jsonl"), JSON.stringify({ at: Date.now(), ...e }) + "\n"); } catch (x) { console.error(x.message); } };
 const keeper = (name) => { let last = 0; return (now) => { if (!now && Date.now() - last < 1500) return; last = Date.now(); try { writeSafe(join(dir, (worlds[name].file || name) + ".json"), JSON.stringify(worlds[name].state()), true); } catch (e) { worlds[name].error = "Не могу записать на диск: " + e.message; } }; };
 const api = new Bybit(), history = new History(join(dir, "history"), api), save = { online: keeper("online"), offline: keeper("offline"), real: keeper("real") }, worlds = {};
-worlds.online = new Online(api, readSafe(join(dir, "online.json")), log("online"), save.online); worlds.online.feed = new Feed(api, STREAMS.live); worlds.online.years = (s) => history.years(s);
+worlds.online = new Online(api, readSafe(join(dir, "online.json")), log("online"), save.online); worlds.online.feed = new Feed(api, STREAMS.live); worlds.online.years = (s) => history.years(s); worlds.online.flow = new Flow(history, readSafe(join(dir, "online.json"))?.flow, log("online"), save.online); worlds.online.flowOn = readSafe(join(dir, "online.json"))?.flowOn === true;
 // After a power cut the play account goes on by itself. The real exchange never does: there START is the owner's alone.
 if (readSafe(join(dir, "online.json"))?.config?.running === true) worlds.online.purse.set({ running: true });
 worlds.offline = new Offline(history, readSafe(join(dir, "offline.json")), log("offline"), save.offline, { list: readSafe(join(dir, "tries.json"))?.list || [], save() { try { writeSafe(join(dir, "tries.json"), JSON.stringify({ list: this.list })); } catch (e) { console.error(e.message); } } });
@@ -105,24 +105,27 @@ const vaultState = () => ({ ...vault.view(), ...(vault.open ? exchange : {}) });
 const token = randomBytes(16).toString("hex"), BINS = 24;
 // A page of the server that ran before this one has an old key and an old face: it sees another mark and loads itself anew.
 const boot = Date.now().toString(36);
+/* In ONLINE the owner chooses: the coins of the exchange, or POLIS poured into ATLAS and back (core/flow.mjs). */
+const world = (place) => place === "online" && worlds.online.flowOn && worlds.online.flow || worlds[place];
 function state(place) {
   if (!worlds[place]) return { place, closed: true, vault: vault.view() };
-  const w = worlds[place], p = w.purse, symbol = p.c.symbol, e = p.engines.get(symbol), b = e?.broker, v = e?.view || null, pic = w.picture(symbol), price = v?.price || pic.price, from = v?.from, to = v?.to;
+  const w = world(place), past = place === "offline" || w.pours, p = w.purse, symbol = p.c.symbol, e = p.engines.get(symbol), b = e?.broker, v = e?.view || null, pic = w.picture(symbol), price = v?.price || pic.price, from = v?.from, to = v?.to;
   const near = (l, sign) => { const out = new Array(BINS).fill(0), step = (sign > 0 ? to - price : price - from) / BINS; for (const [q, s] of l) { const i = Math.floor((q - price) * sign / step); if (i >= 0 && i < BINS) out[i] += q * s; } return out; };
   return { place, config: p.c, coins: p.coins, error: w.error, loading: loading.text, age: place === "offline" ? null : w.at ? Date.now() - w.at : null, net: w.net || null, wealth: w.balance?.equity ?? null, now: place === "offline" ? w.now : null, speed: w.speed, price,
     view: v && { ...v, s: { ...v.s, levels: undefined } }, levels: v?.s.levels || [], depth: v && pic.book ? { b: near(pic.book.b, -1), a: near(pic.book.a, 1) } : null,
     account: { bot: p.equity() - p.box, taken: p.taken, days: place === "offline" && w.trial ? (w.now - w.trial.from) / 864e5 : null, begun: place === "offline" && w.trial ? w.trial.start : null, power: p.c.lever * p.ease, funds: p.c.funds, equity: p.equity(), fees: [...p.engines.values()].reduce((x, y) => x + y.broker.fees, 0), paid: [...p.engines.values()].reduce((x, y) => x + (y.broker.paid || 0), 0), box: p.box, worth: [...p.engines.values()].reduce((x, y) => x + Math.abs(y.broker.qty * y.broker.price), 0) }, odds: ODDS, tape: place === "offline" || w.net === "testnet" ? null : tape.view(symbol),
     hand: place === "online" && e?.rules ? e.purse : null, position: b?.qty ? { qty: b.qty, avg: b.avg } : null, orders: b?.orders || [],
     basket: [...p.engines].map(([s, x]) => ({ symbol: s, price: x.view?.price || x.broker.price, qty: x.broker.qty, avg: x.broker.avg, open: x.broker.qty * (x.broker.price - x.broker.avg), auto: x.auto, mode: x.view?.mode, poor: x.view?.poor || null, halted: x.halted || null, leaving: x.leaving || null })),
-    fills: place === "offline" && w.couple ? w.couple.deals.filter((d) => d.kind !== "put" && d.kind !== "pay").slice(-60).map((d) => ({ symbol, time: d.t, side: d.kind === "buy" || d.kind === "in" ? "Buy" : "Sell", price: d.price, qty: d.coins[0], profit: null, role: d.kind })) : [...p.engines].flatMap(([s, x]) => x.broker.fills.slice(-12).map((o) => ({ symbol: s, ...o }))).sort((x, y) => y.time - x.time).slice(0, 14),
-    ...(place === "offline" ? { couple: w.couple ? { ...w.couple.view(), share: w.couple.share, next: w.next, extra: w.couple.own?.extra?.e || null, put: w.couple.begun ? null : w.put, quote: w.couple.begun ? { t: w.couple.from.t, P: w.couple.from.P, A: w.couple.from.A, today: w.quote?.today } : w.quote } : null, table: w.couple && w.table || null, tries: w.tries.list, stock: [...new Set([PAIR, ...history.coins])], first: w.first() } : {}),
+    fills: past && w.couple ? w.couple.deals.filter((d) => d.kind !== "put" && d.kind !== "pay").slice(-60).map((d) => ({ symbol, time: d.t, side: d.kind === "buy" || d.kind === "in" ? "Buy" : "Sell", price: d.price, qty: d.coins[0], profit: null, role: d.kind })) : [...p.engines].flatMap(([s, x]) => x.broker.fills.slice(-12).map((o) => ({ symbol: s, ...o }))).sort((x, y) => y.time - x.time).slice(0, 14),
+    flowing: place === "online" && worlds.online.flow ? !!worlds.online.flowOn : null, ...(past ? { couple: w.couple ? { ...w.couple.view(), share: w.couple.share, next: w.next, extra: w.couple.own?.extra?.e || null, put: w.couple.begun ? null : w.put, quote: w.couple.begun ? { t: w.couple.from.t, P: w.couple.from.P, A: w.couple.from.A, today: w.quote?.today } : w.quote } : null, table: w.couple && w.table || null, tries: w.tries.list, stock: [...new Set([PAIR, ...history.coins])], first: w.first() } : {}),
     wide: b?.born && v ? { a: b.qty, b: b.equity(price) - b.qty * price, more: b.equity(price) / (b.born.all * (0.5 + 0.5 * price / b.born.price)) - 1, usual: v.s.usual || null } : null,
     scan: { coins: (place === "real" ? worlds.online : w).coins, leaders: (place === "real" ? worlds.online : w).leaders, busy: !!w.scanning, history: place === "offline" ? p.active.filter((s) => !history.has(s)) : [] } };
 }
 function command(place, { do: what, patch, side, all, day, speed, sure, funds, price, share, id }) {
   if (!worlds[place]) throw Error("Сначала войди и введи ключ биржи");
-  const w = worlds[place], p = w.purse;
-  if (what === "set") { if (place === "real" && patch?.running === true && !p.c.running) { if (sure !== true) throw Error("Нужно подтверждение"); w.start(); } p.set(patch || {}); }
+  if (what === "flowing" && place === "online" && worlds.online.flow) { worlds.online.flowOn = all === true; save.online(true); return; }
+  const w = world(place), p = w.purse, slept = w.pours && !p.c.running;
+  if (what === "set") { if (place === "real" && patch?.running === true && !p.c.running) { if (sure !== true) throw Error("Нужно подтверждение"); w.start(); } p.set(w.pours ? { ...patch, cash: false, symbol: PAIR } : patch || {}); if (slept && p.c.running) w.awake(); }
   // What is being turned on the page and not yet applied: it is only drawn, the bot knows nothing of it.
   else if (what === "draft") w.draft = patch && typeof patch === "object" ? patch : null;
   else if (what === "lever" && (side === "Buy" || side === "Sell")) p.engines.get(p.c.symbol)?.lever(side, all === true);
@@ -135,7 +138,7 @@ function command(place, { do: what, patch, side, all, day, speed, sure, funds, p
   else if (what === "restart" && place !== "real") {
     // What has been earned and lost is not thrown away: it goes to the archive.
     mkdirSync(join(dir, "archive"), { recursive: true }); writeSafe(join(dir, "archive", place + "-" + new Date().toISOString().slice(0, 19).replace(/:/g, "-") + ".json"), JSON.stringify(w.state()));
-    if (place === "offline") w.restart(day); else w.restart(Number.isFinite(funds) && funds >= 5 && funds <= 1e6 ? funds : 0);
+    if (place === "offline" || w.pours) w.restart(day); else w.restart(Number.isFinite(funds) && funds >= 5 && funds <= 1e6 ? funds : 0);
   }
   else if (what === "pay" && place === "offline") w.payNow();
   else if (what === "contest" && place === "offline") { w.contest(day); return; }
@@ -169,8 +172,8 @@ function further(w, symbol, tf, list) {
 }
 async function chart(place, tf) {
   /* On days, weeks and months the picture goes back to the first day of the coin; the figures are read on the last seven hundred candles only. */
-  const w = worlds[place], symbol = w.purse.c.symbol, back = (days, list) => { if (tf < 1440 || !days.length) return list; const old = tf > 1440 ? greater(days, tf) : days, first = list[0]?.t ?? Infinity; return [...old.filter((k) => k.t < first), ...list]; }, out = (list, whole) => ({ symbol, tf, ...seen(list.slice(-700), tf, whole), candles: list.map((k) => [k.t, k.o, k.h, k.l, k.c, k.v]) });
-  if (place !== "offline") return { ...signs(w, symbol, w.picture(symbol).candles || [], w.data.get(symbol)?.days || []), ...out(back(w.data.get(symbol)?.days || [], further(w, symbol, tf, await keep([w.net, symbol, tf].join(), tf < 15 ? 1500 : 4000, async () => { const l = await w.api.candles(symbol, TF[tf], 700); return tf === 525600 ? greater(l, tf) : l; })))) };
+  const w = world(place), symbol = w.purse.c.symbol, back = (days, list) => { if (tf < 1440 || !days.length) return list; const old = tf > 1440 ? greater(days, tf) : days, first = list[0]?.t ?? Infinity; return [...old.filter((k) => k.t < first), ...list]; }, out = (list, whole) => ({ symbol, tf, ...seen(list.slice(-700), tf, whole), candles: list.map((k) => [k.t, k.o, k.h, k.l, k.c, k.v]) });
+  if (place !== "offline" && !w.pours) return { ...signs(w, symbol, w.picture(symbol).candles || [], w.data.get(symbol)?.days || []), ...out(back(w.data.get(symbol)?.days || [], further(w, symbol, tf, await keep([w.net, symbol, tf].join(), tf < 15 ? 1500 : 4000, async () => { const l = await w.api.candles(symbol, TF[tf], 700); return tf === 525600 ? greater(l, tf) : l; })))) };
   if (tf < 15) throw Error("В истории свечи от 15 минут");
   const all = w.data.get(symbol + w.purse.c.tf)?.candles || []; let lo = 0, hi = all.length; while (lo < hi) { const m = lo + hi >> 1; if (all[m].t + BASE <= w.now) lo = m + 1; else hi = m; }
   const reach = tf >= 240 && !isPair(symbol) ? 3000 : 700, part = all.slice(Math.max(0, lo - reach * tf / 15), lo), long = tf >= 1440 && !isPair(symbol), days = long ? daysOf(w, symbol, all, lo) : [], today = long ? (days.at(-1)?.t ?? -DAY) + DAY : 0; return { ...out(long ? scaled([...days, ...gather(all.slice(Math.max(0, lo - 200), lo).filter((k) => k.t >= today), DAY, true)], tf) : scaled(isPair(symbol) ? drawn(part) : part, tf).slice(-reach), true), ...signs(w, symbol, isPair(symbol) ? [] : gather(all.slice(Math.max(0, lo - 300 * w.purse.c.tf / 15), lo), w.purse.c.tf * 60000), isPair(symbol) ? [] : daysOf(w, symbol, all, lo)), ...(isPair(symbol) ? { track: trackOf(), ...w.runs, dollars: [(k) => k.c * k.v, (k) => k.v].map((price) => scaled(drawn(part.map((k) => { const c = price(k); return { t: k.t, o: c, h: c, l: c, c }; })), tf).slice(-700).map((k) => [k.t, k.o, k.h, k.l, k.c])) } : {}) };
@@ -216,4 +219,4 @@ const server = createServer((q, r) => {
   send(404, "{}");
 });
 server.on("error", (e) => { console.error(e.code === "EADDRINUSE" ? "TroBot уже запущен: http://127.0.0.1:" + port : e.message); process.exit(1); });
-server.listen(port, "127.0.0.1", () => { console.log("TroBot: http://127.0.0.1:" + port + "  (ОНЛАЙН и ОФЛАЙН на учебные деньги, БИРЖА после входа)"); worlds.online.run(); worlds.offline.run(); lookRate().then(() => people.each((r) => r.run())); setInterval(lookRate, 60000); setInterval(() => history.update(PAIR).then(() => people.each((r) => r.cabinet.forget())).catch(() => {}), 4 * 36e5); collector.remember().catch(() => {}).then(() => collector.look()).then(lookLevels); setInterval(() => collector.look(), 120000); setInterval(lookLevels, 1800000); worlds.online.scan(); setInterval(() => worlds.online.scan(), 600000); });
+server.listen(port, "127.0.0.1", () => { console.log("TroBot: http://127.0.0.1:" + port + "  (ОНЛАЙН и ОФЛАЙН на учебные деньги, БИРЖА после входа)"); worlds.online.run(); worlds.online.flow.run(); worlds.offline.run(); lookRate().then(() => people.each((r) => r.run())); setInterval(lookRate, 60000); setInterval(() => history.update(PAIR).then(() => people.each((r) => r.cabinet.forget())).catch(() => {}), 4 * 36e5); collector.remember().catch(() => {}).then(() => collector.look()).then(lookLevels); setInterval(() => collector.look(), 120000); setInterval(lookLevels, 1800000); worlds.online.scan(); setInterval(() => worlds.online.scan(), 600000); });

@@ -1,4 +1,4 @@
-import test from "node:test"; import assert from "node:assert/strict"; import { join, shift } from "../core/shift.mjs"; import { DEFAULTS } from "../core/engine.mjs";
+import test from "node:test"; import assert from "node:assert/strict"; import { join, shift, shiftAll } from "../core/shift.mjs"; import { DEFAULTS } from "../core/engine.mjs";
 /* "Оно должно лежать на сайте у меня и работать автоматически… раз в 15 минут." */
 const Q = 9e5, T0 = Date.UTC(2026, 8, 1), rules = { tick: 0.0001, qtyStep: 0.1, minWorth: 5 };
 function walk(seed, n = 90 * 96, p = 1) { let x = seed; const rnd = () => (x = x * 16807 % 2147483647) / 2147483647, out = []; for (let i = 0; i < n; i += 1) { const o = p, drift = Math.sin(i / 900 + seed) * 0.0006; p *= 1 + drift + (rnd() - 0.5) * 0.008; const h = Math.max(o, p) * (1 + rnd() * 0.002), l = Math.min(o, p) * (1 - rnd() * 0.002); out.push({ t: T0 + i * Q, o, h, l, c: p, v: 1e5 * (0.5 + rnd()) }); } return out; }
@@ -19,4 +19,9 @@ test("a robot that stands is left alone; a strange game does not break the other
 });
 test("candles are joined without doubles, holes are filled with the last price, rubbish is thrown out", () => {
   const k = (i, c) => ({ t: i * Q, o: c, h: c, l: c, c, v: 1 }), l = join([k(1, 5), k(2, 6)], [k(2, 7), k(5, 8), { ...k(6, 9), h: 1 }, { ...k(7, -1) }, { t: 6 * Q + 1, o: 1, h: 1, l: 1, c: 1, v: 1 }], Q); assert.deepEqual(l.map((x) => [x.t / Q, x.c, x.v]), [[1, 5, 1], [2, 7, 1], [3, 7, 0], [4, 7, 0], [5, 8, 1]]); assert.equal(join(l, [], Q, 2 * Q).length, 3);
+});
+test("POLIS and ATLAS on the site: poured one into the other at each new price, never sold for dollars, and a day of darkness changes nothing", async () => {
+  const { pour } = await import("../core/flow.mjs"), H = 144e5, C = Array.from({ length: 1500 }, (_, i) => { const c = 80 * Math.exp(0.45 * Math.sin(i / 60)); return { t: Date.UTC(2026, 0, 1) + i * H - 9e5, o: c, h: c, l: c, c, v: 0.0001 * Math.exp(-i / 700) }; }), end = (i) => C[i].t + 9e5, game = { config: { ...DEFAULTS, mode: "auto", symbol: "POLISATLAS", running: true, atlas: 1e5, polis: 0, cash: true }, coins: ["POLISATLAS"], now: end(900) - 1 };
+  let a = game; for (let i = 900; i < 1400; i += 1) a = plain(pour(a, C.slice(0, i + 1), end(i) + 5000).saved); const b = plain(pour(game, C.slice(0, 1400), end(1399) + 5000)).saved; assert.deepEqual(a.couple, b.couple); assert.ok(a.couple.swaps > 5, "it has not moved: " + a.couple.swaps); assert.equal(a.couple.usd, 0); assert.ok(a.couple.deals.every((d) => d.kind === "buy" || d.kind === "sell")); assert.equal(pour(a, C.slice(0, 1400), end(1399) + 9e6).lived, 0);
+  const all = shiftAll({ ...start(), config: { ...start().config, running: false }, flowOn: true, flow: game }, () => null, () => C.slice(0, 1000), end(999) + 1); assert.equal(all.lived, 100); assert.equal(all.saved.flowOn, true); assert.equal(all.saved.config.running, false);
 });
