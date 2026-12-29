@@ -1,7 +1,7 @@
 import { Purse } from "./purse.mjs";
 import { BASE } from "./history.mjs";
 import { MANY } from "./engine.mjs";
-import { Couple, WAYS, compare, knowledge, linesOf, live, runsOf } from "./couple.mjs";
+import { Couple, WAYS, compare, daysOf, knowledge, linesOf, live, runsOf, shareOf } from "./couple.mjs";
 import { isPair, isSymbol } from "./pair.mjs";
 import { Replay, prepare } from "./replay.mjs";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DAY = 864e5;
@@ -47,6 +47,8 @@ export class Offline {
   contest(day) { if (!this.couple) throw Error("Это для пары POLIS/ATLAS"); const d = this.source(), t = Math.max(this.first(), Date.parse(day + "T00:00:00Z") || 0); d.knows ||= knowledge(d.candles); this.table = { from: t, atlas: this.purse.c.atlas, polis: this.purse.c.polis, step: this.purse.c.step, shape: this.purse.c.shape, sense: this.purse.c.sense, thin: this.purse.c.thin, away: this.purse.c.away, rules: JSON.stringify([this.purse.c.mark, this.purse.c.take, this.purse.c.give, this.purse.c.spit, this.purse.c.jump, this.purse.c.fee, this.purse.c.line, this.purse.c.low, this.purse.c.high, this.purse.c.swap, this.purse.c.when]), fee: this.purse.c.fee, list: compare(d.candles, d.knows, t, this.purse.c) }; }
   /** The prices at which the run would begin on the day that is chosen: so the sum is known in dollars before START. */
   get quote() { try { const C = this.source().candles; let lo = 0, hi = C.length - 1; while (lo < hi) { const m = lo + hi >> 1; if (C[m].t + BASE <= this.now) lo = m + 1; else hi = m; } const k = C[lo]; const z = C.at(-1); return { t: k.t + BASE, P: k.c * k.v, A: k.v, today: [z.c * z.v, z.v] }; } catch { return null; } }
+  /** What part of the tokens will be POLIS at the next price, by what is pressed now. */
+  get next() { try { const w = this.couple; if (!w?.begun) return null; const d = this.source(); d.knows ||= knowledge(d.candles); const i = Math.min(this.ci || 0, d.candles.length - 1), k = d.knows(d.candles[i].t + BASE, daysOf(this.purse.c.sense), i); return shareOf(k, JSON.parse(JSON.stringify(w.own)), this.purse.c); } catch { return null; } }
   get put() { const c = this.purse.c, q = this.quote; return q ? c.atlas * q.A + c.polis * q.P : 0; }
   get runs() { const d = this.source(); d.knows ||= knowledge(d.candles); const r = runsOf(d.knows, this.now), c = this.purse.c; if (c.take === "coins" && r.lines) r.lines.store = linesOf(r.lines.mid, c); return r; }
   get equity() { return this.couple ? this.couple.begun ? this.couple.total + this.couple.box : this.put : this.purse.equity(); }

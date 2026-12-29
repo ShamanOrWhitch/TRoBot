@@ -102,3 +102,8 @@ test("a coin of the basket is only looked at, a foreign one begins a new run wit
   const w = new Offline({ candles: () => [], info: () => ({ rules: null, funding: [] }), has: () => true }, { config: { funds: 100, symbol: "XRPUSDT", mode: "auto" }, coins: ["XRPUSDT", "ADAUSDT"], now: Date.UTC(2024, 0, 5) }, () => {}, () => {}), p = w.purse;
   w.pick("ADAUSDT", "2023-01-01"); assert.equal(w.purse, p); assert.equal(p.c.symbol, "ADAUSDT"); assert.equal(w.now, Date.UTC(2024, 0, 5)); w.pick("SOLUSDT", "2023-01-01"); assert.deepEqual(w.purse.coins, ["SOLUSDT"]); assert.equal(w.now, Date.UTC(2023, 0, 1));
 });
+test("what is pressed is said and done: by the trend, or at once when the owner asks to be listened to", async () => {
+  const { shareOf } = await import("../core/couple.mjs"), grows = { day: 110, slow: 100 }, falls = { day: 90, slow: 100 }, own = {}, up = { mode: "up" }, down = { mode: "down" };
+  assert.equal(shareOf(grows, own, up), 1); assert.equal(shareOf(grows, own, down), 0.5, "against the trend: half and half"); assert.equal(shareOf(falls, own, down), 0);
+  const now = { ...down, bold: true }, o = {}; assert.equal(shareOf(grows, o, up), 1); assert.equal(shareOf(grows, o, now), 0, "listened to at once"); assert.equal(shareOf(grows, o, now), 0, "and it stays"); assert.equal(shareOf(falls, o, now), 0); assert.equal(shareOf(grows, o, now), 0.5, "the trend had agreed and has turned: the way goes on by itself"); assert.equal(shareOf(falls, o, { mode: "up", bold: true }), 1, "pressed back: at once again");
+});

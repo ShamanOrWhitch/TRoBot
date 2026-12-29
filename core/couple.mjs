@@ -22,6 +22,7 @@ export const paid = (sum, thin = false, cost = COUPLE.cost) => thin ? Math.max(0
    price must leave the middle of all the years; there all goes into the one left behind, until the middle. */
 export const LIMIT = 1.3;
 export function atLimit(price, mid, s) { if (!price || !mid) return s.side || 0; if (price >= mid * LIMIT) s.side = -1; else if (price <= mid / LIMIT) s.side = 1; else if (s.side > 0 && price >= mid || s.side < 0 && price <= mid) s.side = 0; return s.side || 0; }
+function bold(k, s, c, side) { if (!c?.bold) { s.said = 0; return false; } if (s.said !== side && s.agreed !== side) { s.said = side; s.agreed = 0; } if (s.said === side && k.slow && (side > 0 ? k.day > k.slow * 1.02 : k.day < k.slow * 0.98)) { s.said = 0; s.agreed = side; s.side = 1; } return s.said === side; }
 export const WAYS = {
   // null: nothing is changed.
   hold: () => null, limit: (k, s) => 0.5 + 0.5 * atLimit(k.day, k.mid, s),
@@ -34,8 +35,10 @@ export const WAYS = {
   // The small swings: the middle of the last forty days, five lines to each side, there and back.
   swing: (k, s, c) => { if (!k.close) return 0.5; const x = Math.log(k.ratio / k.close) / Math.log(1 + c.step); if (Math.abs(x - (s.level || 0)) >= 1) s.level = Math.max(-5, Math.min(5, Math.trunc(x))); return 0.5 - 0.1 * (s.level || 0); },
   // POLIS grows against ATLAS: all in POLIS. It falls: all in ATLAS.
-  up: (k, s) => { if (k.slow) s.side = k.day > k.slow * 1.02 ? 1 : k.day < k.slow * 0.98 ? 0 : s.side || 0; return s.side ? 1 : 0.5; },
-  down: (k, s) => { if (k.slow) s.side = k.day < k.slow * 0.98 ? 1 : k.day > k.slow * 1.02 ? 0 : s.side || 0; return s.side ? 0 : 0.5; },
+  /* bold: the owner has said it, and it is done at the next price, all of it, without waiting for the trend to agree ("POLIS grows, and today I have
+     understood that the way of ATLAS is up; I press, and what then?"). When the trend has agreed, the way goes on by itself. */
+  up: (k, s, c) => { if (bold(k, s, c, 1)) return 1; if (k.slow) s.side = k.day > k.slow * 1.02 ? 1 : k.day < k.slow * 0.98 ? 0 : s.side || 0; return s.side ? 1 : 0.5; },
+  down: (k, s, c) => { if (bold(k, s, c, -1)) return 0; if (k.slow) s.side = k.day < k.slow * 0.98 ? 1 : k.day > k.slow * 1.02 ? 0 : s.side || 0; return s.side ? 0 : 0.5; },
   contra: (k, s) => { if (k.rsi !== null) { if (k.rsi > 70) s.side = -1; else if (k.rsi < 30) s.side = 1; else if (s.side > 0 && k.rsi >= 50 || s.side < 0 && k.rsi <= 50) s.side = 0; } return 0.5 + 0.5 * (s.side || 0); },
   break: (k, s) => { if (k.high) { if (k.day > k.high) s.side = 1; else if (k.day < k.low) s.side = -1; else if (s.side > 0 && k.day < k.floor || s.side < 0 && k.day > k.roof) s.side = 0; } return 0.5 + 0.5 * (s.side || 0); },
   // A figure on the days of the pair: twenty days with it.
