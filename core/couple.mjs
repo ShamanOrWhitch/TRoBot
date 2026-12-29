@@ -22,7 +22,8 @@ export const paid = (sum, thin = false, cost = COUPLE.cost) => thin ? Math.max(0
    price must leave the middle of all the years; there all goes into the one left behind, until the middle. */
 export const LIMIT = 1.3;
 export function atLimit(price, mid, s) { if (!price || !mid) return s.side || 0; if (price >= mid * LIMIT) s.side = -1; else if (price <= mid / LIMIT) s.side = 1; else if (s.side > 0 && price >= mid || s.side < 0 && price <= mid) s.side = 0; return s.side || 0; }
-function bold(k, s, c, side) { if (!c?.bold) { s.said = 0; return false; } if (s.said !== side && s.agreed !== side) { s.said = side; s.agreed = 0; } if (s.said === side && k.slow && (side > 0 ? k.day > k.slow * 1.02 : k.day < k.slow * 0.98)) { s.said = 0; s.agreed = side; s.side = 1; } return s.said === side; }
+// boldAt: the real robot lives the past through anew each time, and what is said today must not be heard in the days before.
+function bold(k, s, c, side) { if (!c?.bold || c.boldAt && k.n < Math.floor(c.boldAt / 864e5) - 1) { s.said = 0; return false; } if (s.said !== side && s.agreed !== side) { s.said = side; s.agreed = 0; } if (s.said === side && k.slow && (side > 0 ? k.day > k.slow * 1.02 : k.day < k.slow * 0.98)) { s.said = 0; s.agreed = side; s.side = 1; } return s.said === side; }
 export const WAYS = {
   // null: nothing is changed.
   hold: () => null, limit: (k, s) => 0.5 + 0.5 * atLimit(k.day, k.mid, s),

@@ -50,6 +50,8 @@ export class Cabinet {
   wayOf(o) {
     const base = { mode: "auto", step: 0.1, shape: "edge", sense: 0.75, away: 1, cash: false, ...this.config }, c = { ...base }; for (const k of ["mode", "step", "shape"]) if (o[k] !== undefined) c[k] = o[k];
     if (!Object.hasOwn(WAYS, c.mode)) throw Error("Такой стратегии нет"); if (!STEPS.includes(c.step)) throw Error("Шаг бывает 1, 2, 3, 5 или 10%"); if (!["edge", "even"].includes(c.shape)) throw Error("Такой раскладки нет");
+    // Listened to at once: from the minute it was pressed, or the other coin was named.
+    if (o.bold !== undefined) { if (o.bold === true) c.bold = true; else { delete c.bold; delete c.boldAt; } } if (c.bold && (!this.config?.bold || this.config.mode !== c.mode || !c.boldAt)) c.boldAt = this.now();
     // An empty field gives it back to the Trobot.
     if (o.least !== undefined) { if (!o.least) delete c.least; else if (!PARTS.includes(o.least)) throw Error("Наименьший обмен бывает 1, 2, 4 или 8%"); else c.least = o.least; }
     if (o.mid !== undefined) { if (!o.mid) delete c.mid; else if (!(o.mid >= 20 && o.mid <= 400)) throw Error("Середина бывает от 20 до 400 ATLAS за POLIS"); else c.mid = o.mid; }

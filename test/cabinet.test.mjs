@@ -41,3 +41,8 @@ test("the settings moved by hand: tried without being set, an own middle moves t
   c.way({ mid: 80, least: 0.02, shape: "even" }); assert.deepEqual([c.config.mid, c.config.least, c.config.shape, c.config.mode], [80, 0.02, "even", "auto"]); c.way({ mid: null, least: null }); assert.equal("mid" in c.config || "least" in c.config, false);
   for (const bad of [{ mid: 5 }, { mid: "x" }, { least: 0.5 }, { step: 0.07 }, { shape: "round" }, { mode: "constructor" }]) assert.throws(() => c.way(bad));
 });
+test("listened to at once: the real robot too puts all into the coin that was named today, whatever the days before said", () => {
+  let now = NOW; const grows = C.map((x, i) => i > 3800 ? { ...x, c: 80 * 1.002 ** (i - 3800) } : x), K = knowledge(grows), r = grows.at(-1).c, c = new Cabinet({ file: join(mkdtempSync(join(tmpdir(), "trobot-")), "c.json"), candles: () => grows, now: () => now }), parts = () => aim(grows, K, now, r, c.config).parts;
+  c.way({ mode: "up" }); assert.deepEqual(parts(), [1, 0, 0]); c.way({ mode: "down" }); assert.deepEqual(parts(), [0.5, 0.5, 0], "against the trend: half and half"); c.way({ mode: "down", bold: true }); assert.deepEqual(parts(), [0, 1, 0]); const at = c.config.boldAt; now += 5000; c.way({ step: 0.05 }); assert.equal(c.config.boldAt, at, "another setting is not another word"); assert.deepEqual(parts(), [0, 1, 0]);
+  c.way({ mode: "up", bold: true }); assert.equal(c.config.boldAt, now); assert.deepEqual(parts(), [1, 0, 0]); c.way({ bold: false }); assert.equal(c.config.boldAt, undefined);
+});

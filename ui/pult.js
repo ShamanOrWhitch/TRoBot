@@ -4,7 +4,7 @@
    the sites named here, only after the owner has pressed "let in" in this very window, only the deeds of the list: the spare
    key, the address of home, the limits and the exchanges by hand are not among them. */
 (() => {
-const SITES = ["https://walkingyog.com", "https://bcm4staratlas.onrender.com"], DEEDS = { look: [], "robot-start": [], "robot-stop": [], "robot-try": [], "robot-back": [], "robot-out": ["sums"], "robot-fund": ["sums"], "robot-funded": ["signature"], "cabinet-way": ["mode", "step", "shape", "least", "mid", "canal", "bars"], "cabinet-try": ["mode", "step", "shape", "least", "mid", "canal", "bars"], "cabinet-best": [] };
+const SITES = ["https://walkingyog.com", "https://bcm4staratlas.onrender.com"], DEEDS = { look: [], "robot-start": [], "robot-stop": [], "robot-try": [], "robot-back": [], "robot-out": ["sums"], "robot-fund": ["sums"], "robot-funded": ["signature"], "cabinet-way": ["mode", "step", "shape", "least", "mid", "canal", "bars", "bold"], "cabinet-try": ["mode", "step", "shape", "least", "mid", "canal", "bars", "bold"], "cabinet-best": [] };
 const $ = (id) => document.getElementById(id), token = document.querySelector('meta[name="trobot"]').content, site = window.opener; let from = null, seen = 0;
 const allowed = () => { try { return JSON.parse(localStorage.getItem("trobot-sites")) || []; } catch { return []; } }, who = () => { try { return sessionStorage.getItem("trobot-who") || localStorage.getItem("trobot-who") || ""; } catch { return ""; } };
 function face(say, text, { yes = false, no = false, door = false } = {}) { $("pultSay").textContent = say; $("pultText").textContent = text; $("pultYes").hidden = !yes; $("pultNo").hidden = !no; $("pultDoor").hidden = !door; }
