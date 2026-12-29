@@ -10,7 +10,7 @@ import { BASE, History, gather } from "./core/history.mjs";
 import { Account, Real, recognise } from "./core/live.mjs";
 import { Offline, clamp } from "./core/offline.mjs";
 import { Online } from "./core/online.mjs";
-import { SCALE, TRADED, cleanConfig, counted, framed, levelsOf, piece, steps, wayOut } from "./core/engine.mjs"; import { again, atr, greater, marks } from "./core/indicators.mjs";
+import { SCALE, TRADED, cleanConfig, compass, counted, framed, levelsOf, piece, steps, wayOut } from "./core/engine.mjs"; import { again, atr, greater, marks } from "./core/indicators.mjs";
 import { nameOf, read } from "./core/figures.mjs";
 import { ODDS } from "./core/odds.mjs";
 import { Collector, POOLS } from "./core/collector.mjs";
@@ -151,19 +151,21 @@ function seen(list, tf, whole) { const done = whole ? list : list.filter((k) => 
 /* The levels the bot counts by, at this moment, and where its goal and stops lie or would lie: they are drawn even before START. */
 function signs(w, symbol, list, days) {
   const c = w.draft ? cleanConfig(w.purse.c, w.draft) : w.purse.c, l = isPair(symbol) ? [] : list.slice(-300), a4 = l.length && atr(l); if (!a4) return { marks: [], out: null };
-  const f = framed({ atr: a4, marks: marks(l), lows: l.slice(-30).map((k) => k.l), highs: l.slice(-30).map((k) => k.h), two: {} }, days.slice(-400), c.rule ? c.frame : 240) || { atr: a4, marks: [], lows: [], highs: [] }, e = w.purse.engines.get(symbol), b = e?.broker.qty ? e.broker : null, price = l.at(-1).c, up = b ? Math.sign(b.qty) : 1, from = b ? b.avg : price, a = b && c.frame === 240 && b.atr || f.atr;
+  const f = framed({ atr: a4, marks: marks(l), lows: l.slice(-30).map((k) => k.l), highs: l.slice(-30).map((k) => k.h), two: {} }, days, c.rule ? c.frame : 240) || { atr: a4, marks: [], lows: [], highs: [] }, e = w.purse.engines.get(symbol), b = e?.broker.qty ? e.broker : null, price = l.at(-1).c, sky = compass(days.slice(-201), c.sense), falls = sky.mode === "down" || sky.mode === "wait" && sky.avg !== null && price < sky.avg, up = b ? Math.sign(b.qty) : c.mode === "down" || c.mode === "auto" && !c.longs ? -1 : c.mode === "up" || c.mode === "auto" && !c.shorts ? 1 : falls ? -1 : 1, from = b ? b.avg : price, a = b && c.frame === 240 && b.atr || f.atr;
   // A deal that stands keeps the goal and the stop it was taken with; only what is being turned on the page is counted anew.
   const own = b && !w.draft && b.aim?.rule ? b.aim : null, low = up > 0 ? f.lows : f.highs, n = Math.round(c.pull), way = own ? { goal: own.goal, level: own.level, stop: own.stop, ratio: own.ratio, up } : wayOut(c, f, b?.aim?.from ?? from, up, a, b?.aim?.base ?? null), start = b?.aim?.from ?? from, parts = Math.round(c.outof), done = b?.aim?.size ? Math.round((1 - Math.abs(b.qty) / b.aim.size) / (1 - (c.pull ? c.ride : 0)) * parts) : 0;
   return { marks: counted(levelsOf(c, f), from, up, a, SCALE[c.rule ? c.frame : 240].room), done: e?.deals || [], out: !c.rule ? null : { ...way, trail: own && c.pull ? own.trail ?? null : null, held: !!b, since: b ? b.since : null, waits: !b && c.running && !w.draft, avg: b ? b.avg : from, draft: !!w.draft, outs: way.goal === null ? [] : own ? b.orders.filter((q) => /^TP/.test(q.role)).map((q) => q.price).sort((p, q) => (p - q) * up) : steps(start, way.goal, parts).slice(done), least: (() => { const r = e?.rules || history.info(symbol)?.rules; return r ? piece(r, price) * price : null; })(), adds: c.mode !== "auto" || c.into < 2 || b?.aim?.sold ? [] : way.stop === null ? Array.from({ length: Math.round(c.into) - 1 }, (_, k) => (b?.aim?.first ?? from) * (1 - up * c.dip * (k + 1))) : steps(start, way.stop, Math.round(c.into)).slice(0, -1) } };
 }
 // Candles of any scale; weeks begin on Monday, months on the first day.
 const scaled = (list, tf) => tf > 1440 ? greater(gather(list, DAY, true), tf) : gather(list, tf * 60000, true);
+// The days of the whole archive up to this moment; they change once a day.
+function daysOf(w, symbol, all, lo) { const n = Math.floor(lo / 96), k = symbol + n + ":" + all.length; if (w.daysKey !== k) { w.daysKey = k; w.daysAll = gather(all.slice(0, lo), DAY); } return w.daysAll; }
 async function chart(place, tf) {
   const w = worlds[place], symbol = w.purse.c.symbol, out = (list, whole) => ({ symbol, tf, ...seen(list, tf, whole), candles: list.map((k) => [k.t, k.o, k.h, k.l, k.c, k.v]) });
   if (place !== "offline") return { ...signs(w, symbol, w.picture(symbol).candles || [], w.data.get(symbol)?.days || []), ...out(await keep([w.net, symbol, tf].join(), tf < 15 ? 1500 : 4000, () => w.api.candles(symbol, TF[tf], 700))) };
   if (tf < 15) throw Error("В истории свечи от 15 минут");
   const all = w.data.get(symbol + w.purse.c.tf)?.candles || []; let lo = 0, hi = all.length; while (lo < hi) { const m = lo + hi >> 1; if (all[m].t + BASE <= w.now) lo = m + 1; else hi = m; }
-  const part = all.slice(Math.max(0, lo - 700 * tf / 15), lo); return { ...out(scaled(isPair(symbol) ? drawn(part) : part, tf).slice(-700), true), ...signs(w, symbol, isPair(symbol) ? [] : gather(all.slice(Math.max(0, lo - 300 * w.purse.c.tf / 15), lo), w.purse.c.tf * 60000), isPair(symbol) ? [] : gather(all.slice(Math.max(0, lo - 400 * 96), lo), DAY)), ...(isPair(symbol) ? { track: trackOf(), ...w.runs, dollars: [(k) => k.c * k.v, (k) => k.v].map((price) => scaled(drawn(part.map((k) => { const c = price(k); return { t: k.t, o: c, h: c, l: c, c }; })), tf).slice(-700).map((k) => [k.t, k.o, k.h, k.l, k.c])) } : {}) };
+  const part = all.slice(Math.max(0, lo - 700 * tf / 15), lo); return { ...out(scaled(isPair(symbol) ? drawn(part) : part, tf).slice(-700), true), ...signs(w, symbol, isPair(symbol) ? [] : gather(all.slice(Math.max(0, lo - 300 * w.purse.c.tf / 15), lo), w.purse.c.tf * 60000), isPair(symbol) ? [] : daysOf(w, symbol, all, lo)), ...(isPair(symbol) ? { track: trackOf(), ...w.runs, dollars: [(k) => k.c * k.v, (k) => k.v].map((price) => scaled(drawn(part.map((k) => { const c = price(k); return { t: k.t, o: c, h: c, l: c, c }; })), tf).slice(-700).map((k) => [k.t, k.o, k.h, k.l, k.c])) } : {}) };
 }
 async function flow(place) {
   const w = worlds[place], symbol = w.purse.c.symbol; if (place === "offline") throw Error("В истории стакана нет");

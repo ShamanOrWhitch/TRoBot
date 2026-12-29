@@ -1,4 +1,4 @@
-import test from "node:test"; import assert from "node:assert/strict"; import { DEFAULTS, Engine, cleanConfig, compass, plan, wayOut } from "../core/engine.mjs"; import { again, greater, marks } from "../core/indicators.mjs"; import { PaperBroker } from "../core/paper.mjs";
+import test from "node:test"; import assert from "node:assert/strict"; import { DEFAULTS, Engine, cleanConfig, compass, counted, plan, wayOut } from "../core/engine.mjs"; import { again, greater, marks } from "../core/indicators.mjs"; import { PaperBroker } from "../core/paper.mjs";
 /* The owner, 29.12.2026: "very short stops, and they cannot be switched off". They were the average of the days crossed by one percent. */
 const days = (last) => [...Array.from({ length: 60 }, (_, i) => ({ c: 100 + (i % 2) })), { c: last }];
 test("how far beyond the average the day must close is the owner's to say; the way in stays the same", () => {
@@ -31,7 +31,7 @@ test("the stop is drawn after the price only when it already keeps a profit, and
 /* "По правилам 1 к 3… можно набираться по чуть-чуть и по чуть-чуть сливать… остальное везёт на стопе… докупай, усредняй." */
 const LOOK = { atr: 2, ma: 100, cmo: 0, rsi: 50, regime: { kind: "range", lean: 0 }, levels: [], marks: [{ price: 90 }, { price: 140 }] }, MARKET = { price: 100, tick: 0.01, qtyStep: 0.001, minWorth: 5, bids: [], asks: [] };
 test("one to three: the goal stands three times as far as the first stop, on either side", () => {
-  const c = cleanConfig(DEFAULTS, { rule: true, frame: 240, goals: 3 }), up = wayOut(c, LOOK, 100, 1, 2), down = wayOut(c, LOOK, 100, -1, 2); assert.deepEqual([up.stop, up.goal, up.ratio], [89, 133, 3]); assert.equal(down.stop, 141); assert.equal(down.goal, 100 - 41 * 3);
+  const c = cleanConfig(DEFAULTS, { rule: true, frame: 240, goals: 3 }), up = wayOut(c, LOOK, 100, 1, 2), down = wayOut(c, LOOK, 100, -1, 2); assert.deepEqual([up.stop, up.goal, up.ratio], [89, 133, 3]); assert.equal(down.stop, 141); assert.equal(down.goal, null, "a price below nothing"); assert.equal(wayOut({ ...c, goals: 2 }, LOOK, 100, -1, 2).goal, 18);
 });
 test("in parts and out in parts: after the first part is sold the stop stands at the entry; a share rides on", () => {
   const c = cleanConfig(DEFAULTS, { mode: "auto", rule: true, frame: 240, goals: 3, outof: 3, into: 3, funds: 300, pull: 4 }), aim = { rule: "x", from: 100, first: 100, trail: null, plan: 3, parts: 3, size: 1, ...wayOut(c, LOOK, 100, 1, 2) }, go = (more, price = 100, cc = c) => plan(cc, "up", LOOK, { qty: 1, avg: 100, tag: "auto", atr: 2, best: 100, ...more, aim: { ...aim, ...more.aim } }, { ...MARKET, price }), by = (l) => Object.fromEntries(l.map((o) => [o.role, [o.price, o.qty]]));
@@ -54,4 +54,12 @@ test("the goal stands where it was set at the entry, whatever the price and the 
   go(120, [110]); const o = e.broker.orders.find((x) => x.role === "A+"); e.broker.fill(o, 120, o.qty, true, now); e.broker.cancel(); const first = go(121, [110]); assert.deepEqual(first, [153, 109]);
   for (const [p, m] of [[130, [110, 125]], [145, [128, 140]], [126, [100, 118]]]) assert.deepEqual(go(p, m), first, "it has moved at " + p); e.configure({ goals: 2 }); assert.deepEqual(go(127, [118]), [147, 109].map((x, i) => i ? go(127, [118])[1] : go(127, [118])[0]), "a change by the owner counts"); 
   const tp = e.broker.orders.find((x) => x.role === "TP"); e.broker.fill(tp, tp.price, tp.qty, false, now); e.broker.cancel(); go(tp.price, [110]); assert.equal(e.deals.length, 1); const d = e.deals[0]; assert.deepEqual([d.avg, d.role, d.parts, d.profit > 0], [120, "TP", 1, true]); assert.equal(d.goal, tp.price);
+});
+/* The owner, 29.12.2026: "ты всё время играешь вверх, а игра идёт чаще вниз… нет простройки графика по уровням также вниз." */
+test("down is played and counted as up is: by one side only when it is told so, and the levels are numbered on the way of the deal", () => {
+  const s = { ...LOOK, marks: [60, 75, 90, 112, 125].map((price) => ({ price })) }, base = { mode: "auto", rule: true, frame: 240, goals: 2, by: "level", funds: 300, outof: 1 }, go = (c, mode) => plan({ ...cleanConfig(DEFAULTS, { ...base, ...c }), share: 1 }, mode, s, { qty: 0 }, MARKET).map((o) => o.role);
+  assert.deepEqual(go({}, "down"), ["A-"]); assert.deepEqual(go({}, "up"), ["A+"]); assert.deepEqual(go({ longs: false }, "up"), []); assert.deepEqual(go({ longs: false }, "down"), ["A-"]); assert.deepEqual(go({ shorts: false }, "down"), []);
+  const w = wayOut(cleanConfig(DEFAULTS, base), s, 100, -1, 2); assert.deepEqual([w.goal, w.level, w.stop], [75.2, 112, 113], "the second level below, the first stop above"); assert.deepEqual(counted(s.marks, 100, -1, 2).map((x) => x.n), [3, 2, 1, -1, -2]);
+  const l = plan(cleanConfig(DEFAULTS, base), "down", s, { qty: -1, avg: 100, tag: "auto", atr: 2, best: 100 }, MARKET); assert.deepEqual(l.map((o) => [o.role, o.side, o.price]), [["TP", "Buy", 75.2], ["SL", "Buy", 113]]);
+  const c = cleanConfig(DEFAULTS, { longs: false, shorts: false }); assert.equal(c.longs, true, "it may do nothing at all"); assert.equal(wayOut(cleanConfig(DEFAULTS, { rule: true, frame: 240, goals: 6 }), { ...LOOK, marks: [{ price: 130 }] }, 100, -1, 2).goal, null, "a goal below nothing");
 });

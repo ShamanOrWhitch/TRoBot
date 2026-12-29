@@ -7,7 +7,7 @@ import { Bybit } from "../core/bybit.mjs";
 import { BASE, gather } from "../core/history.mjs";
 import { Offline, clamp } from "../core/offline.mjs";
 import { Online } from "../core/online.mjs";
-import { SCALE, TRADED, cleanConfig, counted, framed, levelsOf, piece, steps, wayOut } from "../core/engine.mjs";
+import { SCALE, TRADED, cleanConfig, compass, counted, framed, levelsOf, piece, steps, wayOut } from "../core/engine.mjs";
 import { atr, greater, marks } from "../core/indicators.mjs";
 import { nameOf, read } from "../core/figures.mjs";
 import { ODDS } from "../core/odds.mjs";

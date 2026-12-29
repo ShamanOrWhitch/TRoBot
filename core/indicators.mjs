@@ -93,6 +93,12 @@ export function marks(candles, most = 12) {
   }
   return out.sort((x, y) => x.price - y.price);
 }
+/* At a new low the last year has nothing below the price, and yet the coin has been there before: the next levels are taken from as far back as
+   the days go, four on each side of what is known already. */
+export function deeper(list, days, price) {
+  const a = days.length > 60 && atr(days); if (!a) return list; const low = Math.min(price, ...list.map((x) => x.price)), high = Math.max(price, ...list.map((x) => x.price)), old = marks(days, 40);
+  return [...old.filter((x) => x.price < low - Math.max(a, low * 0.05)).slice(-4), ...list, ...old.filter((x) => x.price > high + Math.max(a, high * 0.05)).slice(0, 4)];
+}
 export function touches(candles, high) {
   const a = atr(candles); if (!a) return null;
   const points = swings(candles, a * 1.5).filter((s) => s.high === high), last = candles.at(-1).c;

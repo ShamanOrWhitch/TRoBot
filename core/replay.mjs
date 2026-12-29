@@ -33,7 +33,7 @@ export class Replay {
     this.b = upTo(x.bars, x.ms, now, this.b); this.d = upTo(x.days, DAY, now, this.d);
     if (this.b > 60 && (filled || ["knife", "buyer"].includes(e.c.mode) || ["knife", "buyer"].includes(e.broker.tag) || x.bars[this.b - 1].t + x.ms === now)) {
       const s = x.sig[this.b - 1] ||= signals(x.bars.slice(Math.max(0, this.b - 300), this.b));
-      if (x.wayAt !== this.d) { x.way = x.days.slice(Math.max(0, this.d - 400), this.d); x.wayAt = this.d; }
+      if (x.wayAt !== this.d) { x.way = x.days.slice(Math.max(0, this.d - 1600), this.d); x.wayAt = this.d; }
       const none = { b: [], a: [] }; e.decide(e.c.mode === "figure" ? { ...s, seen: seenAt(x, this.b - 1) } : isPair(e.c.symbol) ? { ...s, usual: (x.mids ||= middles(x.days.map((k) => k.c)))[this.d - 1] || null } : e.c.mode === "buyer" ? { ...s, buyer: buyerAt(x.candles, this.i) } : s, x.way, k.c, none, none, this.rules, now, 0, x.bars[this.b - 1].t);
     } else e.broker.watch(k.c, e.broker.atr);
     this.i += 1;

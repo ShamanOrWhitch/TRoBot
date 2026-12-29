@@ -1,4 +1,4 @@
-import { again, atr, cmo, greater, marks, regime, rsi, second, sma, swings, touches } from "./indicators.mjs";
+import { again, atr, cmo, deeper, greater, marks, regime, rsi, second, sma, swings, touches } from "./indicators.mjs";
 import { read } from "./figures.mjs";
 import { isPair, isSymbol } from "./pair.mjs";
 import { WIDE, levelAt, shareAt, usualOf } from "./wide.mjs";
@@ -32,8 +32,8 @@ export const PRESETS = {
   hold: { goal: 0, stop: 0, trail: 0 },
   knife: { goal: 0, stop: 0, trail: 0 }, buyer: { goal: 0, stop: 0, trail: 0 }, wide: { goal: 0, stop: 0, trail: 0 }, limit: { goal: 0, stop: 0, trail: 0 }, swing: { goal: 0, stop: 0, trail: 0 }
 };
-export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "limit", mode: "auto", turn: "even", sense: 0.8, shorts: true, tf: 240, levels: "both",
-  // sense: how fast the autopilot is, see compass(); shorts: may it sell in a falling market.
+export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "limit", mode: "auto", turn: "even", sense: 0.8, longs: true, shorts: true, tf: 240, levels: "both",
+  // sense: how fast the autopilot is, see compass(); longs, shorts: may it buy in a rising market, may it sell in a falling one.
   // min, max: the prices the bot works between; empty: `reach` ATR to each side of the price.
   min: null, max: null, reach: 5, factor: 15, before: 2, kind: "owner", maxLoss: 0.5,
   // lever: how many times more than the money may be in work; grow: what is earned works too; save: the part of a new
@@ -88,7 +88,7 @@ export function cleanConfig(old, patch) {
   const c = { ...DEFAULTS, ...old };
   for (const k of Object.keys(c)) if (!(k in DEFAULTS)) delete c[k];
   for (const [k, v] of Object.entries(patch || {})) {
-    if (k === "running" || k === "own" || k === "shorts" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap" || k === "patient" || k === "nostop" || k === "rule" || k === "along") c[k] = v === true;
+    if (k === "running" || k === "own" || k === "shorts" || k === "longs" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap" || k === "patient" || k === "nostop" || k === "rule" || k === "along") c[k] = v === true;
     else if (k === "frame") { if ([240, 1440, 10080].includes(Number(v))) c.frame = Number(v); }
     else if (k === "mine") { if (v && typeof v === "object") c.mine = Object.fromEntries(Object.entries(v).filter(([s, l]) => isSymbol(s) && Array.isArray(l)).map(([s, l]) => [s, [...new Set(l.map(Number).filter((x) => x > 0 && Number.isFinite(x)))].sort((x, y) => x - y).slice(0, 20)]).filter(([, l]) => l.length).slice(0, 40)); }
     else if (WORDS[k]) { if (WORDS[k].includes(v)) c[k] = v; }
@@ -100,6 +100,7 @@ export function cleanConfig(old, patch) {
   if (!(c.atlas + c.polis > 0)) throw Error("Введи, сколько ATLAS или POLIS");
   if ((c.mode === "limit" || c.mode === "swing") && !isPair(c.symbol)) c.mode = "auto";   // only the pair always comes back to its middle
   if (!(c.low < c.high)) throw Error("Нижняя линия должна быть меньше верхней");
+  if (!c.longs && !c.shorts) c.longs = true;
   if (!c.iso) c.lever = Math.min(10, c.lever);
   if (c.min && c.max && c.min >= c.max) throw Error("Нижняя граница должна быть меньше верхней");
   return c;
@@ -113,8 +114,8 @@ export function signals(candles) {
    may stand, pad: how far behind its level, both in the reaches of such a candle. */
 export const SCALE = { 240: { room: 1.5, pad: 0.5 }, 1440: { room: 0.7, pad: 0.3 }, 10080: { room: 0.45, pad: 0.2 } };
 export function framed(s, days, frame) {
-  if (frame !== 1440 && frame !== 10080) return { atr: s.atr, marks: s.marks, lows: s.lows, highs: s.highs, two: s.two, ...SCALE[240] };
-  const l = frame === 1440 ? days : greater(days, frame).slice(0, -1), a = l.length > 15 && atr(l); if (!a) return null; return { atr: a, marks: marks(l), lows: l.slice(-30).map((k) => k.l), highs: l.slice(-30).map((k) => k.h), two: { up: again(l, 1), down: again(l, -1) }, ...SCALE[frame] };
+  if (frame !== 1440 && frame !== 10080) return { atr: s.atr, marks: deeper(s.marks, days, days.at(-1)?.c), lows: s.lows, highs: s.highs, two: s.two, ...SCALE[240] };
+  const last = days.slice(-400), l = frame === 1440 ? last : greater(last, frame).slice(0, -1), a = l.length > 15 && atr(l); if (!a) return null; return { atr: a, marks: deeper(marks(l), days, l.at(-1).c), lows: l.slice(-30).map((k) => k.l), highs: l.slice(-30).map((k) => k.h), two: { up: again(l, 1), down: again(l, -1) }, ...SCALE[frame] };
 }
 // Prices where the market has turned before, near ones put together. They stand in for walls where there is no book.
 export function chartLevels(candles) {
@@ -165,7 +166,9 @@ export function counted(list, avg, up, a, room = 1.5) { const on = list.filter((
 // base: the two bottoms the deal was taken at; its first stop lies behind them.
 export function wayOut(c, s, avg, up, a, base = null) {
   const { room, pad } = SCALE[c.frame] || SCALE[240], l = counted(levelsOf(c, s), avg, up, a, room), at = (n) => l.find((x) => x.n === n)?.price ?? null, last = Math.min(0, ...l.map((x) => x.n)), level = !c.under ? null : base !== null && c.under === 1 ? base : last ? at(Math.max(last, -Math.round(c.under))) : null;
-  const stop = !c.under ? null : level === null ? Math.max(avg * 0.02, avg - up * a * (room + pad) * 2) : level - up * a * pad, risk = stop === null ? avg * c.dip : Math.abs(avg - stop), goal = !c.goals ? null : c.by === "level" ? at(Math.round(c.goals)) : avg + up * risk * c.goals;
+  const stop = !c.under ? null : level === null ? Math.max(avg * 0.02, avg - up * a * (room + pad) * 2) : level - up * a * pad, risk = stop === null ? avg * c.dip : Math.abs(avg - stop); let goal = !c.goals ? null : c.by === "level" ? at(Math.round(c.goals)) : avg + up * risk * c.goals;
+  // Down there is an end: nothing falls below a twentieth of its price in one deal, so there is no goal there.
+  if (goal !== null && goal < avg * 0.05) goal = null;
   return { goal: goal === null ? null : c.by === "level" ? goal - up * a * 0.1 : goal, level, stop, ratio: goal === null || !risk ? null : Math.abs(goal - avg) / risk, up };
 }
 // So many prices on the way from one to the other, the last one is the end itself; and how many parts so much money can be cut into.
@@ -185,7 +188,7 @@ export function plan(c, mode, s, pos, m) {
   // The autopilot goes in and out with one order, its money measured by the coin.
   if (c.mode === "auto" && !held) {
     // The second bottom is taken at once, wherever the average is; the same one is never taken twice.
-    const early = c.rule && c.enter === "bottom", two = early && [s.two?.up, 1] || [null, 0], other = early && c.shorts ? [s.two?.down, -1] : [null, 0], sign = [two, other].find(([x, k]) => x && x.t !== pos.took && (!c.along || mode === (k > 0 ? "up" : "down"))), side = early ? sign?.[1] || 0 : mode === "up" ? 1 : mode === "down" && c.shorts ? -1 : 0; let qty = side && qtyFor(Math.min(c.funds * c.share, m.room ?? Infinity), m.price);
+    const early = c.rule && c.enter === "bottom", two = early && c.longs ? [s.two?.up, 1] : [null, 0], other = early && c.shorts ? [s.two?.down, -1] : [null, 0], sign = [two, other].find(([x, k]) => x && x.t !== pos.took && (!c.along || mode === (k > 0 ? "up" : "down"))), side = early ? sign?.[1] || 0 : mode === "up" ? (c.longs ? 1 : 0) : mode === "down" && c.shorts ? -1 : 0; let qty = side && qtyFor(Math.min(c.funds * c.share, m.room ?? Infinity), m.price);
     // After losses the careful part falls under what the exchange takes. Then it is the smallest order, not a silent wait.
     if (side && qty * m.price < m.minWorth) { qty = roundTo(m.minWorth / m.price, m.qtyStep, Math.ceil); if (qty * m.price > Math.min(c.funds, m.room ?? Infinity)) qty = 0; }
     const parts = side && c.rule ? cut(c.into, qty, m, m.price) : 1, plan = qty; if (parts > 1) qty = qtyFor(qty * m.price / parts, m.price);
@@ -360,7 +363,7 @@ export class Engine {
     b.watch(price, s.atr); const strict = this.strict?.(), iso = c.iso && !strict && !spot && mode !== "wide", limit = mode === "wide" || spot || iso ? 0 : strict || mode !== "hold" ? c.maxLoss : c.lever > 1 ? 0.9 : 0; b.limit = limit; if (!b.qty) b.iso = iso ? { lever: c.lever, paid: 0 } : null; b.toll = rules.toll || 0;
     /* The way out of the owner is fixed at the entry and changes only when he changes it; the stop is drawn after the price and never back.
        After it the autopilot does not run in again at once: the price must leave the best of that deal behind, or the days must turn. */
-    if (c.rule) { if (c.frame !== 240 || c.tf !== 240) { const key = c.frame + ":" + c.symbol; if (this.frameOf !== way || this.frameKey !== key) { this.framed = framed(s, way || [], c.frame); this.frameOf = way; this.frameKey = key; } } const f = c.frame === 240 ? null : this.framed; if (f) s = { ...s, marks: f.marks, lows: f.lows, highs: f.highs, two: f.two, reach: f.atr }; }
+    if (c.rule) { { const key = c.frame + ":" + c.symbol; if (this.frameOf !== way || this.frameKey !== key) { this.framed = framed(s, way || [], c.frame); this.frameOf = way; this.frameKey = key; } } const f = this.framed; if (f && c.frame === 240) s = { ...s, marks: deeper(s.marks || [], way || [], price) }; else if (f) s = { ...s, marks: f.marks, lows: f.lows, highs: f.highs, two: f.two, reach: f.atr }; }
     if (c.rule && b.qty && RULED.includes(b.tag)) {
       if (b.aim?.t) b.took = b.aim.t; const up = Math.sign(b.qty), a = s.reach || b.atr || s.atr, key = JSON.stringify([c.dip, c.under ? 0 : b.avg, c.goals, c.under, c.pull, c.by, c.frame, c.mine?.[c.symbol], b.since]), old = b.aim || {}, base = old.base ?? null, start = c.under ? old.from ?? b.avg : b.avg; if (old.rule !== key) b.aim = { first: old.first ?? b.avg, t: old.t, base, plan: old.plan, parts: old.parts, size: old.size, sold: old.sold, from: start, rule: key, trail: null, ...wayOut(c, s, start, up, a, base) };
       if (Math.abs(b.qty) < (b.aim.size || 0) * 0.999) b.aim.sold = true; b.aim.size = Math.max(b.aim.size || 0, Math.abs(b.qty));
