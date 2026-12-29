@@ -35,9 +35,9 @@ class GuestHistory {
   start(s) { const a = this.kept.get(s)?.[0]?.t; return a ? a + 45 * 864e5 : 0; }
   info(s) { return this.facts.get(s) || { funding: [], rules: null }; }
   async open(s) {
-    if (this.kept.has(s)) return; const r = await fetch(new URL(`history/${s}.bin`, base)); if (!r.ok) throw Error("история не открылась"); const got = await r.arrayBuffer(); if (!isPair(s)) { this.facts.set(s, await (await fetch(new URL(`history/${s}.json`, base))).json()); this.kept.set(s, await unpack(got)); return; } const b = got, [t0, n] = new Float64Array(b.slice(0, 16)), x = new Float32Array(b.slice(16)), pair = isPair(s), out = new Array(n);
+    if (this.kept.has(s)) return; const r = await fetch(new URL(`history/${s}.bin?v=2`, base)); if (!r.ok) throw Error("история не открылась"); const got = await r.arrayBuffer(); if (!isPair(s)) { this.facts.set(s, await (await fetch(new URL(`history/${s}.json?v=2`, base))).json()); this.kept.set(s, await unpack(got)); return; } const b = got, [t0, n] = new Float64Array(b.slice(0, 16)), x = new Float32Array(b.slice(16)), pair = isPair(s), out = new Array(n);
     for (let i = 0, j = 0; i < n; i += 1) { const t = t0 + x[j++] * BASE; out[i] = { t, o: x[j], h: x[j + 1], l: x[j + 2], c: x[j + 3], v: x[j + 4] }; j += 5; }
-    this.facts.set(s, pair ? { funding: [], rules: RULES } : await (await fetch(new URL(`history/${s}.json`, base))).json()); this.kept.set(s, out);
+    this.facts.set(s, pair ? { funding: [], rules: RULES } : await (await fetch(new URL(`history/${s}.json?v=2`, base))).json()); this.kept.set(s, out);
   }
   async update(s) {
     if (PACKED[s]) await this.open(s); if (isPair(s)) { const all = await pairCandles(this.candles(s), Date.now()).catch(() => []); if (all.length) this.kept.set(s, all); return; }
