@@ -1,4 +1,4 @@
-import { CANAL, WAYS, daysOf, knowledge, leastPart, live, mood, shareOf, Couple } from "./couple.mjs";
+import { CANAL, EXTRA, WAYS, daysOf, knowledge, leastPart, live, mood, shareOf, Couple } from "./couple.mjs";
 import { readSafe, writeSafe } from "./disk.mjs";
 import { spare, whole as integer } from "./swap.mjs";
 /* The owner's cabinet: the settings tried on play money are copied here, and by them the bot says what it would do now with
@@ -26,7 +26,7 @@ export function tried(C, knows, c, money = 20, days = 365) {
 const minute = (k) => ({ ...k, canal: k.canal && ((n) => k.canal(n, true)) }), still = (c) => c.mode === "hold" && !c.canal;
 export function aim(C, knows, now, ratio, c, days = 400) {
   if (still(c)) return null; const w = new Couple(), conf = { ...c, thin: false, fee: 0.003, atlas: 1000, polis: 0, even: true, mark: 0, take: "farm" }; for (let i = 1; i < C.length; i += 1) if (C[i].t + 9e5 > now - days * DAY && C[i].t + 9e5 <= now) live(w, C, i, seen(knows, c), conf);
-  const k = { ...minute(seen(knows, c)(now, daysOf(c.sense), C.length)), ratio }, own = structuredClone(w.own), share = shareOf(k, own, conf) ?? 0.5, line = c.canal ? k.canal?.(c.bars || 42) : null, inside = !c.cash || mood(k.last, k.mean, w.inside), usd = inside ? 0 : c.away ?? 1; return { parts: [(1 - usd) * share, (1 - usd) * (1 - share), usd], share, inside, mid: k.mid, canal: line ? { low: line[0], high: line[1], part: c.canal, bars: c.bars || 42, side: own.canal ?? 0.5 } : null };
+  const k = { ...minute(seen(knows, c)(now, daysOf(c.sense), C.length)), ratio }, own = structuredClone(w.own), share = shareOf(k, own, conf) ?? 0.5, line = c.canal ? k.canal?.(c.bars || 42) : null, inside = !c.cash || mood(k.last, k.mean, w.inside), usd = inside ? 0 : c.away ?? 1; return { parts: [(1 - usd) * share, (1 - usd) * (1 - share), usd], share, inside, mid: k.mid, canal: line ? { low: line[0], high: line[1], part: c.canal, bars: c.bars || 42, side: own.canal ?? 0.5 } : null, extra: c.extra ? own.extra?.e || null : null };
 }
 /** The one exchange that brings the purse nearest to its aim, or why there is none. have, prices: by POLIS, ATLAS, USDC. */
 export function advise(have, prices, parts, most, { part = PART, sum: LOW = LEAST } = {}) {
@@ -52,6 +52,9 @@ export class Cabinet {
     if (!Object.hasOwn(WAYS, c.mode)) throw Error("Такой стратегии нет"); if (!STEPS.includes(c.step)) throw Error("Шаг бывает 1, 2, 3, 5 или 10%"); if (!["edge", "even"].includes(c.shape)) throw Error("Такой раскладки нет");
     // Listened to at once: from the minute it was pressed, or the other coin was named.
     if (o.bold !== undefined) { if (o.bold === true) c.bold = true; else { delete c.bold; delete c.boldAt; } } if (c.bold && (!this.config?.bold || this.config.mode !== c.mode || !c.boldAt)) c.boldAt = this.now();
+    // The part that plays by what happens now, and what the owner sees himself. The real robot begins without them.
+    if (o.extra !== undefined) { if (!o.extra) delete c.extra; else if (!EXTRA.parts.includes(o.extra)) throw Error("Дополнительной части можно дать 10, 20, 30 или 50% монет"); else c.extra = o.extra; }
+    if (o.sight !== undefined) { if (!o.sight || o.sight === "none") delete c.sight; else if (!["polis", "atlas"].includes(o.sight)) throw Error("Растёт POLIS или ATLAS"); else c.sight = o.sight; } for (const n of ["double", "fade", "leap"]) if (o[n] !== undefined) c[n] = o[n] === true;
     // An empty field gives it back to the Trobot.
     if (o.least !== undefined) { if (!o.least) delete c.least; else if (!PARTS.includes(o.least)) throw Error("Наименьший обмен бывает 1, 2, 4 или 8%"); else c.least = o.least; }
     if (o.mid !== undefined) { if (!o.mid) delete c.mid; else if (!(o.mid >= 20 && o.mid <= 400)) throw Error("Середина бывает от 20 до 400 ATLAS за POLIS"); else c.mid = o.mid; }
@@ -80,6 +83,6 @@ export class Cabinet {
     const c = this.config; if (!c) return { config: null }; if (!(price?.[0] > 0) || !(price?.[1] > 0)) return { config: c, why: "Жду цену из сети" }; const ratio = price[0] / price[1], key = Math.round(Math.log(ratio) * 500), now = this.now();
     try { if (!this.data) { const C = this.candles(); if (!(C[0]?.v > 0)) return { config: c, why: "Нет истории пары: в ОФЛАЙНЕ нажми ОБНОВИТЬ ИСТОРИЮ" }; this.data = { C, knows: knowledge(C) }; } if (!this.seen || this.seen.key !== key || now - this.seen.at > 600000) this.seen = { key, at: now, aim: aim(this.data.C, this.data.knows, now, ratio, c) }; } catch (e) { return { config: c, why: "Не посчитал: " + e.message }; }
     const old = now - this.data.C.at(-1).t; if (old > 2 * DAY) return { config: c, ratio, why: "История пары отстала на " + Math.round(old / DAY) + " дн., совета не даю" }; const a = this.seen.aim; if (!a) return { config: c, ratio, why: "ДЕРЖИ: менять ничего не надо" };
-    return { config: c, ratio, mid: a.mid, canal: a.canal, inside: a.inside, parts: a.parts, ...advise(NAMES.map((n) => purse[n] || 0), [...price, 1], a.parts, limits.one, leastOf(c.step, c.least)) };
+    return { config: c, ratio, mid: a.mid, canal: a.canal, extra: a.extra, inside: a.inside, parts: a.parts, ...advise(NAMES.map((n) => purse[n] || 0), [...price, 1], a.parts, limits.one, leastOf(c.step, c.least)) };
   }
 }

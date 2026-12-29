@@ -46,3 +46,7 @@ test("listened to at once: the real robot too puts all into the coin that was na
   c.way({ mode: "up" }); assert.deepEqual(parts(), [1, 0, 0]); c.way({ mode: "down" }); assert.deepEqual(parts(), [0.5, 0.5, 0], "against the trend: half and half"); c.way({ mode: "down", bold: true }); assert.deepEqual(parts(), [0, 1, 0]); const at = c.config.boldAt; now += 5000; c.way({ step: 0.05 }); assert.equal(c.config.boldAt, at, "another setting is not another word"); assert.deepEqual(parts(), [0, 1, 0]);
   c.way({ mode: "up", bold: true }); assert.equal(c.config.boldAt, now); assert.deepEqual(parts(), [1, 0, 0]); c.way({ bold: false }); assert.equal(c.config.boldAt, undefined);
 });
+test("the real robot begins without the extra part; given one, it plays by the owner's eye with that part only", () => {
+  const K = knowledge(C), c = new Cabinet({ file: join(mkdtempSync(join(tmpdir(), "trobot-")), "c.json"), candles: () => C, now: () => NOW }), at = () => aim(C, K, NOW, 80, c.config); c.way({ mode: "auto" }); const grid = at().parts[0]; assert.equal(c.config.extra, undefined); assert.equal(at().extra, null);
+  c.way({ extra: 0.3, sight: "atlas" }); assert.ok(Math.abs(at().parts[0] - grid * 0.7) < 1e-9); assert.equal(at().extra.why, "sight"); c.way({ sight: "polis" }); assert.ok(Math.abs(at().parts[0] - (grid * 0.7 + 0.3)) < 1e-9); c.way({ sight: "none" }); assert.equal(at().parts[0], grid); assert.throws(() => c.way({ extra: 0.9 }), /10, 20, 30/); assert.throws(() => c.way({ sight: "sol" }), /POLIS/);
+});

@@ -58,8 +58,26 @@ export function canalAt(k, s, c) {
   const line = k.canal?.(c.bars || 42); if (!line || !(k.ratio > 0)) return s.canal ?? 0.5; const [low, high] = line, fee = c.fee ?? 0.003;
   if (high / low - 1 > 4 * fee + 0.01) { const at = (k.ratio - low) / (high - low); if (at <= CANAL.edge) s.canal = 1; else if (at >= 1 - CANAL.edge) s.canal = 0; } return s.canal ?? 0.5;
 }
-/** What part of the tokens should be POLIS: by the way, and by the channel when a part of the purse is given to it. null: nothing is changed. */
-export function shareOf(k, own, c) { const main = (WAYS[c.mode] || WAYS.hold)(k, own, c), part = c.canal || 0; return part > 0 ? (main ?? 0.5) * (1 - part) + canalAt(k, own, c) * part : main; }
+/* The extra part (the owner, 29.12.2026: "the greater part stands on the wide grid, and some of the means may be left for a double bottom, for
+   POLIS that has leapt up: then more is rolled into ATLAS; the autopilot must understand where we are now"). While nothing happens it goes with
+   the grid. What each is worth on the years of this pair is in docs/LAB.md: only the leap has stood every trial.
+   leap: a quarter up or down in three days is played back, till half of it is given back; double: a double bottom or top of the days, to its own
+   goal or stop; off, for it brings now ten less, now five more, by the hour the day is begun at; fade: out of a narrow place of ten days, played back, for it is false seven times of ten; it is off, for it hangs on its numbers.
+   sight: what the owner sees himself goes before all of them, at once, and stands till he takes it off. */
+export const EXTRA = { parts: [0, 0.1, 0.2, 0.3, 0.5], leap: 1.25, leapHold: 60, doubleHold: 120, wide: 1.2, out: 1.03, fadeHold: 60 };
+export function extraAt(k, s, c) {
+  const x = s.extra ||= {}; if (c.sight === "polis" || c.sight === "atlas") { x.e = { why: "sight", side: c.sight === "polis" ? 1 : -1 }; return x.e.side > 0 ? 1 : 0; } if (x.e?.why === "sight") x.e = null;
+  if (!(k.ratio > 0) || !(k.i > 0)) return x.e ? (x.e.side > 0 ? 1 : 0) : null; const e = x.e; if (e && (k.i > e.till || e.stop && (e.side > 0 ? k.ratio < e.stop : k.ratio > e.stop) || e.goal && (e.side > 0 ? k.ratio > e.goal : k.ratio < e.goal))) x.e = null;
+  const m = k.three > 0 ? Math.log(k.ratio / k.three) : 0; if (c.leap !== false && Math.abs(m) >= Math.log(EXTRA.leap) && !(k.i - x.leapt < 6)) { x.leapt = k.i; x.e = { why: "leap", side: -Math.sign(m), goal: k.ratio / Math.exp(m / 2), stop: k.ratio * Math.exp(m), till: k.i + EXTRA.leapHold, at: k.ratio }; }
+  else if (c.double && k.double && x.seen !== k.n) { x.seen = k.n; if (x.e?.why !== "leap") x.e = { why: "double", ...k.double, till: k.i + EXTRA.doubleHold, at: k.ratio }; }
+  else if (c.fade && !x.e) { const l = k.canal?.(60); if (l && l[1] / l[0] <= EXTRA.wide && (k.ratio > l[1] * EXTRA.out || k.ratio < l[0] / EXTRA.out)) x.e = { why: "fade", side: k.ratio > l[1] ? -1 : 1, till: k.i + EXTRA.fadeHold, at: k.ratio }; }
+  return x.e ? (x.e.side > 0 ? 1 : 0) : null;
+}
+/** What part of the tokens should be POLIS: by the way, by the channel when a part of the purse is given to it, and by what happens now. null: nothing is changed. */
+export function shareOf(k, own, c) {
+  let main = (WAYS[c.mode] || WAYS.hold)(k, own, c); const part = c.canal || 0, more = c.extra || 0; if (part > 0) main = (main ?? 0.5) * (1 - part) + canalAt(k, own, c) * part; if (!(more > 0)) { if (own.extra) own.extra = {}; return main; }
+  const side = extraAt(k, own, c); return side === null || main === null && c.sight !== "polis" && c.sight !== "atlas" ? main : (main ?? 0.5) * (1 - more) + side * more;
+}
 /** How wide the channel of so many candles usually is, and how often of a hundred the price stayed in it the whole day after, or was in it a day later. */
 export function canalOdds(C, bars, days = 365) {
   if (!C.length) return null;
@@ -154,13 +172,13 @@ export function knowledge(candles) {
   const near = ratio.map((_, i) => i + 1 >= WIDE.least ? middle(ratio.slice(Math.max(0, i - 89), i + 1)) : null), close = ratio.map((_, i) => i + 1 >= WIDE.least ? middle(ratio.slice(i - 39, i + 1)) : null), edge = (i, n, f) => i >= n ? f(...ratio.slice(i - n, i)) : null;
   const rsi = [null]; let up = 0, down = 0; for (let i = 1; i < ratio.length; i += 1) { const d = ratio[i] - ratio[i - 1], u = Math.max(d, 0), w = Math.max(-d, 0), n = Math.min(i, 14); up = i <= 14 ? up + u / 14 : (up * 13 + u) / 14; down = i <= 14 ? down + w / 14 : (down * 13 + w) / 14; rsi.push(n < 14 ? null : down ? 100 - 100 / (1 + up / down) : 100); }
   // A figure is known on the day it is finished, not before.
-  const figures = new Map(); for (const f of read(ratio.map((c, i) => { const o = i ? ratio[i - 1] : c; return { t: days[i], o, h: Math.max(o, c), l: Math.min(o, c), c, v: 0 }; })).figures) if (f.side && f.kind !== "doji") figures.set(f.t, f.side);
+  const figures = new Map(), doubles = new Map(); for (const f of read(ratio.map((c, i) => { const o = i ? ratio[i - 1] : c; return { t: days[i], o, h: Math.max(o, c), l: Math.min(o, c), c, v: 0 }; })).figures) { if (f.side && f.kind !== "doji") figures.set(f.t, f.side); if (f.kind === "double") doubles.set(f.t, { side: f.side, stop: f.stop, goal: f.goal }); }
   const know = (t, n, i4 = null) => {
-    const d = Math.floor(t / 864e5); let i = at.get(d); if (i === undefined) { i = days.length; while (i && days[i - 1] >= d) i -= 1; } i -= 1; const z = i4 === null ? null : candles[i4 - 1], four = i4 === null ? {} : { ratio: z?.c, before: candles[i4 - 7]?.c, three: candles[i4 - 19]?.c,
+    const d = Math.floor(t / 864e5); let i = at.get(d); if (i === undefined) { i = days.length; while (i && days[i - 1] >= d) i -= 1; } i -= 1; const z = i4 === null ? null : candles[i4 - 1], four = i4 === null ? {} : { i: i4, ratio: z?.c, before: candles[i4 - 7]?.c, three: candles[i4 - 19]?.c,
       // The floor and the roof of the candles before this price; now: the price is of this very minute, so the last candle counts too.
       canal: (n, now = false) => { const end = now ? i4 : i4 - 1; if (end < n) return null; let low = Infinity, high = 0; for (let j = end - n; j < end; j += 1) { const x = candles[j].c; if (x < low) low = x; if (x > high) high = x; } return [low, high]; }, index: z ? both(z.c * z.v, z.v) : null };
     if (i < 0) return { n: 0, mid: null, near: null, close: null, last: null, mean: null, slow: null, rsi: null, high: null, ...four };
-    return { n: days[i], mid: mids[i], near: near[i], close: close[i], last: index[i], mean: mean(i, n), day: ratio[i], slow: slow(i, n), rsi: rsi[i], high: edge(i, 20, Math.max), low: edge(i, 20, Math.min), roof: edge(i, 10, Math.max), floor: edge(i, 10, Math.min), figure: figures.get(days[i]) || 0, ...four };
+    return { n: days[i], mid: mids[i], near: near[i], close: close[i], last: index[i], mean: mean(i, n), day: ratio[i], slow: slow(i, n), rsi: rsi[i], high: edge(i, 20, Math.max), low: edge(i, 20, Math.min), roof: edge(i, 10, Math.max), floor: edge(i, 10, Math.min), figure: figures.get(days[i]) || 0, double: doubles.get(days[i]) || null, ...four };
   };
   return Object.assign(know, { days, ratio, mids });
 }
