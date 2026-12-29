@@ -56,6 +56,8 @@ for (const n of ["online", "offline"]) { const was = memory(n); if (was?.coins &
 // The old numbers in reaches of a candle have left the page: whoever had them gets the same thing told by levels.
 for (const n of ["online", "offline"]) { const was = memory(n); if (was?.config?.own) remember(n, { ...was, config: { ...was.config, own: false, rule: true } }); }
 for (const n of ["online", "offline"]) { const was = memory(n); if (was?.config && was.config.soft === undefined) remember(n, { ...was, config: { ...was.config, soft: true } }); }
+// USDC is a token like the others, but it is poured into only when it was asked for: the old mark stood there by itself.
+for (const n of ["online", "offline"]) { const was = memory(n); if (was?.config && was.config.flip === undefined) remember(n, { ...was, config: { ...was.config, cash: false, flip: false } }); }
 worlds.online = new Online(api, memory("online") || FIRST, quiet, save.online); worlds.online.feed = new Feed(api, STREAMS.live); worlds.online.years = (s) => history.look(s); worlds.online.flow = new Flow(history, memory("online")?.flow, quiet, save.online); worlds.online.flowOn = memory("online")?.flowOn === true;
 worlds.offline = new Offline(history, memory("offline") || FIRST, quiet, save.offline, { list: memory("tries") || [], save() { remember("tries", this.list); } });
 const vault = { view: () => ({ made: false, open: false }) }, tape = { view: () => null, set() { throw Error("Запись айсбергов ведёт только Тробот на своём компьютере"); } }, cells = null, dir = "", join = (...a) => a.join("/"), mkdirSync = quiet, writeSafe = quiet;
