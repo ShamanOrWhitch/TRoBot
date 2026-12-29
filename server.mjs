@@ -10,7 +10,7 @@ import { BASE, History, gather } from "./core/history.mjs";
 import { Account, Real, recognise } from "./core/live.mjs";
 import { Offline, clamp } from "./core/offline.mjs";
 import { Online } from "./core/online.mjs";
-import { TRADED } from "./core/engine.mjs";
+import { TRADED, counted, levelsOf, wayOut } from "./core/engine.mjs"; import { atr, marks } from "./core/indicators.mjs";
 import { nameOf, read } from "./core/figures.mjs";
 import { ODDS } from "./core/odds.mjs";
 import { Collector, POOLS } from "./core/collector.mjs";
@@ -146,12 +146,17 @@ const TF = { 1: "1", 5: "5", 15: "15", 60: "60", 240: "240", 1440: "D" }, kept =
 async function keep(key, ms, ask) { const k = kept.get(key); if (k && Date.now() - k.at < ms) return k.value; const value = ask(); kept.set(key, { at: Date.now(), value }); if (kept.size > 60) kept.delete(kept.keys().next().value); try { return await value; } catch (e) { kept.delete(key); throw e; } }
 // The eyes look only at finished candles; the last one still grows.
 function seen(list, tf, whole) { const done = whole ? list : list.filter((k) => k.t + tf * 60000 <= Date.now()), r = read(done), first = done[0]?.t || 0; return { figures: r.figures.filter((f) => f.kind !== "doji").map((f) => ({ t: f.t, kind: f.kind, side: f.side, name: nameOf(f), stop: f.stop, goal: f.goal, traded: Object.values(TRADED).some(([k, s]) => k === f.kind && s === f.side), marks: f.marks })), ways: [{ t: first, way: 0 }, ...r.ways.map((w) => ({ t: w.t, way: w.way }))] }; }
+/* The levels the bot counts by, at this moment, and where its goal and stops lie or would lie: they are drawn even before START. */
+function signs(w, symbol, list) {
+  const c = w.purse.c, l = isPair(symbol) ? [] : list.slice(-300), a = l.length && atr(l), e = w.purse.engines.get(symbol), price = l.at(-1)?.c, set = { marks: marks(l) }; if (!a) return { marks: [], out: null };
+  const b = e?.broker.qty ? e.broker : null; return { marks: counted(levelsOf(c, set), b ? b.avg : price, b ? Math.sign(b.qty) : 1, b?.atr || a), out: !c.rule ? null : c.running && e?.view?.out || (e?.broker.qty ? { ...wayOut(c, set, e.broker.avg, Math.sign(e.broker.qty), e.broker.atr || a), trail: c.pull && e.broker.aim?.trail || null, held: true, avg: e.broker.avg } : wayOut(c, set, price, 1, a)) };
+}
 async function chart(place, tf) {
   const w = worlds[place], symbol = w.purse.c.symbol, out = (list, whole) => ({ symbol, tf, ...seen(list, tf, whole), candles: list.map((k) => [k.t, k.o, k.h, k.l, k.c, k.v]) });
-  if (place !== "offline") return out(await keep([w.net, symbol, tf].join(), tf < 15 ? 1500 : 4000, () => w.api.candles(symbol, TF[tf], 700)));
+  if (place !== "offline") return { ...signs(w, symbol, w.picture(symbol).candles || []), ...out(await keep([w.net, symbol, tf].join(), tf < 15 ? 1500 : 4000, () => w.api.candles(symbol, TF[tf], 700))) };
   if (tf < 15) throw Error("В истории свечи от 15 минут");
   const all = w.data.get(symbol + w.purse.c.tf)?.candles || []; let lo = 0, hi = all.length; while (lo < hi) { const m = lo + hi >> 1; if (all[m].t + BASE <= w.now) lo = m + 1; else hi = m; }
-  const part = all.slice(Math.max(0, lo - 700 * tf / 15), lo); return { ...out(gather(isPair(symbol) ? drawn(part) : part, tf * 60000, true).slice(-700), true), ...(isPair(symbol) ? { track: trackOf(), ...w.runs, dollars: [(k) => k.c * k.v, (k) => k.v].map((price) => gather(drawn(part.map((k) => { const c = price(k); return { t: k.t, o: c, h: c, l: c, c }; })), tf * 60000, true).slice(-700).map((k) => [k.t, k.o, k.h, k.l, k.c])) } : {}) };
+  const part = all.slice(Math.max(0, lo - 700 * tf / 15), lo); return { ...out(gather(isPair(symbol) ? drawn(part) : part, tf * 60000, true).slice(-700), true), ...signs(w, symbol, isPair(symbol) ? [] : gather(all.slice(Math.max(0, lo - 300 * w.purse.c.tf / 15), lo), w.purse.c.tf * 60000)), ...(isPair(symbol) ? { track: trackOf(), ...w.runs, dollars: [(k) => k.c * k.v, (k) => k.v].map((price) => gather(drawn(part.map((k) => { const c = price(k); return { t: k.t, o: c, h: c, l: c, c }; })), tf * 60000, true).slice(-700).map((k) => [k.t, k.o, k.h, k.l, k.c])) } : {}) };
 }
 async function flow(place) {
   const w = worlds[place], symbol = w.purse.c.symbol; if (place === "offline") throw Error("В истории стакана нет");

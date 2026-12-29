@@ -7,7 +7,8 @@ import { Bybit } from "../core/bybit.mjs";
 import { BASE, gather } from "../core/history.mjs";
 import { Offline, clamp } from "../core/offline.mjs";
 import { Online } from "../core/online.mjs";
-import { TRADED } from "../core/engine.mjs";
+import { TRADED, counted, levelsOf, wayOut } from "../core/engine.mjs";
+import { atr, marks } from "../core/indicators.mjs";
 import { nameOf, read } from "../core/figures.mjs";
 import { ODDS } from "../core/odds.mjs";
 import { PAIR, RULES, drawn, isPair, isSymbol, pairCandles } from "../core/pair.mjs";
@@ -19,16 +20,22 @@ const memory = (k) => { try { return JSON.parse(localStorage.getItem("trobot-gue
 /* The years behind: all the coins of the home desk lie by the page and are opened when they are needed; any other one is asked from the exchange. */
 const COINS = ["XRPUSDT", "SOLUSDT", "DOGEUSDT", "ETCUSDT", "ADAUSDT", "BTCUSDT", "ETHUSDT", "LTCUSDT", "OPUSDT", "CHZUSDT"], BASKET = COINS.slice(0, 5);
 const PACKED = Object.fromEntries([PAIR, ...COINS].map((s) => [s, 1]));
+/* The candles of a coin, four and a half years of them: squeezed, byte beside like byte, every quarter of an hour in turn (tools/guest.mjs). */
+async function unpack(b) {
+  if (new Uint8Array(b, 0, 2)[0] === 31) b = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  const [t0, n] = new Float64Array(b.slice(0, 16)), a = new Uint8Array(b, 16), z = new Uint8Array(n * 20); for (let k = 0; k < 20; k += 1) for (let i = 0, j = k * n; i < n; i += 1) z[i * 20 + k] = a[j + i]; const x = new Float32Array(z.buffer), out = new Array(n);
+  for (let i = 0, j = 0; i < n; i += 1, j += 5) out[i] = { t: t0 + i * BASE, o: x[j], h: x[j + 1], l: x[j + 2], c: x[j + 3], v: x[j + 4] }; return out;
+}
 class GuestHistory {
   constructor() { this.kept = new Map(); this.facts = new Map(); }
   get coins() { return [...new Set([...Object.keys(PACKED), ...this.kept.keys()])].sort(); }
   has(s) { return this.kept.has(s); }
   candles(s) { return this.kept.get(s) || []; }
-  // The archive by the page is two and a half years long, and the averages want some weeks before the first deal.
+  // The averages want some weeks before the first deal.
   start(s) { const a = this.kept.get(s)?.[0]?.t; return a ? a + 45 * 864e5 : 0; }
   info(s) { return this.facts.get(s) || { funding: [], rules: null }; }
   async open(s) {
-    if (this.kept.has(s)) return; const r = await fetch(new URL(`history/${s}.bin`, base)); if (!r.ok) throw Error("история не открылась"); const b = await r.arrayBuffer(), [t0, n] = new Float64Array(b.slice(0, 16)), x = new Float32Array(b.slice(16)), pair = isPair(s), out = new Array(n);
+    if (this.kept.has(s)) return; const r = await fetch(new URL(`history/${s}.bin`, base)); if (!r.ok) throw Error("история не открылась"); const got = await r.arrayBuffer(); if (!isPair(s)) { this.facts.set(s, await (await fetch(new URL(`history/${s}.json`, base))).json()); this.kept.set(s, await unpack(got)); return; } const b = got, [t0, n] = new Float64Array(b.slice(0, 16)), x = new Float32Array(b.slice(16)), pair = isPair(s), out = new Array(n);
     for (let i = 0, j = 0; i < n; i += 1) { const t = t0 + x[j++] * BASE; out[i] = { t, o: x[j], h: x[j + 1], l: x[j + 2], c: x[j + 3], v: x[j + 4] }; j += 5; }
     this.facts.set(s, pair ? { funding: [], rules: RULES } : await (await fetch(new URL(`history/${s}.json`, base))).json()); this.kept.set(s, out);
   }
@@ -43,6 +50,8 @@ class GuestHistory {
 const history = new GuestHistory(), worlds = {}, last = {}, keeper = (n) => (now) => { if (!now && Date.now() - (last[n] || 0) < 4000) return; last[n] = Date.now(); remember(n, worlds[n].state()); }, FIRST = { config: { symbol: "XRPUSDT", funds: 100 }, coins: BASKET }, save = { online: keeper("online"), offline: keeper("offline") }, quiet = () => {};
 // A desk of the first days held two coins only; what it has earned stays, the basket grows to the one of the home desk.
 for (const n of ["online", "offline"]) { const was = memory(n); if (was?.coins && [...was.coins].sort().join() === "ADAUSDT,XRPUSDT") remember(n, { ...was, coins: BASKET }); }
+// The old numbers in reaches of a candle have left the page: whoever had them gets the same thing told by levels.
+for (const n of ["online", "offline"]) { const was = memory(n); if (was?.config?.own) remember(n, { ...was, config: { ...was.config, own: false, rule: true } }); }
 worlds.online = new Online(api, memory("online") || FIRST, quiet, save.online); worlds.online.feed = new Feed(api, STREAMS.live);
 worlds.offline = new Offline(history, memory("offline") || FIRST, quiet, save.offline, { list: memory("tries") || [], save() { remember("tries", this.list); } });
 const vault = { view: () => ({ made: false, open: false }) }, tape = { view: () => null, set() { throw Error("Запись айсбергов ведёт только Тробот на своём компьютере"); } }, cells = null, dir = "", join = (...a) => a.join("/"), mkdirSync = quiet, writeSafe = quiet;

@@ -68,6 +68,16 @@ export function second(candles, side) {
 }
 
 // A level touched several times from one side: { price, touches }. The owner's quick trade is the break at the fourth touch.
+/* The few big levels a person sees on the picture, not every turn (the owner, 29.12.2026: 2605, 3061, 3210, 3420 on ETH of 12.08.2024; this
+   finds 2540, 3060, 3217, 3365). A turn weighs by how far the price has gone from it, near turns are one level, and between two there is room. */
+export function marks(candles, most = 12) {
+  const a = atr(candles); if (!a) return [];
+  const w = swings(candles, a * 2).map((s, i, l) => ({ price: s.price, i: s.i, go: Math.min(6, Math.max(i ? Math.abs(s.price - l[i - 1].price) : 0, l[i + 1] ? Math.abs(l[i + 1].price - s.price) : 0) / a) })), near = (p) => w.filter((q) => Math.abs(q.price - p.price) <= a), out = [];
+  for (const [p] of w.map((p) => [p, near(p).reduce((x, q) => x + q.go * (0.6 + 0.4 * q.i / candles.length), 0)]).sort((x, y) => y[1] - x[1])) {
+    if (out.some((o) => Math.abs(o.price - p.price) <= a * 2.2)) continue; const l = near(p), sum = l.reduce((x, q) => x + q.go, 0) || 1; out.push({ price: l.reduce((x, q) => x + q.price * q.go, 0) / sum || p.price, times: l.length }); if (out.length >= most) break;
+  }
+  return out.sort((x, y) => x.price - y.price);
+}
 export function touches(candles, high) {
   const a = atr(candles); if (!a) return null;
   const points = swings(candles, a * 1.5).filter((s) => s.high === high), last = candles.at(-1).c;
