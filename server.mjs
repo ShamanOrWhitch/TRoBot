@@ -73,7 +73,7 @@ const loading = { text: null };
 async function another(symbol, day) { if (!isSymbol(symbol)) throw Error("Напиши монету, например SOL"); if (!history.has(symbol)) { if (loading.text) throw Error(loading.text); await fetchHistory([symbol]); if (!history.has(symbol)) throw Error(worlds.offline.error || "Такой монеты на Bybit нет"); } worlds.offline.pick(symbol, day); save.offline(true); }
 async function fetchHistory(list) {
   if (loading.text) return;
-  try { for (const [i, c] of list.entries()) { loading.text = `Качаю ${c}, ${i + 1} из ${list.length}`; await history.update(c); worlds.offline.forget(c); } loading.text = null; } catch (e) { loading.text = null; worlds.offline.error = "История не скачалась: " + e.message; }
+  try { for (const [i, c] of list.entries()) { loading.text = `Качаю ${c}, ${i + 1} из ${list.length}`; await history.update(c); worlds.offline.forget(c); } loading.text = null; worlds.offline.settle(); } catch (e) { loading.text = null; worlds.offline.error = "История не скачалась: " + e.message; }
 }
 
 /* The exchange behind the login: the owner's real account, his demo account with the real prices, or the test exchange.

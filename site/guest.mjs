@@ -24,6 +24,8 @@ class GuestHistory {
   get coins() { return [...new Set([...Object.keys(PACKED), ...this.kept.keys()])].sort(); }
   has(s) { return this.kept.has(s); }
   candles(s) { return this.kept.get(s) || []; }
+  // The archive by the page is two and a half years long, and the averages want some weeks before the first deal.
+  start(s) { const a = this.kept.get(s)?.[0]?.t; return a ? a + 45 * 864e5 : 0; }
   info(s) { return this.facts.get(s) || { funding: [], rules: null }; }
   async open(s) {
     if (this.kept.has(s)) return; const r = await fetch(new URL(`history/${s}.bin`, base)); if (!r.ok) throw Error("история не открылась"); const b = await r.arrayBuffer(), [t0, n] = new Float64Array(b.slice(0, 16)), x = new Float32Array(b.slice(16)), pair = isPair(s), out = new Array(n);
@@ -45,16 +47,20 @@ worlds.online = new Online(api, memory("online") || FIRST, quiet, save.online); 
 worlds.offline = new Offline(history, memory("offline") || FIRST, quiet, save.offline, { list: memory("tries") || [], save() { remember("tries", this.list); } });
 const vault = { view: () => ({ made: false, open: false }) }, tape = { view: () => null, set() { throw Error("Запись айсбергов ведёт только Тробот на своём компьютере"); } }, cells = null, dir = "", join = (...a) => a.join("/"), mkdirSync = quiet, writeSafe = quiet;
 /*=SERVER=*/
-let opened = null; const past = () => opened ||= fetchHistory([...new Set([PAIR, ...worlds.offline.purse.active.filter((s) => PACKED[s])])]);
+// First the coin that is looked at, then the rest of the basket. Whoever chooses another one meanwhile waits a moment and is not refused.
+let opened = null, turn = Promise.resolve(); const off = worlds.offline, bring = (list) => turn = turn.then(async () => { const need = [...new Set(list)].filter((s) => !history.has(s)); if (need.length) { off.error = null; await fetchHistory(need); } if (!off.couple) off.now = Math.max(off.now, ...off.seen.map((s) => off.first(s))); off.settle(); });
+// One coin at once, beside the queue.
+const one = async (s) => { if (history.has(s)) return; await history.update(s).catch(() => {}); if (history.has(s)) { off.forget(s); if (!off.couple && off.seen.includes(s)) off.now = Math.max(off.now, off.first(s)); off.settle(); } };
+const past = () => opened ||= bring([off.purse.c.symbol, ...off.purse.active, PAIR]);
 const answer = (code, body) => new Response(JSON.stringify(body), { status: code, headers: { "content-type": "application/json" } });
 window.fetch = async (url, options) => {
   const u = String(url?.url || url); if (!u.startsWith("/api/")) return outside(url, options); const q = u.split(/[/?]/)[2];
   try {
     if (q === "vault") return answer(200, vault.view()); if (q === "solana") return answer(200, { place: "solana", boot, door: { made: false } });
-    const look = /^\/api\/(chart|flow)-(online|offline)(?:\?tf=(\d+))?$/.exec(u); if (look) { const tf = TF[look[3]] ? Number(look[3]) : 60; if (look[2] === "offline") await past(); return answer(200, await (look[1] === "chart" ? chart(look[2], tf) : flow(look[2]))); }
+    const look = /^\/api\/(chart|flow)-(online|offline)(?:\?tf=(\d+))?$/.exec(u); if (look) { const tf = TF[look[3]] ? Number(look[3]) : 60; if (look[2] === "offline") { past(); await one(off.purse.c.symbol); } return answer(200, await (look[1] === "chart" ? chart(look[2], tf) : flow(look[2]))); }
     if (q !== "online" && q !== "offline") return answer(404, { error: "Этого в гостевом пульте нет" });
     if (q === "offline") past(); if (options?.method !== "POST") return answer(200, { boot, ...state(q) });
-    const o = JSON.parse(options.body); if (q === "offline" && o.do === "coin") await another(String(o.symbol || "").toUpperCase(), o.day); else command(q, o); return answer(200, { boot, ...state(q) });
+    const o = JSON.parse(options.body); if (q === "offline" && o.do === "coin") { const s = String(o.symbol || "").toUpperCase(); past(); if (isSymbol(s)) await one(s); await another(s, o.day); worlds.offline.settle(); } else command(q, o); return answer(200, { boot, ...state(q) });
   } catch (e) { return answer(400, { error: e.message }); }
 };
 worlds.online.run(); worlds.offline.run(); addEventListener("pagehide", () => { for (const n of ["online", "offline"]) save[n](true); });
