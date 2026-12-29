@@ -65,15 +65,19 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   fee: 0.01,
   // iso: a deal is given `stake` dollars and nothing more. There is no stop: its liquidation is the stop (the owner's way).
   iso: false, stake: 1,
+  // How the autopilot lets go (the owner, 29.12.2026: "very short stops, and they cannot be switched off"; they were no stops, but
+  // the average of the days crossed by one percent). band: how far beyond the average the day must close; patient: it does not sell
+  // at a loss, it waits for the price it bought at; nostop: the far stop of every way is off. The loss limit of the owner stays.
+  band: 0.01, patient: false, nostop: false,
   own: false, goal: 3, stop: 6, trail: 0 };
-const LIMITS = { funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 120], stake: [0.1, 10000], atlas: [0, 36e9], polis: [0, 36e7], away: [0.05, 1], mark: [0, 1e9], spit: [0.05, 1], give: [1, 1e9], jump: [0, 1], line: [0, 3], low: [1, 1000], high: [1, 1000], fee: [0, 0.05], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
+const LIMITS = { band: [0.01, 0.25], funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 120], stake: [0.1, 10000], atlas: [0, 36e9], polis: [0, 36e7], away: [0.05, 1], mark: [0, 1e9], spit: [0.05, 1], give: [1, 1e9], jump: [0, 1], line: [0, 3], low: [1, 1000], high: [1, 1000], fee: [0, 0.05], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
 const WORDS = { order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"], shape: ["edge", "even"], take: ["sum", "farm", "coins"], when: ["line", "wait", "both"] };
 
 export function cleanConfig(old, patch) {
   const c = { ...DEFAULTS, ...old };
   for (const k of Object.keys(c)) if (!(k in DEFAULTS)) delete c[k];
   for (const [k, v] of Object.entries(patch || {})) {
-    if (k === "running" || k === "own" || k === "shorts" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap") c[k] = v === true;
+    if (k === "running" || k === "own" || k === "shorts" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap" || k === "patient" || k === "nostop") c[k] = v === true;
     else if (WORDS[k]) { if (WORDS[k].includes(v)) c[k] = v; }
     else if (k === "tf") { if ([15, 60, 240].includes(Number(v))) c.tf = Number(v); }
     else if (k === "symbol") { if (isSymbol(v)) c.symbol = v; }
@@ -104,11 +108,11 @@ export function chartLevels(candles) {
    the way is up, below it down. sense 0 looks at 200 days, 0.6 at 50, 0.8 at 32, 1 at 20. A band of 1% keeps it from jumping to and
    fro at the line. share: a coin that jumps more gets less money. rsi and cross are shown to the owner, they decide
    nothing: on the history they only made it worse. */
-export function compass(days, sense, old) {
+export function compass(days, sense, old, band = 0.01) {
   const c = days.map((k) => k.c), n = Math.round(200 * 0.1 ** sense), avg = sma(c, n), last = c.at(-1);
   if (avg === null || c.length < 31) return { mode: "wait", n, avg: null, share: 0 };
   let v = 0; for (let i = c.length - 30; i < c.length; i += 1) v += Math.log(c[i] / c[i - 1]) ** 2;
-  const share = Math.min(1, 0.4 / Math.sqrt(v / 30 * 365 || 1e-9)), up = last > avg * (old === "up" ? 0.99 : 1.01), down = last < avg * (old === "down" ? 1.01 : 0.99), y = sma(c, 200);
+  const share = Math.min(1, 0.4 / Math.sqrt(v / 30 * 365 || 1e-9)), up = last > avg * (old === "up" ? 1 - band : 1.01), down = !up && last < avg * (old === "down" ? 1 + band : 0.99), y = sma(c, 200);
   return { mode: up ? "up" : down ? "down" : "wait", n, avg, share, rsi: rsi(c.slice(-60)), cross: y === null ? null : Math.sign(sma(c, 50) - y) };
 }
 
@@ -186,6 +190,8 @@ export function plan(c, mode, s, pos, m) {
     if (m.now > pos.aim.until) return [{ ...close, role: "TURN", type: "market" }];
     return [{ ...close, role: "TP", type: "limit", price: pos.aim.goal }, { ...close, role: "SL", type: "conditional", above: held < 0, price: pos.aim.stop }];
   }
+  // Patient: against the market it stays with what it has and stands with its order at the price of the entry.
+  const least0 = pos.avg * (1 + held * 0.0015); if (was === "auto" && c.mode === "auto" && c.patient && held && mode !== (held > 0 ? "up" : "down") && (m.price - least0) * held < 0) { const close = { side: held > 0 ? "Sell" : "Buy", qty: Math.abs(pos.qty), reduce: true }, a = pos.atr || s.atr, n = PRESETS.auto; return [{ ...close, role: "TP", type: "limit", price: roundTo(least0, m.tick, held > 0 ? Math.ceil : Math.floor) }, ...(c.nostop ? [] : [{ ...close, role: "SL", type: "conditional", above: held < 0, price: roundTo(pos.avg - held * n.stop * a, m.tick) }])]; }
   if (was === "auto" && c.mode === "auto" && mode !== (held > 0 ? "up" : "down") || against && c.turn === "close") return [{ role: "TURN", side: held > 0 ? "Sell" : "Buy", type: "market", qty: Math.abs(pos.qty), reduce: true }];
   for (const side of [1, -1]) {
     if (against || was === "break" || was === "auto" || was === "figure" || was === "hold" || was === "knife" || was === "buyer" || was === "wide" || held * side < 0 || held && was !== mode || !may(mode, s, m.price, side)) continue;
@@ -295,7 +301,7 @@ export class Engine {
   // The fills since the last time, the switch, the loss limit and the orders. walls: { b, a }, all; proven: those to trust.
   decide(s, way, price, all, proven, rules, now, rest, stamp) {
     const c = this.c, b = this.broker;
-    const was = this.sky?.mode; if (!way || this.skyOf !== way || this.skySense !== c.sense) { this.sky = compass(way || [], c.sense, was); this.skyOf = way; this.skySense = c.sense; }   // the days change once a day
+    const was = this.sky?.mode; if (!way || this.skyOf !== way || this.skySense !== c.sense + ":" + c.band) { this.sky = compass(way || [], c.sense, was, c.band); this.skyOf = way; this.skySense = c.sense + ":" + c.band; }   // the days change once a day
     if (c.mode === "auto") { this.auto = this.sky; if (was && was !== this.auto.mode) this.log({ event: "switch", from: was, to: this.auto.mode }); } else this.auto = null;
     /* ATLAS and POLIS are changed for each other on the chain: there is no leverage, no short and nothing to stop. A sideways
        market of theirs is the grid. */
@@ -315,8 +321,9 @@ export class Engine {
     // The price of about an hour ago, a new one every quarter: a knife is measured from it.
     const quarter = Math.floor(now / 9e5); if (this.trace.at(-1)?.[0] !== quarter) { this.trace.push([quarter, price]); if (this.trace.length > 5) this.trace.shift(); }
     const m = { ref: this.trace.find(([q]) => q >= quarter - 4 && q <= quarter - 3)?.[1], price, now, room: this.room?.(), ...rules, bids: use("b", proven.b), asks: use("a", proven.a) };
-    const ease = iso || spot ? 1 : this.ease?.() ?? 1, lever = spot ? 1 : c.lever * ease, work = { ...this.c, ...(spot ? { shorts: false } : {}), funds: iso ? Math.min(c.stake, Math.max(0, b.funds + b.cash)) * lever : c.funds * lever, lever, risk: iso ? 1 : c.risk * ease, share: this.auto?.share };
+    const ease = iso || spot ? 1 : this.ease?.() ?? 1, lever = spot ? 1 : c.lever * ease, work = { ...this.c, ...(strict ? { nostop: false } : {}), ...(spot ? { shorts: false } : {}), funds: iso ? Math.min(c.stake, Math.max(0, b.funds + b.cash)) * lever : c.funds * lever, lever, risk: iso ? 1 : c.risk * ease, share: this.auto?.share };
     let want = plan(work, mode, s, b, m).filter((w) => !(this.quiet.get(w.role) > now));
+    if (c.nostop && !strict) want = want.filter((w) => w.role !== "SL");
     if (spot || iso) want = want.filter((w) => w.role !== "SL" && (iso || w.side === "Buy" || w.reduce));
     if (this.rest !== undefined && this.rest === stamp) want = want.filter((w) => w.reduce);
     // The switch has gone to other coins: this position is kept to its end, closed at its price, or closed at once.
