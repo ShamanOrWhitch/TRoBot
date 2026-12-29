@@ -18,6 +18,8 @@ export class History {
     for (let i = 0, j = 0; i < n; i += 1) out[i] = { t: x[j++], o: x[j++], h: x[j++], l: x[j++], c: x[j++], v: x[j++] };
     return out;
   }
+  // The days before the archive, from the first one of the coin (tools/years.mjs). They lie in the repository, a coin without them has none.
+  years(symbol) { if (!/^[A-Z0-9]+$/.test(symbol)) return []; this.early ||= new Map(); if (!this.early.has(symbol)) { let l = []; try { l = unfold(JSON.parse(readFileSync(new URL(`../years/${symbol}.json`, import.meta.url), "utf8"))); } catch { /* none */ } this.early.set(symbol, l); } return this.early.get(symbol); }
   info(symbol) { return readSafe(this.path(symbol, "-info.json")) || { funding: [], rules: null }; }
   async update(symbol, from = START, now = Date.now()) {
     if (isPair(symbol)) { const old = this.candles(symbol), all = await pairCandles(old, now); if (!all.length) throw Error("архив цен пуст"); if (all.length > old.length || !(old[0]?.v > 0)) this.write(symbol, all); writeSafe(this.path(symbol, "-info.json"), JSON.stringify({ rules: RULES, funding: [] })); return { candles: all.length, added: all.length - old.length, holes: 0, from: all[0].t, funding: 0 }; }
@@ -33,6 +35,7 @@ export class History {
     return { candles: all.length, added: all.length - old.length, holes: all.slice(1).filter((k, i) => k.t - all[i].t !== BASE).length, from: all[0]?.t, funding: info.funding.length + pay.length };
   }
 }
+export const unfold = (x) => x.days.map(([o, h, l, c, v], i) => ({ t: x.t0 + i * 864e5, o, h, l, c, v }));
 async function again(f, n = 5) { for (let i = 1; ; i += 1) try { return await f(); } catch (e) { if (i >= n) throw e; await new Promise((r) => setTimeout(r, 700 * i)); } }
 // Bigger candles out of small ones; an unfinished one at the end is left out.
 export function gather(candles, ms, unfinished = false) {

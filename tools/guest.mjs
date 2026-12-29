@@ -17,6 +17,7 @@ writeFileSync(out + "/cabinet.js", text("site/cabinet.js")); for (const f of ["c
 const H = new History(fileURLToPath(new URL("data/history", here))); for (const s of H.coins) {
   const C = H.candles(s), t0 = C[0].t, head = Buffer.from(new Float64Array([t0, C.length]).buffer);
   if (s === PAIR) { const x = new Float32Array(C.length * 6); C.forEach((k, i) => x.set([(k.t - t0) / BASE, k.o, k.h, k.l, k.c, k.v], i * 6)); writeFileSync(`${out}/history/${s}.bin`, Buffer.concat([head, Buffer.from(x.buffer)])); console.log(s, C.length); continue; }
+  const early = H.years(s); if (early.length) writeFileSync(`${out}/history/${s}-old.bin`, gzipSync(readFileSync(new URL(`years/${s}.json`, here)), { level: 9 }));
   // The quarters stand in a row without a hole, so the time is not written; like bytes side by side are squeezed twice as well.
   if (C.some((k, i) => k.t !== t0 + i * BASE)) throw Error(s + ": в истории дыра"); const n = C.length, x = new Float32Array(n * 5); C.forEach((k, i) => x.set([k.o, k.h, k.l, k.c, k.v], i * 5)); const b = Buffer.from(x.buffer), z = Buffer.alloc(b.length); for (let k = 0; k < 20; k += 1) for (let i = 0; i < n; i += 1) z[k * n + i] = b[i * 20 + k];
   writeFileSync(`${out}/history/${s}.bin`, gzipSync(Buffer.concat([head, z]), { level: 9 })); const f = H.info(s); writeFileSync(`${out}/history/${s}.json`, JSON.stringify({ rules: f.rules, funding: f.funding.filter((p) => p[0] >= t0) })); console.log(s, n);

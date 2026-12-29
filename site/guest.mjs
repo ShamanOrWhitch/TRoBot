@@ -4,10 +4,10 @@
    key and nothing to steal: what the guest plays with lies in the memory of his own browser. tools/guest.mjs builds the page; the words
    between the marks come out of server.mjs, so that the two do not part. */
 import { Bybit } from "../core/bybit.mjs";
-import { BASE, gather } from "../core/history.mjs";
+import { BASE, gather, unfold } from "../core/history.mjs"; import { prepare } from "../core/replay.mjs";
 import { Offline, clamp } from "../core/offline.mjs";
 import { Online } from "../core/online.mjs";
-import { SCALE, TRADED, cleanConfig, compass, counted, framed, levelsOf, piece, steps, wayOut } from "../core/engine.mjs";
+import { SCALE, TRADED, cleanConfig, compass, counted, framed, levelsOf, partsOf, piece, steps, wayOut } from "../core/engine.mjs";
 import { atr, greater, marks } from "../core/indicators.mjs";
 import { nameOf, read } from "../core/figures.mjs";
 import { ODDS } from "../core/odds.mjs";
@@ -27,7 +27,10 @@ async function unpack(b) {
   for (let i = 0, j = 0; i < n; i += 1, j += 5) out[i] = { t: t0 + i * BASE, o: x[j], h: x[j + 1], l: x[j + 2], c: x[j + 3], v: x[j + 4] }; return out;
 }
 class GuestHistory {
-  constructor() { this.kept = new Map(); this.facts = new Map(); }
+  constructor() { this.kept = new Map(); this.facts = new Map(); this.early = new Map(); this.asked = new Map(); }
+  // The days before the archive, for the levels and the picture; without them the game goes on as well.
+  years(s) { return this.early.get(s) || []; }
+  look(s) { if (!this.asked.has(s)) this.asked.set(s, !PACKED[s] || isPair(s) || s === "OPUSDT" ? Promise.resolve([]) : outside(new URL(`history/${s}-old.bin?v=1`, base)).then(async (r) => { if (!r.ok) throw Error(r.status); const l = unfold(JSON.parse(await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).text())); this.early.set(s, l); return l; }).catch(() => [])); return this.asked.get(s); }
   get coins() { return [...new Set([...Object.keys(PACKED), ...this.kept.keys()])].sort(); }
   has(s) { return this.kept.has(s); }
   candles(s) { return this.kept.get(s) || []; }
@@ -35,7 +38,7 @@ class GuestHistory {
   start(s) { const a = this.kept.get(s)?.[0]?.t; return a ? a + 45 * 864e5 : 0; }
   info(s) { return this.facts.get(s) || { funding: [], rules: null }; }
   async open(s) {
-    if (this.kept.has(s)) return; const r = await fetch(new URL(`history/${s}.bin?v=2`, base)); if (!r.ok) throw Error("история не открылась"); const got = await r.arrayBuffer(); if (!isPair(s)) { this.facts.set(s, await (await fetch(new URL(`history/${s}.json?v=2`, base))).json()); this.kept.set(s, await unpack(got)); return; } const b = got, [t0, n] = new Float64Array(b.slice(0, 16)), x = new Float32Array(b.slice(16)), pair = isPair(s), out = new Array(n);
+    if (this.kept.has(s)) return; await this.look(s); const r = await fetch(new URL(`history/${s}.bin?v=2`, base)); if (!r.ok) throw Error("история не открылась"); const got = await r.arrayBuffer(); if (!isPair(s)) { this.facts.set(s, await (await fetch(new URL(`history/${s}.json?v=2`, base))).json()); this.kept.set(s, await unpack(got)); return; } const b = got, [t0, n] = new Float64Array(b.slice(0, 16)), x = new Float32Array(b.slice(16)), pair = isPair(s), out = new Array(n);
     for (let i = 0, j = 0; i < n; i += 1) { const t = t0 + x[j++] * BASE; out[i] = { t, o: x[j], h: x[j + 1], l: x[j + 2], c: x[j + 3], v: x[j + 4] }; j += 5; }
     this.facts.set(s, pair ? { funding: [], rules: RULES } : await (await fetch(new URL(`history/${s}.json?v=2`, base))).json()); this.kept.set(s, out);
   }
@@ -52,7 +55,7 @@ const history = new GuestHistory(), worlds = {}, last = {}, keeper = (n) => (now
 for (const n of ["online", "offline"]) { const was = memory(n); if (was?.coins && [...was.coins].sort().join() === "ADAUSDT,XRPUSDT") remember(n, { ...was, coins: BASKET }); }
 // The old numbers in reaches of a candle have left the page: whoever had them gets the same thing told by levels.
 for (const n of ["online", "offline"]) { const was = memory(n); if (was?.config?.own) remember(n, { ...was, config: { ...was.config, own: false, rule: true } }); }
-worlds.online = new Online(api, memory("online") || FIRST, quiet, save.online); worlds.online.feed = new Feed(api, STREAMS.live);
+worlds.online = new Online(api, memory("online") || FIRST, quiet, save.online); worlds.online.feed = new Feed(api, STREAMS.live); worlds.online.years = (s) => history.look(s);
 worlds.offline = new Offline(history, memory("offline") || FIRST, quiet, save.offline, { list: memory("tries") || [], save() { remember("tries", this.list); } });
 const vault = { view: () => ({ made: false, open: false }) }, tape = { view: () => null, set() { throw Error("Запись айсбергов ведёт только Тробот на своём компьютере"); } }, cells = null, dir = "", join = (...a) => a.join("/"), mkdirSync = quiet, writeSafe = quiet;
 /*=SERVER=*/

@@ -89,14 +89,15 @@ export function marks(candles, most = 12) {
   const a = atr(candles); if (!a) return [];
   const w = swings(candles, a * 2).map((s, i, l) => ({ price: s.price, i: s.i, go: Math.min(6, Math.max(i ? Math.abs(s.price - l[i - 1].price) : 0, l[i + 1] ? Math.abs(l[i + 1].price - s.price) : 0) / a) })), near = (p) => w.filter((q) => Math.abs(q.price - p.price) <= a), out = [];
   for (const [p] of w.map((p) => [p, near(p).reduce((x, q) => x + q.go * (0.6 + 0.4 * q.i / candles.length), 0)]).sort((x, y) => y[1] - x[1])) {
-    if (out.some((o) => Math.abs(o.price - p.price) <= a * 2.2)) continue; const l = near(p), sum = l.reduce((x, q) => x + q.go, 0) || 1; out.push({ price: l.reduce((x, q) => x + q.price * q.go, 0) / sum || p.price, times: l.length }); if (out.length >= most) break;
+    if (out.some((o) => Math.abs(o.price - p.price) <= a * 2.2)) continue; const l = near(p), sum = l.reduce((x, q) => x + q.go, 0) || 1; out.push({ price: l.reduce((x, q) => x + q.price * q.go, 0) / sum || p.price, times: l.length, t: candles[Math.max(...l.map((q) => q.i))].t }); if (out.length >= most) break;
   }
   return out.sort((x, y) => x.price - y.price);
 }
 /* At a new low the last year has nothing below the price, and yet the coin has been there before: the next levels are taken from as far back as
    the days go, four on each side of what is known already. */
+const far = new WeakMap(), farOf = (days) => { let l = far.get(days); if (!l) far.set(days, l = marks(days, 40)); return l; };   // the days are the same list till tomorrow
 export function deeper(list, days, price) {
-  const a = days.length > 60 && atr(days); if (!a) return list; const low = Math.min(price, ...list.map((x) => x.price)), high = Math.max(price, ...list.map((x) => x.price)), old = marks(days, 40);
+  const a = days.length > 60 && atr(days); if (!a) return list; const low = Math.min(price, ...list.map((x) => x.price)), high = Math.max(price, ...list.map((x) => x.price)), old = farOf(days);
   return [...old.filter((x) => x.price < low - Math.max(a, low * 0.05)).slice(-4), ...list, ...old.filter((x) => x.price > high + Math.max(a, high * 0.05)).slice(0, 4)];
 }
 export function touches(candles, high) {

@@ -23,8 +23,8 @@ export function runAll(jobs) {
 if (!isMainThread && workerData?.worker) {
   const h = new History(dir), kept = new Map();
   parentPort.on("message", (jobs) => {
-    const { symbol, tf } = jobs[0]; if (!kept.has(symbol)) { kept.clear(); kept.set(symbol, [h.candles(symbol), h.info(symbol)]); }
-    const [candles, info] = kept.get(symbol), data = prepare(candles, tf), rules = { tick: info.rules.tick, qtyStep: 1e-6, minWorth: 5 };
+    const { symbol, tf } = jobs[0]; if (!kept.has(symbol)) { kept.clear(); kept.set(symbol, [h.candles(symbol), h.info(symbol), h.years(symbol)]); }
+    const [candles, info, early] = kept.get(symbol), data = prepare(candles, tf, early), rules = { tick: info.rules.tick, qtyStep: 1e-6, minWorth: 5 };
     parentPort.postMessage(jobs.map((j) => ({ ...j, ...live(data, { ...BASE_CONFIG, ...j.config }, { from: j.from, to: j.to, funding: info.funding, rules }) })));
   });
 }

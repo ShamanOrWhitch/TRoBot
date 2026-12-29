@@ -35,7 +35,7 @@ export class Offline {
   // The coin may have been changed in the settings and not by the list.
   match() { const pair = isPair(this.purse.c.symbol); if (pair !== !!this.couple) { this.finish("прервана"); this.couple = pair ? new Couple() : null; this.ci = 0; if (pair) this.now = Math.max(this.now, this.first()); this.lives.clear(); } }
   // The prices of the pair are read before START too: without them the picture is empty (27.12.2026, the owner: "the chart does not load").
-  source() { const s = this.purse.c.symbol; return this.data.get(s + this.purse.c.tf) || (() => { const c = this.history.candles(s); if (!(c[0]?.v > 0)) throw Error("Нажми ОБНОВИТЬ ИСТОРИЮ: нужны цены в долларах"); const x = prepare(c, this.purse.c.tf); this.data.set(s + this.purse.c.tf, x); return x; })(); }
+  source() { const s = this.purse.c.symbol; return this.data.get(s + this.purse.c.tf) || (() => { const c = this.history.candles(s); if (!(c[0]?.v > 0)) throw Error("Нажми ОБНОВИТЬ ИСТОРИЮ: нужны цены в долларах"); const x = prepare(c, this.purse.c.tf, this.history.years?.(s)); this.data.set(s + this.purse.c.tf, x); return x; })(); }
   stepPair() {
     const d = this.source(), C = d.candles; d.knows ||= knowledge(C);
     let i = this.ci ?? 0; if (!(C[i] && C[i].t + BASE > this.now && (!i || C[i - 1].t + BASE <= this.now))) { let lo = 0, hi = C.length; while (lo < hi) { const m = lo + hi >> 1; if (C[m].t + BASE <= this.now) lo = m + 1; else hi = m; } i = lo; }
@@ -61,7 +61,7 @@ export class Offline {
   life(symbol, e) {
     const old = this.lives.get(symbol); if (old && old.engine === e && old.data.tf === this.purse.c.tf) return old;
     const key = symbol + this.purse.c.tf;
-    if (!this.data.has(key)) { const c = this.history.candles(symbol); if (!c.length) throw Error("Нет истории " + symbol + ": нажми «Скачать историю»"); for (const k of this.data.keys()) if (k.startsWith(symbol)) this.data.delete(k); this.data.set(key, prepare(c, this.purse.c.tf)); }
+    if (!this.data.has(key)) { const c = this.history.candles(symbol); if (!c.length) throw Error("Нет истории " + symbol + ": нажми «Скачать историю»"); for (const k of this.data.keys()) if (k.startsWith(symbol)) this.data.delete(k); this.data.set(key, prepare(c, this.purse.c.tf, this.history.years?.(symbol))); }
     const info = this.history.info(symbol), r = new Replay(this.data.get(key), {}, { from: this.now, funding: info.funding, rules: info.rules, engine: e }); this.lives.set(symbol, r); return r;
   }
   forget(symbol) { for (const k of this.data.keys()) if (k.startsWith(symbol)) this.data.delete(k); this.lives.delete(symbol); }

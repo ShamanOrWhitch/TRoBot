@@ -24,13 +24,19 @@ export class Online {
     const d = this.data.get(symbol) || {}; this.data.set(symbol, d);
     if (!d.rules) d.rules = await this.api.rules(symbol);
     if (d.tf !== tf || now - (d.read || 0) > 60000 || Math.floor(now / (tf * 60000)) !== Math.floor((d.read || 0) / (tf * 60000))) {
-      const day = Math.floor(now / 864e5), [candles, days] = await Promise.all([this.api.candles(symbol, String(tf)), d.day === day ? d.days : this.api.candles(symbol, "D", 1000)]);
+      // The exchange gives a thousand days at once; what was before them is asked one time, for the levels far below and above.
+      d.early ||= this.longAgo(symbol, now);
+      const day = Math.floor(now / 864e5), [candles, days, early] = await Promise.all([this.api.candles(symbol, String(tf)), d.day === day ? d.days : this.api.candles(symbol, "D", 1000), d.day === day ? [] : d.early]);
       // Only finished candles decide, as in the laboratory; the last one is for the picture.
-      Object.assign(d, { tf, candles, done: candles.filter((k) => k.t + tf * 60000 <= now), days: days.filter((k) => k.t + 864e5 <= now), day, read: now });
+      Object.assign(d, { tf, candles, done: candles.filter((k) => k.t + tf * 60000 <= now), days: d.day === day ? d.days : [...early.filter((k) => k.t < days[0]?.t), ...days.filter((k) => k.t + 864e5 <= now)], day, read: now });
     }
     // The buyer is looked for in quarters of an hour, whatever candles the rest is decided by.
     const quarter = Math.floor(now / BAR); if (this.purse.c.mode === "buyer" && d.quarter !== quarter) { d.fine = (await this.api.candles(symbol, "15", 400)).filter((k) => k.t + BAR <= now); if (d.fine.at(-1)?.t === (quarter - 1) * BAR) d.quarter = quarter; }
     return d;
+  }
+  async longAgo(symbol, now) {
+    const own = await Promise.resolve(this.years?.(symbol)).catch(() => null) || [], mid = await (async () => this.api.klines(symbol, "D", now - 2000 * 864e5, now - 999 * 864e5))().catch(() => []) || [], end = own.at(-1)?.t ?? -Infinity;
+    return [...own, ...mid.filter((k) => k.t > end)];
   }
   // The open line first; when it is not good, the exchange is asked.
   async look(symbol) {

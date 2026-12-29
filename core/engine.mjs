@@ -167,10 +167,18 @@ export function counted(list, avg, up, a, room = 1.5) { const on = list.filter((
 export function wayOut(c, s, avg, up, a, base = null) {
   const { room, pad } = SCALE[c.frame] || SCALE[240], l = counted(levelsOf(c, s), avg, up, a, room), at = (n) => l.find((x) => x.n === n)?.price ?? null, last = Math.min(0, ...l.map((x) => x.n)), level = !c.under ? null : base !== null && c.under === 1 ? base : last ? at(Math.max(last, -Math.round(c.under))) : null;
   const stop = !c.under ? null : level === null ? Math.max(avg * 0.02, avg - up * a * (room + pad) * 2) : level - up * a * pad, risk = stop === null ? avg * c.dip : Math.abs(avg - stop); let goal = !c.goals ? null : c.by === "level" ? at(Math.round(c.goals)) : avg + up * risk * c.goals;
-  // Down there is an end: nothing falls below a twentieth of its price in one deal, so there is no goal there.
-  if (goal !== null && goal < avg * 0.05) goal = null;
-  return { goal: goal === null ? null : c.by === "level" ? goal - up * a * 0.1 : goal, level, stop, ratio: goal === null || !risk ? null : Math.abs(goal - avg) / risk, up };
+  if (goal !== null && c.by === "level") goal -= up * a * 0.1; let outs = null, far = null;
+  /* Down there is an end. A goal below nothing is no goal, and a deal without one is not to be read on the picture (the owner, 29.12.2026: "where
+     are our goals? there are levels down there"). Then each part goes out at a real level, a little before it: as many of them as there are parts,
+     two at least. Where the price has never been so low, the goal is half of the price. */
+  if (up < 0 && c.goals && (goal === null || goal < avg * 0.05)) {
+    outs = l.filter((x) => x.n > 0).sort((x, y) => x.n - y.n).map((x) => x.price + a * 0.1).filter((p) => p < avg && p > avg * 0.05).slice(0, c.by === "level" ? Math.round(c.goals) : Math.max(2, Math.round(c.outof)));
+    far = outs.length ? "levels" : "half"; if (!outs.length) outs = null; goal = outs ? outs.at(-1) : avg / 2;
+  }
+  return { goal, level, stop, ratio: goal === null || !risk ? null : Math.abs(goal - avg) / risk, up, outs, far };
 }
+// Where each of n parts goes out: at the levels when the goal is told by them, else at even steps to it.
+export function partsOf(from, way, n) { const l = way.outs, m = l?.length; if (!m) return steps(from, way.goal, n); if (n <= m) return Array.from({ length: n }, (_, k) => l[Math.ceil((k + 1) * m / n) - 1]); const all = [from, ...l]; return Array.from({ length: n }, (_, k) => { const x = (k + 1) * m / n, i = Math.min(m - 1, Math.floor(x + 1e-9)); return all[i] + (all[i + 1] - all[i]) * (x - i); }); }
 // So many prices on the way from one to the other, the last one is the end itself; and how many parts so much money can be cut into.
 export const steps = (from, to, n) => Array.from({ length: n }, (_, k) => from + (to - from) * (k + 1) / n);
 // A piece is never smaller than the exchange takes, in dollars and in coins: of ETH it is 0.01, some thirty dollars.
@@ -259,7 +267,7 @@ export function plan(c, mode, s, pos, m) {
   if (held && ruled) {
     const aim = pos.aim?.rule ? pos.aim : wayOut(c, s, pos.avg, held, pos.atr || s.atr, pos.aim?.base ?? null), close = { side: held > 0 ? "Sell" : "Buy", qty: Math.abs(pos.qty), reduce: true }, stop = aim.trail ?? aim.stop;
     const left = Math.abs(pos.qty), size = Math.max(left, pos.aim?.size || 0), sale = aim.goal === null ? 1 : 1 - (c.pull ? c.ride : 0), n = aim.goal === null ? 1 : cut(c.outof, size * sale, m, pos.avg), done = Math.min(sale < 1 ? n : n - 1, Math.round((1 - left / size) / sale * n)), start = aim.from ?? pos.avg; let rest = left;
-    if (aim.goal !== null) steps(start, aim.goal, n).forEach((p, k) => { if (k < done || !(rest > 0)) return; const qty = k === n - 1 && sale === 1 ? rest : Math.min(rest, Math.max(piece(m, pos.avg), roundTo(size * sale / n, m.qtyStep, Math.floor))); rest = Number((rest - qty).toFixed(9)); if (qty > 0) out.push({ ...close, qty, role: n > 1 ? "TP" + (k + 1) : "TP", type: "limit", price: roundTo(p, m.tick, held > 0 ? Math.floor : Math.ceil) }); });
+    if (aim.goal !== null) partsOf(start, aim, n).forEach((p, k) => { if (k < done || !(rest > 0)) return; const qty = k === n - 1 && sale === 1 ? rest : Math.min(rest, Math.max(piece(m, pos.avg), roundTo(size * sale / n, m.qtyStep, Math.floor))); rest = Number((rest - qty).toFixed(9)); if (qty > 0) out.push({ ...close, qty, role: n > 1 ? "TP" + (k + 1) : "TP", type: "limit", price: roundTo(p, m.tick, held > 0 ? Math.floor : Math.ceil) }); });
     // One part is taken: the rest must not end in a loss any more.
     const even = pos.avg * (1 + held * 0.0015), safe = done && (stop === null || (even - stop) * held > 0) && (m.price - even) * held > 0 ? even : stop;
     if (safe !== null && safe > 0) out.push({ ...close, role: "SL", type: "conditional", above: held < 0, price: roundTo(safe, m.tick) });
@@ -405,7 +413,7 @@ export class Engine {
     if (!this.c.running) want = this.halted ? [] : want.filter((w) => w.reduce);
     if (!this.halted) settle(b, want, rules.tick, now, rest);
     const need = Math.max(rules.minWorth, rules.qtyStep * price), first = c.mode === "figure" || c.mode === "hold" || c.mode === "knife" || c.mode === "buyer" || c.mode === "wide" ? work.funds : this.auto ? work.funds : Math.max(...ladder(work.funds, { min: rules.minWorth, kind: c.kind }), 0);
-    this.view = { price, s: { ...s, candles: undefined, seen: undefined }, mode, sky: this.sky, auto: this.auto, poor: first < need ? need : null, marks: levelsOf(c, s), out: !c.rule || spot ? null : b.qty && b.aim?.rule ? { goal: b.aim.goal, level: b.aim.level, stop: b.aim.stop, trail: b.aim.trail, ratio: b.aim.ratio, up: b.aim.up, held: true, avg: b.avg } : { ...wayOut(c, s, price, mode === "down" && c.shorts ? -1 : 1, s.reach || s.atr), waits: !!this.peak }, walls: all, from: c.min ?? price - c.reach * (s.atr || 0), to: c.max ?? price + c.reach * (s.atr || 0) };
+    this.view = { price, s: { ...s, candles: undefined, seen: undefined }, mode, sky: this.sky, auto: this.auto, poor: first < need ? need : null, marks: levelsOf(c, s), out: !c.rule || spot ? null : b.qty && b.aim?.rule ? { goal: b.aim.goal, level: b.aim.level, stop: b.aim.stop, trail: b.aim.trail, ratio: b.aim.ratio, far: b.aim.far, up: b.aim.up, held: true, avg: b.avg } : { ...wayOut(c, s, price, mode === "down" && c.shorts ? -1 : 1, s.reach || s.atr), waits: !!this.peak }, walls: all, from: c.min ?? price - c.reach * (s.atr || 0), to: c.max ?? price + c.reach * (s.atr || 0) };
   }
   tick({ book, trades, candles, fine, rules, way, stamp }, now) {
     this.now = now; this.rules = rules;
