@@ -1,4 +1,4 @@
-import { again, atr, cmo, deeper, greater, marks, regime, rsi, second, sma, swings, touches } from "./indicators.mjs";
+import { again, atr, cmo, deeper, greater, marks, regime, rsi, second, sma, swings, touches, fours, strong } from "./indicators.mjs";
 import { read } from "./figures.mjs";
 import { isPair, isSymbol } from "./pair.mjs";
 import { WIDE, levelAt, shareAt, usualOf } from "./wide.mjs";
@@ -80,6 +80,9 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   // ride: the share that is not sold at the goal and goes on at the stop drawn after it. dip: without a first stop the parts are bought at
   // every such step down, and it is also the "1" of the goal, counted from the average price ("докупай, усредняй").
   into: 1, outof: 3, ride: 0, dip: 0.1,
+  // wave: the parts go out by the colour of the four-hour candles, as the owner does it: the first one against us means nothing, after
+  // the next way to a new extreme the first one against us sells a part. squeeze: one part always waits far ahead for a sudden throw.
+  wave: true, squeeze: true,
   own: false, goal: 3, stop: 6, trail: 0 };
 const LIMITS = { ride: [0, 0.9], dip: [0.02, 0.4], into: [1, 6], outof: [1, 6], goals: [0, 10], under: [0, 10], pull: [0, 30], band: [0.01, 0.25], funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 120], stake: [0.1, 10000], atlas: [0, 36e9], polis: [0, 36e7], away: [0.05, 1], mark: [0, 1e9], spit: [0.05, 1], give: [1, 1e9], jump: [0, 1], line: [0, 3], low: [1, 1000], high: [1, 1000], fee: [0, 0.05], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
 const WORDS = { order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"], shape: ["edge", "even"], by: ["ratio", "level"], enter: ["average", "bottom"], take: ["sum", "farm", "coins"], when: ["line", "wait", "both"] };
@@ -88,7 +91,7 @@ export function cleanConfig(old, patch) {
   const c = { ...DEFAULTS, ...old };
   for (const k of Object.keys(c)) if (!(k in DEFAULTS)) delete c[k];
   for (const [k, v] of Object.entries(patch || {})) {
-    if (k === "running" || k === "own" || k === "shorts" || k === "longs" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap" || k === "patient" || k === "nostop" || k === "rule" || k === "along") c[k] = v === true;
+    if (k === "running" || k === "own" || k === "shorts" || k === "longs" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap" || k === "patient" || k === "nostop" || k === "rule" || k === "along" || k === "wave" || k === "squeeze") c[k] = v === true;
     else if (k === "frame") { if ([240, 1440, 10080].includes(Number(v))) c.frame = Number(v); }
     else if (k === "mine") { if (v && typeof v === "object") c.mine = Object.fromEntries(Object.entries(v).filter(([s, l]) => isSymbol(s) && Array.isArray(l)).map(([s, l]) => [s, [...new Set(l.map(Number).filter((x) => x > 0 && Number.isFinite(x)))].sort((x, y) => x - y).slice(0, 20)]).filter(([, l]) => l.length).slice(0, 40)); }
     else if (WORDS[k]) { if (WORDS[k].includes(v)) c[k] = v; }
@@ -108,14 +111,14 @@ export function cleanConfig(old, patch) {
 
 export function signals(candles) {
   const closes = candles.map((k) => k.c);
-  return { ma: sma(closes, 50), cmo: cmo(closes), rsi: rsi(closes), atr: atr(candles), regime: regime(candles), bottom: second(candles, 1), top: second(candles, -1), ceiling: touches(candles, true), floor: touches(candles, false), levels: chartLevels(candles), marks: marks(candles), lows: candles.slice(-30).map((k) => k.l), highs: candles.slice(-30).map((k) => k.h), two: { up: again(candles, 1), down: again(candles, -1) } };
+  return { ma: sma(closes, 50), cmo: cmo(closes), rsi: rsi(closes), atr: atr(candles), regime: regime(candles), bottom: second(candles, 1), top: second(candles, -1), ceiling: touches(candles, true), floor: touches(candles, false), levels: chartLevels(candles), marks: marks(candles), lows: candles.slice(-30).map((k) => k.l), highs: candles.slice(-30).map((k) => k.h), two: { up: again(candles, 1), down: again(candles, -1) }, bars: fours(candles) };
 }
 /* The same signs on the days or the weeks: the exits may be told by greater candles than the ones the bot trades on. room: how near a stop
    may stand, pad: how far behind its level, both in the reaches of such a candle. */
 export const SCALE = { 240: { room: 1.5, pad: 0.5 }, 1440: { room: 0.7, pad: 0.3 }, 10080: { room: 0.45, pad: 0.2 } };
 export function framed(s, days, frame) {
   if (frame !== 1440 && frame !== 10080) return { atr: s.atr, marks: deeper(s.marks, days, days.at(-1)?.c), lows: s.lows, highs: s.highs, two: s.two, ...SCALE[240] };
-  const last = days.slice(-400), l = frame === 1440 ? last : greater(last, frame).slice(0, -1), a = l.length > 15 && atr(l); if (!a) return null; return { atr: a, marks: deeper(marks(l), days, l.at(-1).c), lows: l.slice(-30).map((k) => k.l), highs: l.slice(-30).map((k) => k.h), two: { up: again(l, 1), down: again(l, -1) }, ...SCALE[frame] };
+  const last = days.slice(-400), l = frame === 1440 ? last : greater(last, frame).slice(0, -1), a = l.length > 15 && atr(l); if (!a) return null; const day = atr(last) / last.at(-1).c, z = frame === 1440 ? Math.max(0.12, Math.min(0.4, day * 4)) : Math.max(0.2, Math.min(0.7, day * 7)); return { atr: a, marks: strong(days, z), lows: l.slice(-30).map((k) => k.l), highs: l.slice(-30).map((k) => k.h), two: { up: again(l, 1), down: again(l, -1) }, ...SCALE[frame] };
 }
 // Prices where the market has turned before, near ones put together. They stand in for walls where there is no book.
 export function chartLevels(candles) {
@@ -166,16 +169,20 @@ export function counted(list, avg, up, a, room = 1.5) { const on = list.filter((
 // base: the two bottoms the deal was taken at; its first stop lies behind them.
 export function wayOut(c, s, avg, up, a, base = null) {
   const { room, pad } = SCALE[c.frame] || SCALE[240], l = counted(levelsOf(c, s), avg, up, a, room), at = (n) => l.find((x) => x.n === n)?.price ?? null, last = Math.min(0, ...l.map((x) => x.n)), level = !c.under ? null : base !== null && c.under === 1 ? base : last ? at(Math.max(last, -Math.round(c.under))) : null;
-  const stop = !c.under ? null : level === null ? Math.max(avg * 0.02, avg - up * a * (room + pad) * 2) : level - up * a * pad, risk = stop === null ? avg * c.dip : Math.abs(avg - stop); let goal = !c.goals ? null : c.by === "level" ? at(Math.round(c.goals)) : avg + up * risk * c.goals;
+  const stop = !c.under ? null : level === null ? Math.max(avg * 0.02, avg - up * a * (room + pad) * 2) : level - up * a * pad, risk = stop === null ? avg * c.dip : Math.abs(avg - stop); let goal = !c.goals ? null : at(Math.round(c.goals));
+  /* One to three is three such ways one after another: each takes the same share of the price that is left, so downwards there is no end and
+     no goal below nothing (the owner: "both ways it goes to infinity, the noughts only grow after the comma"). Near that place a real level is
+     looked for, and the way out stands a little before it. */
+  if (c.goals && c.by !== "level") { const one = Math.abs(Math.log((stop ?? avg * (1 - up * c.dip)) / avg)), far = avg * Math.exp(up * one * c.goals), near = l.filter((x) => { const n = Math.log(x.price / avg) * up / one; return n > c.goals - 0.5 && n < c.goals + 0.75; }).sort((x, y) => Math.abs(Math.log(x.price / far)) - Math.abs(Math.log(y.price / far)))[0]; goal = near && (near.price - avg) * up > a * 0.3 ? near.price - up * a * 0.1 : far; }
   if (goal !== null && c.by === "level") goal -= up * a * 0.1; let outs = null, far = null;
   /* Down there is an end. A goal below nothing is no goal, and a deal without one is not to be read on the picture (the owner, 29.12.2026: "where
      are our goals? there are levels down there"). Then each part goes out at a real level, a little before it: as many of them as there are parts,
      two at least. Where the price has never been so low, the goal is half of the price. */
-  if (up < 0 && c.goals && (goal === null || goal < avg * 0.05)) {
+  if (up < 0 && c.goals && goal === null) {
     outs = l.filter((x) => x.n > 0).sort((x, y) => x.n - y.n).map((x) => x.price + a * 0.1).filter((p) => p < avg && p > avg * 0.05).slice(0, c.by === "level" ? Math.round(c.goals) : Math.max(2, Math.round(c.outof)));
     far = outs.length ? "levels" : "half"; if (!outs.length) outs = null; goal = outs ? outs.at(-1) : avg / 2;
   }
-  return { goal, level, stop, ratio: goal === null || !risk ? null : Math.abs(goal - avg) / risk, up, outs, far };
+  return { goal, level, stop, ratio: goal === null || !risk ? null : Math.abs(Math.log(goal / avg)) / Math.abs(Math.log((stop ?? avg * (1 - up * c.dip)) / avg)), up, outs, far };
 }
 // Where each of n parts goes out: at the levels when the goal is told by them, else at even steps to it.
 export function partsOf(from, way, n) { const l = way.outs, m = l?.length; if (!m) return steps(from, way.goal, n); if (n <= m) return Array.from({ length: n }, (_, k) => l[Math.ceil((k + 1) * m / n) - 1]); const all = [from, ...l]; return Array.from({ length: n }, (_, k) => { const x = (k + 1) * m / n, i = Math.min(m - 1, Math.floor(x + 1e-9)); return all[i] + (all[i + 1] - all[i]) * (x - i); }); }
@@ -183,6 +190,14 @@ export function partsOf(from, way, n) { const l = way.outs, m = l?.length; if (!
 export const steps = (from, to, n) => Array.from({ length: n }, (_, k) => from + (to - from) * (k + 1) / n);
 // A piece is never smaller than the exchange takes, in dollars and in coins: of ETH it is 0.01, some thirty dollars.
 export const piece = (m, price) => Math.max(m.qtyStep, Math.ceil(m.minWorth * 1.05 / price / m.qtyStep - 1e-9) * m.qtyStep);
+/* How a deal is led by the candles of four hours. The first candle against us: nothing. The price goes our way again, further than before,
+   and then the first one against us: a part is sold, if the deal has earned at least `least` of its first risk. And so each time. */
+export const WAVE = { least: 1, skip: 1 }, SQUEEZE = { reach: 5, wall: 1.5 };
+export function waves(w, bars, up, since, from, one) {
+  const x = w || { t: since - 144e5, run: 0, pulls: 0, best: null, fresh: false, sell: 0 };
+  for (const k of bars) { if (k.t <= x.t) continue; x.t = k.t; const way = (k.c - k.o) * up; if (way > 0) { x.run += 1; if (x.best === null || (k.c - x.best) * up > 0) { x.best = k.c; x.fresh = true; } } else if (way < 0) { if (x.run >= 2 && x.fresh) { x.pulls += 1; if (x.pulls > WAVE.skip && Math.log(k.c / from) * up >= one * WAVE.least) x.sell += 1; x.fresh = false; } x.run = 0; } }
+  return x;
+}
 const cut = (n, qty, m, price) => Math.max(1, Math.min(Math.round(n), Math.floor(qty / piece(m, price) + 1e-6)));
 /* The orders that should stand now. pos: { qty, avg, tag, atr, best }; m: { price, tick, qtyStep, minWorth, bids, asks }.
    mode: what the switch, or the autopilot, says. */
@@ -267,7 +282,16 @@ export function plan(c, mode, s, pos, m) {
   if (held && ruled) {
     const aim = pos.aim?.rule ? pos.aim : wayOut(c, s, pos.avg, held, pos.atr || s.atr, pos.aim?.base ?? null), close = { side: held > 0 ? "Sell" : "Buy", qty: Math.abs(pos.qty), reduce: true }, stop = aim.trail ?? aim.stop;
     const left = Math.abs(pos.qty), size = Math.max(left, pos.aim?.size || 0), sale = aim.goal === null ? 1 : 1 - (c.pull ? c.ride : 0), n = aim.goal === null ? 1 : cut(c.outof, size * sale, m, pos.avg), done = Math.min(sale < 1 ? n : n - 1, Math.round((1 - left / size) / sale * n)), start = aim.from ?? pos.avg; let rest = left;
-    if (aim.goal !== null) partsOf(start, aim, n).forEach((p, k) => { if (k < done || !(rest > 0)) return; const qty = k === n - 1 && sale === 1 ? rest : Math.min(rest, Math.max(piece(m, pos.avg), roundTo(size * sale / n, m.qtyStep, Math.floor))); rest = Number((rest - qty).toFixed(9)); if (qty > 0) out.push({ ...close, qty, role: n > 1 ? "TP" + (k + 1) : "TP", type: "limit", price: roundTo(p, m.tick, held > 0 ? Math.floor : Math.ceil) }); });
+    if (c.wave && aim.wave) {
+      const one = Math.max(piece(m, pos.avg), roundTo(size * sale / n, m.qtyStep, Math.floor)), keep = roundTo(size * (1 - sale), m.qtyStep, Math.floor), tight = held > 0 ? Math.floor : Math.ceil; rest = Math.max(0, left - keep);
+      if (n > 1 && done < n - 1 && rest > one) {
+        if (aim.wave.sell > (aim.wave.sold || 0)) return [{ ...close, qty: one, role: "TPW", type: "market" }];
+        /* A throw: nobody is quick enough to run after it, so a part stands far ahead beforehand. When the price already flies and a big order
+           stands in its way, the part goes in front of that order: there it will stop. */
+        if (c.squeeze) { const quick = m.ref && Math.abs(m.price - m.ref) > s.atr * SQUEEZE.wall && (m.price - m.ref) * held > 0, wall = quick && (held > 0 ? m.asks : m.bids).filter((w) => !w.chart && (w.price - m.price) * held > 0).sort((x, y) => (x.price - y.price) * held)[0], base = aim.wave.last ?? m.price, p = wall ? wall.price - held * m.tick : base * Math.exp(held * SQUEEZE.reach * s.atr / base); if ((p - pos.avg) * held > 0 && (aim.goal === null || (aim.goal - p) * held > 0)) { out.push({ ...close, qty: one, role: "TPS", type: "limit", price: roundTo(p, m.tick, tight) }); rest -= one; } }
+      }
+      if (aim.goal !== null && rest > 0) out.push({ ...close, qty: Number(rest.toFixed(9)), role: "TP", type: "limit", price: roundTo(aim.goal, m.tick, tight) });
+    } else if (aim.goal !== null) partsOf(start, aim, n).forEach((p, k) => { if (k < done || !(rest > 0)) return; const qty = k === n - 1 && sale === 1 ? rest : Math.min(rest, Math.max(piece(m, pos.avg), roundTo(size * sale / n, m.qtyStep, Math.floor))); rest = Number((rest - qty).toFixed(9)); if (qty > 0) out.push({ ...close, qty, role: n > 1 ? "TP" + (k + 1) : "TP", type: "limit", price: roundTo(p, m.tick, held > 0 ? Math.floor : Math.ceil) }); });
     // One part is taken: the rest must not end in a loss any more.
     const even = pos.avg * (1 + held * 0.0015), safe = done && (stop === null || (even - stop) * held > 0) && (m.price - even) * held > 0 ? even : stop;
     if (safe !== null && safe > 0) out.push({ ...close, role: "SL", type: "conditional", above: held < 0, price: roundTo(safe, m.tick) });
@@ -373,8 +397,9 @@ export class Engine {
        After it the autopilot does not run in again at once: the price must leave the best of that deal behind, or the days must turn. */
     if (c.rule) { { const key = c.frame + ":" + c.symbol; if (this.frameOf !== way || this.frameKey !== key) { this.framed = framed(s, way || [], c.frame); this.frameOf = way; this.frameKey = key; } } const f = this.framed; if (f && c.frame === 240) s = { ...s, marks: deeper(s.marks || [], way || [], price) }; else if (f) s = { ...s, marks: f.marks, lows: f.lows, highs: f.highs, two: f.two, reach: f.atr }; }
     if (c.rule && b.qty && RULED.includes(b.tag)) {
-      if (b.aim?.t) b.took = b.aim.t; const up = Math.sign(b.qty), a = s.reach || b.atr || s.atr, key = JSON.stringify([c.dip, c.under ? 0 : b.avg, c.goals, c.under, c.pull, c.by, c.frame, c.mine?.[c.symbol], b.since]), old = b.aim || {}, base = old.base ?? null, start = c.under ? old.from ?? b.avg : b.avg; if (old.rule !== key) b.aim = { first: old.first ?? b.avg, t: old.t, base, plan: old.plan, parts: old.parts, size: old.size, sold: old.sold, from: start, rule: key, trail: null, ...wayOut(c, s, start, up, a, base) };
+      if (b.aim?.t) b.took = b.aim.t; const up = Math.sign(b.qty), a = s.reach || b.atr || s.atr, key = JSON.stringify([c.dip, c.under ? 0 : b.avg, c.wave, c.goals, c.under, c.pull, c.by, c.frame, c.mine?.[c.symbol], b.since]), old = b.aim || {}, base = old.base ?? null, start = c.under ? old.from ?? b.avg : b.avg; if (old.rule !== key) b.aim = { first: old.first ?? b.avg, t: old.t, base, plan: old.plan, parts: old.parts, size: old.size, sold: old.sold, wave: old.wave, from: start, rule: key, trail: null, ...wayOut(c, s, start, up, a, base) };
       if (Math.abs(b.qty) < (b.aim.size || 0) * 0.999) b.aim.sold = true; b.aim.size = Math.max(b.aim.size || 0, Math.abs(b.qty));
+      if (c.wave) { const one = Math.abs(Math.log((b.aim.stop ?? b.aim.from * (1 - up * c.dip)) / b.aim.from)) || 0.01, sold = b.fills.filter((f) => f.role === "TPW" && f.time >= b.since).length; b.aim.wave = { ...waves(b.aim.wave && { ...b.aim.wave }, s.bars || [], up, b.since, b.aim.from, one), sold, last: s.bars?.at(-1)?.c }; }
       const n = Math.round(c.pull), l = up > 0 ? s.lows : s.highs; if (n && l?.length >= n) { const t = (up > 0 ? Math.min(...l.slice(-n)) : Math.max(...l.slice(-n))) - up * a * 0.1; if ((t - b.avg) * up > b.avg * 0.002 && (b.aim.trail === null || (t - b.aim.trail) * up > 0)) b.aim.trail = t; }
       this.open = { t: b.since, avg: b.aim.from, goal: b.aim.goal, stop: b.aim.stop, up };
       this.peak = c.enter === "bottom" ? null : { best: b.best, up, way: this.sky.mode };

@@ -79,7 +79,7 @@ export function again(candles, side) {
 }
 /** Weeks from Monday, months from the first day; days come in, finished or not. */
 export function greater(days, tf) {
-  const key = tf === 10080 ? (t) => Math.floor((t - 3456e5) / 6048e5) * 6048e5 + 3456e5 : (t) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); }, out = []; let k = null;
+  const key = tf === 525600 ? (t) => Date.UTC(new Date(t).getUTCFullYear(), 0, 1) : tf === 10080 ? (t) => Math.floor((t - 3456e5) / 6048e5) * 6048e5 + 3456e5 : (t) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); }, out = []; let k = null;
   for (const d of days) { const t = key(d.t); if (!k || k.t !== t) { k = { t, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v }; out.push(k); } else { k.h = Math.max(k.h, d.h); k.l = Math.min(k.l, d.l); k.c = d.c; k.v += d.v; } } return out;
 }
 // A level touched several times from one side: { price, touches }. The owner's quick trade is the break at the fourth touch.
@@ -92,6 +92,19 @@ export function marks(candles, most = 12) {
     if (out.some((o) => Math.abs(o.price - p.price) <= a * 2.2)) continue; const l = near(p), sum = l.reduce((x, q) => x + q.go, 0) || 1; out.push({ price: l.reduce((x, q) => x + q.price * q.go, 0) / sum || p.price, times: l.length, t: candles[Math.max(...l.map((q) => q.i))].t }); if (out.length >= most) break;
   }
   return out.sort((x, y) => x.price - y.price);
+}
+/* The real levels: places a price has left far behind, told in shares and not in dollars, out of all the days there are (the owner, 29.12.2026: "you
+   draw by some weak local levels, micro supports; when they are broken the price flies far away"). z: how big a move makes a turn, 0.18 - a fifth. */
+export function strong(days, z, most = 14) {
+  const w = swings(days.map((k) => ({ h: Math.log(k.h), l: Math.log(k.l) })), z).map((s, i, l) => ({ p: s.price, i: s.i, go: Math.min(6, Math.max(i ? Math.abs(s.price - l[i - 1].price) : 0, l[i + 1] ? Math.abs(l[i + 1].price - s.price) : 0) / z) })), near = (p) => w.filter((q) => Math.abs(q.p - p.p) <= z * 0.4), out = [];
+  for (const [p] of w.map((p) => [p, near(p).reduce((x, q) => x + q.go, 0)]).sort((x, y) => y[1] - x[1])) { if (out.some((o) => Math.abs(Math.log(o.price) - p.p) <= z * 0.8)) continue; const l = near(p), sum = l.reduce((x, q) => x + q.go, 0) || 1; out.push({ price: Math.exp(l.reduce((x, q) => x + q.p * q.go, 0) / sum), times: l.length, t: days[Math.max(...l.map((q) => q.i))].t }); if (out.length >= most) break; }
+  return out.sort((x, y) => x.price - y.price);
+}
+/** Candles of four hours, only finished ones: by their colour a deal is led. */
+export function fours(candles) {
+  const n = candles.length; if (n < 3) return []; const H = 144e5, gap = candles[n - 1].t - candles[n - 2].t; if (!(gap > 0) || gap >= H) return candles.slice(-40);
+  const out = []; let k = null; for (const c of candles) { const t = Math.floor(c.t / H) * H; if (!k || k.t !== t) { k = { t, o: c.o, h: c.h, l: c.l, c: c.c, end: c.t }; out.push(k); } else { k.h = Math.max(k.h, c.h); k.l = Math.min(k.l, c.l); k.c = c.c; k.end = c.t; } }
+  if (out.at(-1).end + gap < out.at(-1).t + H) out.pop(); if (out[0] && candles[0].t !== out[0].t) out.shift(); return out.slice(-40);
 }
 /* At a new low the last year has nothing below the price, and yet the coin has been there before: the next levels are taken from as far back as
    the days go, four on each side of what is known already. */
