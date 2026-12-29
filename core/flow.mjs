@@ -2,7 +2,7 @@
    poured between ATLAS and POLIS"). The same purse of tokens as in the time machine, but its clock is the clock on the wall: a price comes every
    four hours, and what is decided is done at it. */
 import { Offline } from "./offline.mjs"; import { Couple, knowledge, live } from "./couple.mjs"; import { DEFAULTS, cleanConfig } from "./engine.mjs"; import { BASE } from "./history.mjs"; import { PAIR } from "./pair.mjs"; import { revive } from "./purse.mjs";
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), FRESH = 6e5, only = (c) => ({ ...c, symbol: PAIR, cash: false });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), FRESH = 6e5, only = (c) => ({ ...c, symbol: PAIR });
 export class Flow extends Offline {
   constructor(history, saved, log, save) { super(history, { ...saved, config: only(saved?.config || { mode: "auto", step: 0.05, atlas: 10000, polis: 0 }), coins: [PAIR] }, log, save); this.pours = true; this.watch = false; this.asked = 0; if (saved?.config?.running === true) this.purse = revive({ ...saved, config: only(saved.config), coins: [PAIR] }, log, { levels: "chart" }); }
   get end() { const C = this.history.candles(PAIR); return C.length ? C.at(-1).t + BASE : 0; }
