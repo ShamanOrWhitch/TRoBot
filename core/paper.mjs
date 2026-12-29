@@ -5,6 +5,7 @@ import { roundTo } from "./density.mjs";
 export const FEES = { maker: 0.0002, taker: 0.00055, slip: 0.0005 };
 export class PaperBroker {
   constructor(funds = 80, saved) { Object.assign(this, { funds, cash: 0, qty: 0, avg: 0, last: 0, atr: 0, calm: 0, best: 0, price: 0, fees: 0, paid: 0, tag: null, orders: [], fills: [], next: 1, keep: 500 }, saved); }
+  get paper() { return true; }   // the real exchange opens at the market, its stop goes with the order
   place(o) { const order = { id: this.next++, type: "limit", reduce: false, ...o }; this.orders.push(order); return order; }
   cancel(filter = () => true) { const gone = this.orders.filter(filter); if (gone.length) this.orders = this.orders.filter((o) => !gone.includes(o)); return gone.length; }
   equity(price = this.price) { return this.funds + this.cash + this.qty * (price - this.avg); }
@@ -70,7 +71,8 @@ export class PaperBroker {
   /* A finished candle of the history. Nobody knows what came first inside it, so the worst for the open position does; a
      stop is filled worse than its price, and at the opening when the price has jumped over it. */
   onBar(k, now) {
-    const slip = (o, p) => p * (1 + (o.side === "Buy" ? 1 : -1) * FEES.slip), done = (o) => { this.orders = this.orders.filter((x) => x !== o); if (!this.qty) this.cancel((x) => x.reduce); };
+    // Whoever takes from the market moves it: by the reach of the candle times the root of his share in its turnover. $100 in XRP is nothing, in a thin coin it is seen.
+    const push = (o, p) => k.v > 0 ? Math.min(0.1, (k.h - k.l) / k.o * Math.sqrt(o.qty * p / (k.v * k.o))) : 0, slip = (o, p) => p * (1 + (o.side === "Buy" ? 1 : -1) * (FEES.slip + push(o, p))), done = (o) => { this.orders = this.orders.filter((x) => x !== o); if (!this.qty) this.cancel((x) => x.reduce); };
     for (const o of [...this.orders]) if (this.orders.includes(o) && (o.type === "market" || o.type === "conditional" && (o.above ? k.o >= o.price : k.o <= o.price) || o.type === "limit" && !o.old && (o.side === "Buy" ? k.o < o.price : k.o > o.price))) { this.fill(o, slip(o, k.o), o.qty, true, now); done(o); }
     this.guard(k.o, k.o, k.o, now);
     for (const o of this.orders) o.old = true;

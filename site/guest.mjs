@@ -50,11 +50,12 @@ class GuestHistory {
     this.kept.set(s, [...old, ...got].sort((a, b) => a.t - b.t).filter((k, i, l) => k.t < end && (!i || k.t !== l[i - 1].t))); this.facts.set(s, { rules: this.info(s).rules || await api.rules(s), funding: this.info(s).funding });
   }
 }
-const history = new GuestHistory(), worlds = {}, last = {}, keeper = (n) => (now) => { if (!now && Date.now() - (last[n] || 0) < 4000) return; last[n] = Date.now(); remember(n, worlds[n].state()); }, FIRST = { config: { symbol: "XRPUSDT", funds: 100 }, coins: BASKET }, save = { online: keeper("online"), offline: keeper("offline") }, quiet = () => {};
+const history = new GuestHistory(), worlds = {}, last = {}, keeper = (n) => (now) => { if (!now && Date.now() - (last[n] || 0) < 4000) return; last[n] = Date.now(); remember(n, worlds[n].state()); }, FIRST = { config: { symbol: "XRPUSDT", funds: 100, soft: true, rule: true, frame: 1440 }, coins: BASKET }, save = { online: keeper("online"), offline: keeper("offline") }, quiet = () => {};
 // A desk of the first days held two coins only; what it has earned stays, the basket grows to the one of the home desk.
 for (const n of ["online", "offline"]) { const was = memory(n); if (was?.coins && [...was.coins].sort().join() === "ADAUSDT,XRPUSDT") remember(n, { ...was, coins: BASKET }); }
 // The old numbers in reaches of a candle have left the page: whoever had them gets the same thing told by levels.
 for (const n of ["online", "offline"]) { const was = memory(n); if (was?.config?.own) remember(n, { ...was, config: { ...was.config, own: false, rule: true } }); }
+for (const n of ["online", "offline"]) { const was = memory(n); if (was?.config && was.config.soft === undefined) remember(n, { ...was, config: { ...was.config, soft: true } }); }
 worlds.online = new Online(api, memory("online") || FIRST, quiet, save.online); worlds.online.feed = new Feed(api, STREAMS.live); worlds.online.years = (s) => history.look(s);
 worlds.offline = new Offline(history, memory("offline") || FIRST, quiet, save.offline, { list: memory("tries") || [], save() { remember("tries", this.list); } });
 const vault = { view: () => ({ made: false, open: false }) }, tape = { view: () => null, set() { throw Error("Запись айсбергов ведёт только Тробот на своём компьютере"); } }, cells = null, dir = "", join = (...a) => a.join("/"), mkdirSync = quiet, writeSafe = quiet;
@@ -72,7 +73,9 @@ window.fetch = async (url, options) => {
     const look = /^\/api\/(chart|flow)-(online|offline)(?:\?tf=(\d+))?$/.exec(u); if (look) { const tf = TF[look[3]] ? Number(look[3]) : 60; if (look[2] === "offline") { past(); await one(off.purse.c.symbol); } return answer(200, await (look[1] === "chart" ? chart(look[2], tf) : flow(look[2]))); }
     if (q !== "online" && q !== "offline") return answer(404, { error: "Этого в гостевом пульте нет" });
     if (q === "offline") past(); if (options?.method !== "POST") return answer(200, { boot, ...state(q) });
-    const o = JSON.parse(options.body); if (q === "offline" && o.do === "coin") { const s = String(o.symbol || "").toUpperCase(); past(); if (isSymbol(s)) await one(s); await another(s, o.day); worlds.offline.settle(); } else command(q, o); return answer(200, { boot, ...state(q) });
+    const o = JSON.parse(options.body); if (q === "offline" && o.do === "coin") { const s = String(o.symbol || "").toUpperCase(); past(); if (isSymbol(s)) await one(s); await another(s, o.day); worlds.offline.settle(); } else { command(q, o); if (q === "online" && worlds.online.watch && o.do !== "draft" && o.do !== "scan") { worlds.online.pressed(o); window.trobotLive.changed?.(o); } } return answer(200, { boot, ...state(q) });
   } catch (e) { return answer(400, { error: e.message }); }
 };
+// For the cabinet: the robot of the site is shown on this desk, and told what has been pressed (site/cabinet.js).
+window.trobotLive = { get: () => JSON.stringify(worlds.online.state()), adopt: (x) => { worlds.online.adopt(x); save.online(true); }, press: (o) => { command("online", o); worlds.online.pressed(o); }, get running() { return worlds.online.purse.c.running; }, get lived() { return worlds.online.lived; }, changed: null };
 worlds.online.run(); worlds.offline.run(); addEventListener("pagehide", () => { for (const n of ["online", "offline"]) save[n](true); });

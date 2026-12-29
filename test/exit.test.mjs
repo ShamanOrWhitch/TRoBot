@@ -86,3 +86,8 @@ test("the end of a throw that nobody has traded out draws the goal to itself; on
   const days = Array.from({ length: 60 }, (_, i) => ({ t: i * 864e5, o: 100, h: 101, l: 99, c: 100 })); days[40] = { ...days[40], l: 70 }; const x = tails(days); assert.equal(x.length, 1); assert.equal(x[0].up, -1); assert.ok(x[0].price > 72 && x[0].price < 78, String(x[0].price));
   assert.equal(tails([...days, { t: 60 * 864e5, o: 76, h: 77, l: 74, c: 75 }]).length, 0); const c = cleanConfig(DEFAULTS, { rule: true, frame: 240, goals: 3, under: 1 }), s = { ...LOOK, marks: [{ price: 108 }], tails: x }, w = wayOut(c, s, 100, -1, 2); assert.ok(Math.abs(w.goal - x[0].price) < 1, "the goal " + w.goal); assert.ok(wayOut(c, { ...s, tails: [] }, 100, -1, 2).goal !== w.goal);
 });
+test("the stop that is drawn after the price never stands on the wrong side of it: SOL of 19.12.2026 was thrown out in the same quarter of an hour", () => {
+  const e = new Engine(new PaperBroker(100), { symbol: "SOLUSDT", mode: "down", rule: true, goals: 3, under: 1, pull: 4, outof: 1, frame: 240, running: true, levels: "chart" }), rules = { tick: 0.01, qtyStep: 0.1, minWorth: 5 }, none = { b: [], a: [] }, b = e.broker; let now = 0;
+  b.fill({ side: "Sell", tag: "down", role: "S1" }, 60, 0.7, false, 1); const go = (price, highs) => { now += 144e5; e.decide({ ...LOOK, marks: [{ price: 68 }], lows: [50, 50, 50, 50], highs }, [], price, none, none, rules, now, 0, now); return b.orders.find((o) => o.role === "SL")?.price; };
+  assert.ok(go(60.2, [58, 58.5, 59, 58]) > 68, "a stop under the price of a short"); assert.ok(go(55, [58, 58.5, 58, 57]) < 60, "in profit it is drawn after the price");
+});

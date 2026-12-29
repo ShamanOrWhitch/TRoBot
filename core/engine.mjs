@@ -83,6 +83,8 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   // wave: the parts go out by the colour of the four-hour candles, as the owner does it: the first one against us means nothing, after
   // the next way to a new extreme the first one against us sells a part. squeeze: one part always waits far ahead for a sudden throw.
   wave: true, squeeze: true,
+  // soft: the way in is a limit order a tenth of a candle better than the price; it stands three candles, then the market is taken.
+  soft: false,
   own: false, goal: 3, stop: 6, trail: 0 };
 const LIMITS = { ride: [0, 0.9], dip: [0.02, 0.4], into: [1, 6], outof: [1, 6], goals: [0, 10], under: [0, 10], pull: [0, 30], band: [0.01, 0.25], funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 120], stake: [0.1, 10000], atlas: [0, 36e9], polis: [0, 36e7], away: [0.05, 1], mark: [0, 1e9], spit: [0.05, 1], give: [1, 1e9], jump: [0, 1], line: [0, 3], low: [1, 1000], high: [1, 1000], fee: [0, 0.05], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
 const WORDS = { order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"], shape: ["edge", "even"], by: ["ratio", "level"], enter: ["average", "bottom"], take: ["sum", "farm", "coins"], when: ["line", "wait", "both"] };
@@ -91,7 +93,7 @@ export function cleanConfig(old, patch) {
   const c = { ...DEFAULTS, ...old };
   for (const k of Object.keys(c)) if (!(k in DEFAULTS)) delete c[k];
   for (const [k, v] of Object.entries(patch || {})) {
-    if (k === "running" || k === "own" || k === "shorts" || k === "longs" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap" || k === "patient" || k === "nostop" || k === "rule" || k === "along" || k === "wave" || k === "squeeze") c[k] = v === true;
+    if (k === "running" || k === "own" || k === "shorts" || k === "longs" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap" || k === "patient" || k === "nostop" || k === "rule" || k === "along" || k === "wave" || k === "squeeze" || k === "soft") c[k] = v === true;
     else if (k === "frame") { if ([240, 1440, 10080].includes(Number(v))) c.frame = Number(v); }
     else if (k === "mine") { if (v && typeof v === "object") c.mine = Object.fromEntries(Object.entries(v).filter(([s, l]) => isSymbol(s) && Array.isArray(l)).map(([s, l]) => [s, [...new Set(l.map(Number).filter((x) => x > 0 && Number.isFinite(x)))].sort((x, y) => x - y).slice(0, 20)]).filter(([, l]) => l.length).slice(0, 40)); }
     else if (WORDS[k]) { if (WORDS[k].includes(v)) c[k] = v; }
@@ -215,7 +217,7 @@ export function plan(c, mode, s, pos, m) {
     // After losses the careful part falls under what the exchange takes. Then it is the smallest order, not a silent wait.
     if (side && qty * m.price < m.minWorth) { qty = roundTo(m.minWorth / m.price, m.qtyStep, Math.ceil); if (qty * m.price > Math.min(c.funds, m.room ?? Infinity)) qty = 0; }
     const parts = side && c.rule ? cut(c.into, qty, m, m.price) : 1, plan = qty; if (parts > 1) qty = qtyFor(qty * m.price / parts, m.price);
-    return side && qty * m.price >= m.minWorth ? [{ role: side > 0 ? "A+" : "A-", side: side > 0 ? "Buy" : "Sell", type: "market", price: m.price, qty, tag: "auto", ...(early || parts > 1 ? { aim: { ...(early ? { t: sign[0].t, base: sign[0].base } : {}), ...(parts > 1 ? { plan, parts } : {}) } } : {}) }] : [];
+    const wait = c.soft && !early && m.entry > 0 && (m.waited || 0) < 3; return side && qty * m.price >= m.minWorth ? [{ role: side > 0 ? "A+" : "A-", side: side > 0 ? "Buy" : "Sell", type: wait ? "limit" : "market", price: wait ? roundTo(m.entry - side * s.atr * 0.1, m.tick, side > 0 ? Math.floor : Math.ceil) : m.price, qty, tag: "auto", ...(early || parts > 1 ? { aim: { ...(early ? { t: sign[0].t, base: sign[0].base } : {}), ...(parts > 1 ? { plan, parts } : {}) } } : {}) }] : [];
   }
   if (mode === "hold" && !held) { const qty = qtyFor(c.funds * 0.99, m.price); return qty * m.price >= m.minWorth ? [{ role: "H+", side: "Buy", type: "market", price: m.price, qty, tag: "hold" }] : []; }
   // The grid: without leverage and without a stop, it only changes one for the other. The owner of a level is the broker.
@@ -377,6 +379,9 @@ export class Engine {
     this.halted = null; this.pull("ручной ордер", (o) => !o.reduce && !o.hand); return b.place({ ...order, qty });
   }
   unhand(id) { return this.pull("снят рукой", (o) => o.hand && o.id === id); }
+  /* What the engine itself remembers beside its money: a robot that is woken every quarter of an hour goes on from the same place. */
+  memo() { return { deals: this.deals.slice(-40), open: this.open, peak: this.peak || null, sky: this.sky?.mode || null, rest: this.rest ?? null, entry: this.entry || null, trace: this.trace, halted: this.halted || null }; }
+  recall(x) { if (!x || typeof x !== "object") return; if (Array.isArray(x.deals)) this.deals = x.deals.slice(-40); this.open = x.open || null; this.peak = x.peak || null; if (x.sky) this.sky = { mode: x.sky }; if (x.rest !== null) this.rest = x.rest; this.entry = x.entry || null; if (Array.isArray(x.trace)) this.trace = x.trace.slice(-5); if (x.halted) this.halted = x.halted; }
   flat(why) {
     this.c = { ...this.c, running: false }; this.halted = why; this.broker.cancel();
     if (this.broker.qty) this.broker.place({ role: "FLAT", type: "market", reduce: true, side: this.broker.qty > 0 ? "Sell" : "Buy", qty: Math.abs(this.broker.qty) });
@@ -400,7 +405,7 @@ export class Engine {
       if (b.aim?.t) b.took = b.aim.t; const up = Math.sign(b.qty), a = s.reach || b.atr || s.atr, key = JSON.stringify([c.dip, c.under ? 0 : b.avg, c.wave, c.goals, c.under, c.pull, c.by, c.frame, c.mine?.[c.symbol], b.since]), old = b.aim || {}, base = old.base ?? null, start = c.under ? old.from ?? b.avg : b.avg; if (old.rule !== key) b.aim = { first: old.first ?? b.avg, t: old.t, base, plan: old.plan, parts: old.parts, size: old.size, sold: old.sold, wave: old.wave, from: start, rule: key, trail: null, ...wayOut(c, s, start, up, a, base) };
       if (Math.abs(b.qty) < (b.aim.size || 0) * 0.999) b.aim.sold = true; b.aim.size = Math.max(b.aim.size || 0, Math.abs(b.qty));
       if (c.wave) { const one = Math.abs(Math.log((b.aim.stop ?? b.aim.from * (1 - up * c.dip)) / b.aim.from)) || 0.01, sold = b.fills.filter((f) => f.role === "TPW" && f.time >= b.since).length; b.aim.wave = { ...waves(b.aim.wave && { ...b.aim.wave }, s.bars || [], up, b.since, b.aim.from, one), sold, last: s.bars?.at(-1)?.c }; }
-      const n = Math.round(c.pull), l = up > 0 ? s.lows : s.highs; if (n && l?.length >= n) { const t = (up > 0 ? Math.min(...l.slice(-n)) : Math.max(...l.slice(-n))) - up * a * 0.1; if ((t - b.avg) * up > b.avg * 0.002 && (b.aim.trail === null || (t - b.aim.trail) * up > 0)) b.aim.trail = t; }
+      const n = Math.round(c.pull), l = up > 0 ? s.lows : s.highs; if (n && l?.length >= n) { const t = (up > 0 ? Math.min(...l.slice(-n)) : Math.max(...l.slice(-n))) - up * a * 0.1; if ((t - b.avg) * up > b.avg * 0.002 && (price - t) * up > a * 0.05 && (b.aim.trail === null || (t - b.aim.trail) * up > 0)) b.aim.trail = t; }
       this.open = { t: b.since, avg: b.aim.from, goal: b.aim.goal, stop: b.aim.stop, up };
       this.peak = c.enter === "bottom" ? null : { best: b.best, up, way: this.sky.mode };
     }
@@ -419,7 +424,8 @@ export class Engine {
     const use = (k, book) => [...(c.levels === "chart" ? [] : book), ...(c.levels === "book" ? [] : s.levels.filter((l) => k === "b" ? l.price < price : l.price > price))];
     // The price of about an hour ago, a new one every quarter: a knife is measured from it.
     const quarter = Math.floor(now / 9e5); if (this.trace.at(-1)?.[0] !== quarter) { this.trace.push([quarter, price]); if (this.trace.length > 5) this.trace.shift(); }
-    const m = { ref: this.trace.find(([q]) => q >= quarter - 4 && q <= quarter - 3)?.[1], price, now, room: this.room?.(), ...rules, bids: use("b", proven.b), asks: use("a", proven.a) };
+    if (b.qty || !c.running || !b.paper) this.entry = null; else if (this.entry?.stamp !== stamp) this.entry = { stamp, price, n: this.entry ? this.entry.n + 1 : 0 };
+    const m = { entry: this.entry?.price, waited: this.entry?.n, ref: this.trace.find(([q]) => q >= quarter - 4 && q <= quarter - 3)?.[1], price, now, room: this.room?.(), ...rules, bids: use("b", proven.b), asks: use("a", proven.a) };
     const ease = iso || spot ? 1 : this.ease?.() ?? 1, lever = spot ? 1 : c.lever * ease, work = { ...this.c, ...(strict ? { nostop: false } : {}), ...(spot ? { shorts: false } : {}), funds: iso ? Math.min(c.stake, Math.max(0, b.funds + b.cash)) * lever : c.funds * lever, lever, risk: iso ? 1 : c.risk * ease, share: this.auto?.share };
     let want = plan(work, mode, s, b, m).filter((w) => !(this.quiet.get(w.role) > now));
     if (c.nostop && !strict && !c.rule) want = want.filter((w) => w.role !== "SL");

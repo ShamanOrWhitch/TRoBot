@@ -9,11 +9,11 @@ export const BASKET = ["XRPUSDT", "SOLUSDT", "DOGEUSDT", "ETCUSDT", "ADAUSDT"];
    money; by hand one coin is traded with all of it. done: what the engines that are gone have earned. */
 export class Purse {
   // broker: who holds the orders - the play-money one or the real exchange (live.mjs).
-  constructor(saved, log = () => {}, fixed = {}, broker = (funds, was) => new PaperBroker(funds, was)) {
+  constructor(saved, log = () => {}, fixed = {}, broker = (funds, was) => new PaperBroker(funds, was), awake = false) {
     this.broker = broker; this.log = log; this.fixed = fixed; this.engines = new Map(); this.done = Number(saved?.done) || 0; this.box = Number(saved?.box) || 0; this.top = Number(saved?.top) || 0; this.peak = Number(saved?.peak) || 0; this.taken = Number(saved?.taken) || 0; this.strict = false;
-    this.coins = clean(saved?.coins) || BASKET; this.c = { ...cleanConfig(DEFAULTS, saved?.config), running: false, ...fixed };
-    for (const [symbol, b] of Object.entries(saved?.brokers || {})) if (isSymbol(symbol)) { const e = this.make(symbol, broker(b.funds, b)); e.leaving = b.leaving || null; }
-    this.sync();
+    this.coins = clean(saved?.coins) || BASKET; this.c = { ...cleanConfig(DEFAULTS, saved?.config), running: awake && saved?.config?.running === true, ...fixed }; const kept = new Set();
+    for (const [symbol, b] of Object.entries(saved?.brokers || {})) if (isSymbol(symbol)) { const e = this.make(symbol, broker(b.funds, b)); e.leaving = b.leaving || null; e.recall(b.memo); if (awake) kept.add(symbol); }
+    this.sync(kept);
   }
   make(symbol, broker = this.broker(this.c.funds)) { const e = new Engine(broker, { ...this.c, symbol, funds: broker.funds }, (x) => this.log({ symbol, ...x })); e.room = () => { let x = this.money * this.c.lever; for (const o of this.engines.values()) if (o !== e) x -= Math.abs(o.broker.qty * o.broker.price); return Math.max(0, x); }; e.ease = () => this.ease; e.strict = () => this.strict; this.engines.set(symbol, e); return e; }
   // The autopilot gives every coin its part. Figures and strong buyers are rare, so there each coin may take from the whole purse.
@@ -21,13 +21,14 @@ export class Purse {
   get active() { return MANY.includes(this.c.mode) ? this.coins : [this.c.symbol]; }
   get held() { return [...this.engines.values()].some((e) => e.broker.qty); }
   // Every engine gets the settings of the purse; those that are not on the switch any more finish and go.
-  sync() {
+  // kept: the coins that go on with the money they had when the robot fell asleep; dividing it anew each time would forget what they have earned.
+  sync(kept = new Set()) {
     const active = this.active, part = this.c.funds / this.parts;
     for (const symbol of active) {
       const e = this.engines.get(symbol) || this.make(symbol); e.leaving = null;
-      const { funds, symbol: _, ...rest } = this.c; e.configure(e.broker.qty ? rest : { ...rest, funds: Math.max(5, part) });
+      const { funds, symbol: _, ...rest } = this.c; e.configure(e.broker.qty || kept.has(symbol) ? rest : { ...rest, funds: Math.max(5, part) });
     }
-    this.level();
+    if (!kept.size) this.level();
     for (const [symbol, e] of this.engines) if (!active.includes(symbol)) { if (e.broker.qty || e.broker.busy) { e.leaving ||= this.c.turn; e.configure({ running: this.c.running }); } else this.drop(symbol); }
   }
   drop(symbol) { this.done += this.engines.get(symbol).broker.cash; this.engines.delete(symbol); }
@@ -73,8 +74,10 @@ export class Purse {
   }
   flat(why) { this.c = { ...this.c, running: false }; for (const e of this.engines.values()) e.flat(why); }
   equity() { let x = this.c.funds + this.done; for (const { broker: b } of this.engines.values()) x += b.equity() - b.funds; return x; }
-  save() { return { config: this.c, coins: this.coins, done: this.done, box: this.box, top: this.top, peak: this.peak, taken: this.taken, brokers: Object.fromEntries([...this.engines].map(([s, e]) => [s, { ...e.broker.save(), leaving: e.leaving }])) }; }
+  save() { return { config: this.c, coins: this.coins, done: this.done, box: this.box, top: this.top, peak: this.peak, taken: this.taken, brokers: Object.fromEntries([...this.engines].map(([s, e]) => [s, { ...e.broker.save(), leaving: e.leaving, memo: e.memo() }])) }; }
 }
+/** A purse that goes on with what it was doing: a robot that works stays at work. */
+export function revive(saved, log, fixed) { return new Purse(saved, log, fixed, undefined, true); }
 export function clean(list) {
   if (typeof list === "string") list = list.toUpperCase().split(/[\s,;]+/).filter(Boolean);
   if (!Array.isArray(list)) return null;

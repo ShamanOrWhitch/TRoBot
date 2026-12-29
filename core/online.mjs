@@ -1,17 +1,23 @@
-import { Purse } from "./purse.mjs";
+import { Purse, revive } from "./purse.mjs";
 import { candidates, leaders, rhythm } from "./scan.mjs";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), BAR = 9e5, EIGHT = 288e5;
 /* The live market. The coin on the screen is read with its book and trades; the other coins of the basket need only their
    price, their candles and their days. */
 export class Online {
   constructor(api, saved, log, save) { Object.assign(this, { api, save, log, error: null, at: 0, coins: [], leaders: [], scanning: false, data: new Map(), seen: Number(saved?.at) || 0 }); this.purse = new Purse(saved, log); }
-  state() { return { ...this.purse.save(), at: this.at || this.seen }; }
+  state() { return { ...this.purse.save(), at: this.watch ? this.lived : this.at || this.seen }; }
+  /* watch: the game is played somewhere else, by the robot on the site (core/shift.mjs). Here it is only shown with the prices of now, and what the
+     person presses changes it; not one order is made by this page. ghost: a copy that looks at the market, so that the signs can be drawn. */
+  adopt(saved) { this.watch = true; this.turn = (this.turn || 0) + 1; this.purse = revive(saved, this.log); this.lived = Number(saved.at) || Date.now(); this.ghost = null; this.seen = 0; }
+  pressed(o) { if (!this.watch) return; this.ghost = null; const c = this.purse.c; if (o.do === "set" && o.patch?.running === true || o.do === "restart") this.lived = Date.now();
+    // Closed by hand is closed now, at the price of now, not when the robot wakes.
+    const now = Date.now(); for (const [s, e] of this.purse.engines) if (e.broker.orders.some((x) => x.type === "market")) { const p = this.data.get(s)?.price || e.broker.price; if (p > 0) { e.broker.orders = e.broker.orders.filter((x) => x.type === "market"); e.broker.onMarket({ b: [[p * 0.9998, 1e12]], a: [[p * 1.0002, 1e12]] }, [], now); } } if (!c.running) this.lived = now; }
   /** A clean sheet: the settings stay, the money begins anew. A round that is on its way is given up. */
   restart(funds) { this.turn = (this.turn || 0) + 1; this.purse = new Purse({ config: { ...this.purse.c, funds: funds || this.purse.c.funds }, coins: this.purse.coins }, this.log); this.seen = 0; this.error = null; }
   /* The computer was off, the market was not. The orders that stood would have gone on standing at the exchange, so the
      missed candles are lived through before anything else. */
   async wake() {
-    if (!this.seen) return;
+    if (!this.seen || this.watch) return;
     for (const [symbol, e] of this.purse.engines) if (e.broker.qty || e.broker.orders.length) {
       const from = Math.floor(this.seen / BAR) * BAR, bars = [];
       for (let t = from; t < Date.now(); t += 1000 * BAR) bars.push(...await this.api.klines(symbol, "15", t, Math.min(Date.now(), t + 1000 * BAR) - 1));
@@ -49,19 +55,21 @@ export class Online {
     if (turn !== this.turn) return;   // given up by the watchdog: a new round is on
     await this.before?.(turn); if (turn !== this.turn) return;
     this.tickers = all; const paid = this.eight !== undefined && Math.floor(now / EIGHT) !== this.eight; this.eight = Math.floor(now / EIGHT);
+    const looks = this.watch ? this.ghost ||= new Purse(JSON.parse(JSON.stringify(p.save())), () => {}) : p;
     for (const symbol of new Set([view, ...p.engines.keys()])) try {
-      const e = p.engines.get(symbol), t = all.get(symbol); if (!t) { bad.push(symbol + " нет на бирже"); continue; }
+      const e = looks.engines.get(symbol), t = all.get(symbol); if (!t) { bad.push(symbol + " нет на бирже"); continue; }
       const d = await this.load(symbol, p.c.tf, now); let book = { b: [[t.bid, 1e12]], a: [[t.ask, 1e12]] }, trades = [];
       if (symbol === view) { ({ book, trades } = await this.look(symbol)); d.book = book; }
       if (turn !== this.turn) return;
       const mid = (book.a[0][0] + book.b[0][0]) / 2, k = d.candles.at(-1); d.price = mid; if (k) { k.c = mid; k.h = Math.max(k.h, mid); k.l = Math.min(k.l, mid); }
-      if (!e || p.engines.get(symbol) !== e) continue;
-      if (paid) e.broker.funding(t.funding, mid);
+      if (!e || looks.engines.get(symbol) !== e) continue;
+      if (paid && !this.watch) e.broker.funding(t.funding, mid);
       e.tick({ book, trades, candles: d.done, fine: d.fine, rules: d.rules, way: d.days, stamp: d.done.at(-1)?.t }, Date.now());
+      if (this.watch && this.purse === p) { const real = p.engines.get(symbol); if (real) { Object.assign(real, { view: e.view, auto: e.auto, rules: e.rules }); real.broker.price = mid; } }
     } catch (e) { bad.push(symbol + ": " + e.message); }
     if (turn !== this.turn) return;
     bad.push(...await this.after?.(turn) || []); if (turn !== this.turn) return;
-    p.sweep(); this.at = Date.now(); this.error = bad.length ? bad.join("; ") : null; this.save();
+    if (!this.watch) p.sweep(); this.at = Date.now(); this.error = bad.length ? bad.join("; ") : null; this.save();
   }
   /* An answer that broke off half way once held the bot for five hours while the desk said "works" (26.12.2026). */
   async guarded(limit = 30000) {
