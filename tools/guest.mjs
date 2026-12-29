@@ -2,7 +2,7 @@
    Needs rolldown once, taken from the neighbour project (ROLLDOWN, or G:/BCM4StarAtlas/node_modules/rolldown). */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"; import { fileURLToPath, pathToFileURL } from "node:url"; import { gzipSync } from "node:zlib"; import { History, BASE } from "../core/history.mjs"; import { PAIR } from "../core/pair.mjs";
 const here = new URL("../", import.meta.url), text = (f) => readFileSync(new URL(f, here), "utf8");
-export const SHARED = (s) => { const cut = (a, b) => { const i = s.indexOf(a), j = s.indexOf(b, i); if (i < 0 || j < 0) throw Error("server.mjs: нет места «" + a + "»"); return s.slice(i, j); }; return [cut("const loading = {", "/* The exchange behind the login"), cut("const token = randomBytes", "function state(").replace(/const token = [^\n]*/, "const BINS = 24;"), cut("function state(place)", "// The clusters of the candles"), cut("const trackOf = ", "const files = {")].join("\n"); };
+export const SHARED = (s) => { const cut = (a, b) => { const i = s.indexOf(a), j = s.indexOf(b, i); if (i < 0 || j < 0) throw Error("server.mjs: нет места «" + a + "»"); return s.slice(i, j); }; return [cut("const DAY = 864e5, loading = {", "/* The exchange behind the login"), cut("const token = randomBytes", "function state(").replace(/const token = [^\n]*/, "const BINS = 24;"), cut("function state(place)", "// The clusters of the candles"), cut("const trackOf = ", "const files = {")].join("\n"); };
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) await build(process.argv[2]);
 async function build(out) {
 if (!out) throw Error("Назови папку"); mkdirSync(out + "/history", { recursive: true });

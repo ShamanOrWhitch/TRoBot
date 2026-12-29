@@ -1,4 +1,4 @@
-import test from "node:test"; import assert from "node:assert/strict"; import { DEFAULTS, Engine, cleanConfig, compass, plan, wayOut } from "../core/engine.mjs"; import { marks } from "../core/indicators.mjs"; import { PaperBroker } from "../core/paper.mjs";
+import test from "node:test"; import assert from "node:assert/strict"; import { DEFAULTS, Engine, cleanConfig, compass, plan, wayOut } from "../core/engine.mjs"; import { again, greater, marks } from "../core/indicators.mjs"; import { PaperBroker } from "../core/paper.mjs";
 /* The owner, 29.12.2026: "very short stops, and they cannot be switched off". They were the average of the days crossed by one percent. */
 const days = (last) => [...Array.from({ length: 60 }, (_, i) => ({ c: 100 + (i % 2) })), { c: last }];
 test("how far beyond the average the day must close is the owner's to say; the way in stays the same", () => {
@@ -16,15 +16,34 @@ test("the big levels are few, stand apart and lie where the price has turned", (
   const l = []; for (let k = 0; k < 6; k += 1) { wave(100, 130, 12, l); wave(130, 112, 10, l); wave(112, 130, 10, l); wave(130, 100, 12, l); } const m = marks(l); assert.ok(m.length >= 3 && m.length <= 6, m.map((x) => x.price).join()); for (const p of [100, 112, 130]) assert.ok(m.some((x) => Math.abs(x.price - p) < 1.5), "no level at " + p);
 });
 test("goal and first stop are counted in levels from the entry, on both sides; the owner's own levels come first", () => {
-  const c = cleanConfig(DEFAULTS, { symbol: "ETHUSDT", rule: true, goals: 3, under: 2 }), s = { marks: [2181, 2401, 2540, 2779, 3060, 3217, 3365].map((price) => ({ price })) }, up = wayOut(c, s, 2554, 1, 50), down = wayOut(c, s, 2554, -1, 50);
+  const c = cleanConfig(DEFAULTS, { symbol: "ETHUSDT", rule: true, goals: 3, under: 2, by: "level", frame: 240 }), s = { marks: [2181, 2401, 2540, 2779, 3060, 3217, 3365].map((price) => ({ price })) }, up = wayOut(c, s, 2554, 1, 50), down = wayOut(c, s, 2554, -1, 50);
   assert.deepEqual([up.goal, up.level, up.stop], [3212, 2181, 2156]); assert.deepEqual([down.goal, down.level, down.stop], [null, 3060, 3085]);   // 2540 is the entry itself; only two levels lie below
-  const mine = cleanConfig(c, { mine: { ETHUSDT: ["3420", 2605, 3061, 3210, 3061, -5, "x"], evil: [1] } }); assert.deepEqual(mine.mine, { ETHUSDT: [2605, 3061, 3210, 3420] }); assert.equal(wayOut(mine, s, 2554, 1, 50).goal, 3205); assert.deepEqual(wayOut(cleanConfig(c, { goals: 0, under: 0 }), s, 2554, 1, 50), { goal: null, level: null, stop: null });
+  const mine = cleanConfig(c, { mine: { ETHUSDT: ["3420", 2605, 3061, 3210, 3061, -5, "x"], evil: [1] } }); assert.deepEqual(mine.mine, { ETHUSDT: [2605, 3061, 3210, 3420] }); assert.equal(wayOut(mine, s, 2554, 1, 50).goal, 3205); { const w = wayOut(cleanConfig(c, { goals: 0, under: 0 }), s, 2554, 1, 50); assert.deepEqual([w.goal, w.level, w.stop], [null, null, null]); }
   assert.deepEqual(cleanConfig(mine, { mine: {} }).mine, {});
 });
 test("the stop is drawn after the price only when it already keeps a profit, and never goes back; then the bot does not run in again at once", () => {
-  const e = new Engine(new PaperBroker(100), { symbol: "ETHUSDT", mode: "auto", rule: true, goals: 0, under: 1, pull: 4, running: true, levels: "chart" }), days = Array.from({ length: 80 }, (_, i) => ({ c: 100 + i * 0.2 + (i % 2) })), rules = { tick: 0.01, qtyStep: 0.001, minWorth: 5 }, none = { b: [], a: [] }; let now = 0;
+  const e = new Engine(new PaperBroker(100), { symbol: "ETHUSDT", mode: "auto", rule: true, goals: 0, under: 1, pull: 4, frame: 240, running: true, levels: "chart" }), days = Array.from({ length: 80 }, (_, i) => ({ c: 100 + i * 0.2 + (i % 2) })), rules = { tick: 0.01, qtyStep: 0.001, minWorth: 5 }, none = { b: [], a: [] }; let now = 0;
   const go = (price, low) => { now += 144e5; e.decide({ atr: 2, ma: 100, cmo: 0, rsi: 50, regime: { kind: "range", lean: 0 }, levels: [], marks: [{ price: 110 }, { price: 140 }], lows: [low, low, low, low], highs: [200, 200, 200, 200] }, days, price, none, none, rules, now, 0, now); return e.broker.orders.find((o) => o.role === "SL")?.price; };
   go(120, 100); const o = e.broker.orders.find((x) => x.role === "A+"); assert.ok(o, "it does not go in"); e.broker.fill(o, 120, o.qty, true, now); e.broker.cancel();
   assert.equal(go(121, 112), 109, "the first stop is not behind the level"); assert.equal(go(128, 118), 109, "drawn before there is anything to keep"); assert.equal(go(132, 125), 124.8); assert.equal(go(130, 123), 124.8, "the stop has gone back"); assert.equal(go(136, 130), 129.8);
   const sl = e.broker.orders.find((x) => x.role === "SL"); e.broker.fill(sl, 129.8, sl.qty, true, now); e.broker.cancel(); go(130, 120); go(134, 120); assert.ok(!e.broker.orders.some((x) => !x.reduce), "it runs in again at once"); go(137, 120); assert.ok(e.broker.orders.some((x) => x.role === "A+"), "a new top does not call it back");
+});
+/* "По правилам 1 к 3… можно набираться по чуть-чуть и по чуть-чуть сливать… остальное везёт на стопе… докупай, усредняй." */
+const LOOK = { atr: 2, ma: 100, cmo: 0, rsi: 50, regime: { kind: "range", lean: 0 }, levels: [], marks: [{ price: 90 }, { price: 140 }] }, MARKET = { price: 100, tick: 0.01, qtyStep: 0.001, minWorth: 5, bids: [], asks: [] };
+test("one to three: the goal stands three times as far as the first stop, on either side", () => {
+  const c = cleanConfig(DEFAULTS, { rule: true, frame: 240, goals: 3 }), up = wayOut(c, LOOK, 100, 1, 2), down = wayOut(c, LOOK, 100, -1, 2); assert.deepEqual([up.stop, up.goal, up.ratio], [89, 133, 3]); assert.equal(down.stop, 141); assert.equal(down.goal, 100 - 41 * 3);
+});
+test("in parts and out in parts: after the first part is sold the stop stands at the entry; a share rides on", () => {
+  const c = cleanConfig(DEFAULTS, { mode: "auto", rule: true, frame: 240, goals: 3, outof: 3, into: 3, funds: 300, pull: 4 }), aim = { rule: "x", from: 100, first: 100, trail: null, plan: 3, parts: 3, size: 1, ...wayOut(c, LOOK, 100, 1, 2) }, go = (more, price = 100, cc = c) => plan(cc, "up", LOOK, { qty: 1, avg: 100, tag: "auto", atr: 2, best: 100, ...more, aim: { ...aim, ...more.aim } }, { ...MARKET, price }), by = (l) => Object.fromEntries(l.map((o) => [o.role, [o.price, o.qty]]));
+  const a = by(go({})); assert.deepEqual([a.A2, a.A3], [[96.33, 1], [92.66, 1]], "the parts on the way down"); assert.deepEqual([a.TP1[0], a.TP2[0], a.TP3[0]], [111, 122, 133]); assert.equal(a.SL[0], 89); assert.ok(Math.abs(a.TP1[1] + a.TP2[1] + a.TP3[1] - 1) < 1e-9);
+  const b = by(go({ qty: 0.667, aim: { sold: true } }, 112)); assert.equal(b.TP1, undefined); assert.equal(b.SL[0], 100.15, "what is won may be lost again"); assert.equal(b.A2, undefined, "it buys more after it has sold");
+  const r = by(go({}, 100, { ...c, ride: 0.4 })); assert.ok(Math.abs(r.TP1[1] + r.TP2[1] + r.TP3[1] - 0.6) < 0.01, "the share that rides is sold too"); const end = by(go({ qty: 0.4, aim: { sold: true, trail: 120 } }, 130, { ...c, ride: 0.4 })); assert.deepEqual(Object.keys(end), ["SL"]); assert.equal(end.SL[0], 120);
+});
+test("without a stop it buys more at every step down, no more often than it was told, and the goal goes after the average", () => {
+  const c = cleanConfig(DEFAULTS, { mode: "auto", rule: true, frame: 240, under: 0, into: 4, drop: 0.1, goals: 1, pull: 0, funds: 400 }), w = wayOut(c, LOOK, 95, 1, 2); assert.equal(w.stop, null); assert.ok(Math.abs(w.goal - 104.5) < 1e-9);
+  const l = plan(c, "down", LOOK, { qty: 2, avg: 95, tag: "auto", atr: 2, best: 100, aim: { rule: "x", first: 100, from: 95, trail: null, plan: 4, parts: 4, size: 2, ...w } }, { ...MARKET, price: 89 }); assert.deepEqual(l.map((o) => [o.role, o.price]), [["TP", 104.5], ["A3", 80], ["A4", 70]]);
+});
+test("the second bottom is felt when the price has come back to the first one and turned; weeks begin on Monday", () => {
+  const l = wave(130, 100, 20); wave(100, 115, 10, l); wave(115, 100.3, 10, l); assert.equal(again(l, 1), null, "it has not turned yet"); wave(100.3, 102.2, 2, l); const x = again(l.map((k, i) => ({ ...k, t: i })), 1); assert.ok(x && Math.abs(x.base - 99.6) < 0.5, JSON.stringify(x)); assert.equal(again(wave(130, 100, 50), 1), null);
+  const w = greater([0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => ({ t: Date.UTC(2024, 7, 9 + i), o: i, h: i + 1, l: i - 1, c: i + 0.5, v: 1 })), 10080); assert.deepEqual(w.map((k) => new Date(k.t).getUTCDay()), [1, 1]); assert.deepEqual([w[1].o, w[1].h, w[1].l, w[1].c, w[1].v], [3, 9, 2, 8.5, 6]); assert.equal(greater([{ t: Date.UTC(2024, 0, 31), o: 1, h: 1, l: 1, c: 1, v: 1 }, { t: Date.UTC(2024, 1, 1), o: 1, h: 1, l: 1, c: 1, v: 1 }], 43200).length, 2);
 });

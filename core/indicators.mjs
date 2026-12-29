@@ -67,6 +67,21 @@ export function second(candles, side) {
   return (at(q.i) - at(p.i)) * side > 0;
 }
 
+/* The second bottom as the owner takes it (29.12.2026: "как только второе дно почувствовал, сразу бах, захожу"): the price has come back
+   to its first bottom, held there and turned up a little. Nothing more is waited for. side -1: the second top. */
+export function again(candles, side) {
+  const a = atr(candles), n = candles.length; if (!a || n < 40) return null; const low = (k) => side > 0 ? k.l : -k.h, high = (k) => side > 0 ? k.h : -k.l;
+  let q = n - 1; for (let i = n - 1; i >= n - 8; i -= 1) if (low(candles[i]) < low(candles[q])) q = i; if (q === n - 1) return null;
+  const b = low(candles[q]), up = candles[n - 1].c * side - b; if (up < a * 0.7 || up > a * 2.2) return null;
+  // The first bottom: the lowest one of the last weeks before it, with a way up between the two.
+  let top = -Infinity, p = -1; for (let i = q - 1; i >= Math.max(0, q - 60); i -= 1) { if (top > b + a * 2.5 && q - i >= 5 && (p < 0 || low(candles[i]) < low(candles[p]))) p = i; top = Math.max(top, high(candles[i])); }
+  if (p < 0 || Math.abs(low(candles[p]) - b) > a) return null; return { t: candles[p].t, base: Math.min(b, low(candles[p])) * side };
+}
+/** Weeks from Monday, months from the first day; days come in, finished or not. */
+export function greater(days, tf) {
+  const key = tf === 10080 ? (t) => Math.floor((t - 3456e5) / 6048e5) * 6048e5 + 3456e5 : (t) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); }, out = []; let k = null;
+  for (const d of days) { const t = key(d.t); if (!k || k.t !== t) { k = { t, o: d.o, h: d.h, l: d.l, c: d.c, v: d.v }; out.push(k); } else { k.h = Math.max(k.h, d.h); k.l = Math.min(k.l, d.l); k.c = d.c; k.v += d.v; } } return out;
+}
 // A level touched several times from one side: { price, touches }. The owner's quick trade is the break at the fourth touch.
 /* The few big levels a person sees on the picture, not every turn (the owner, 29.12.2026: 2605, 3061, 3210, 3420 on ETH of 12.08.2024; this
    finds 2540, 3060, 3217, 3365). A turn weighs by how far the price has gone from it, near turns are one level, and between two there is room. */

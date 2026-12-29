@@ -24,7 +24,7 @@ export class Online {
     const d = this.data.get(symbol) || {}; this.data.set(symbol, d);
     if (!d.rules) d.rules = await this.api.rules(symbol);
     if (d.tf !== tf || now - (d.read || 0) > 60000 || Math.floor(now / (tf * 60000)) !== Math.floor((d.read || 0) / (tf * 60000))) {
-      const day = Math.floor(now / 864e5), [candles, days] = await Promise.all([this.api.candles(symbol, String(tf)), d.day === day ? d.days : this.api.candles(symbol, "D", 202)]);
+      const day = Math.floor(now / 864e5), [candles, days] = await Promise.all([this.api.candles(symbol, String(tf)), d.day === day ? d.days : this.api.candles(symbol, "D", 401)]);
       // Only finished candles decide, as in the laboratory; the last one is for the picture.
       Object.assign(d, { tf, candles, done: candles.filter((k) => k.t + tf * 60000 <= now), days: days.filter((k) => k.t + 864e5 <= now), day, read: now });
     }
