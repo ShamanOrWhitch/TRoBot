@@ -71,7 +71,7 @@ const answer = (code, body) => new Response(JSON.stringify(body), { status: code
 window.fetch = async (url, options) => {
   const u = String(url?.url || url); if (!u.startsWith("/api/")) return outside(url, options); const q = u.split(/[/?]/)[2];
   try {
-    if (q === "vault") return answer(200, vault.view()); if (q === "solana") return answer(200, { place: "solana", boot, door: { made: false } });
+    if (q === "vault") return answer(200, vault.view()); if (q === "solana" || q === "real" || q === "pair" || /^(chart|flow)-real$/.test(q)) { const r = await window.trobotHome.get(u, options); if (r.body.boot) r.body.boot = boot; return answer(r.status, r.body); }
     const look = /^\/api\/(chart|flow)-(online|offline)(?:\?tf=(\d+))?$/.exec(u); if (look) { const tf = TF[look[3]] ? Number(look[3]) : 60; if (look[2] === "online" && worlds.online.flowOn) await one(PAIR); if (look[2] === "offline") { past(); await one(off.purse.c.symbol); } return answer(200, await (look[1] === "chart" ? chart(look[2], tf) : flow(look[2]))); }
     if (q !== "online" && q !== "offline") return answer(404, { error: "Этого в гостевом пульте нет" });
     if (q === "offline") past(); if (options?.method !== "POST") return answer(200, { boot, ...state(q) });
