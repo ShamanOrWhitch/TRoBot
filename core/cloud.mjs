@@ -78,7 +78,7 @@ export class Cloud {
     if (!this.ready) throw Object.assign(Error("Сервер просыпается, подожди минуту"), { code: 503 });
     if (o?.enter === "ask") return this.door.give(o.account);
     if (o?.enter === "sign") {
-      const account = this.door.check(o), { orca, robot } = this.room; if (orca.address && orca.address !== account) throw Error("Этот Тробот уже привязан к другому кошельку"); if (!orca.address) orca.set(account); if (!robot.address) await robot.create(); if (robot.home !== account) throw Error("Этот Тробот уже привязан к другому кошельку");
+      const account = this.door.check(o), { orca, robot } = this.room; if (orca.address && orca.address !== account) throw Error("Этот Тробот уже привязан к другому кошельку"); if (!orca.address) orca.set(account); if (!robot.address) await robot.create(); if (!this.room.cabinet.config) { this.room.cabinet.copy(FIRST); this.room.cabinet.config.first = true; this.room.cabinet.save(); } if (robot.home !== account) throw Error("Этот Тробот уже привязан к другому кошельку");
       const t = this.passes.give(account, site); await this.memory.keep(true); return { pass: t };
     }
     const who = this.passes.who(pass, site); if (!who || who !== this.room.orca.address) throw Object.assign(Error("Войди подписью в Phantom"), { code: 401 });

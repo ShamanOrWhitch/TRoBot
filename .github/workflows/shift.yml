@@ -27,3 +27,5 @@ jobs:
         with:
           node-version: 22
       - run: node tools/shift.mjs
+      # Wakes the service at Render if it has fallen asleep: the real Trobot of the owner lives there.
+      - run: curl -s -m 90 https://trobot-clock.onrender.com/trobot-watch | head -c 100 || true
