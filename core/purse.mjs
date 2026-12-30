@@ -1,7 +1,7 @@
-import { DEFAULTS, Engine, MANY, cleanConfig } from "./engine.mjs";
+import { DEFAULTS, Engine, MANY, TRAP, cleanConfig } from "./engine.mjs";
 import { PaperBroker } from "./paper.mjs";
 import { DOWN, isDown, isPair, isSymbol } from "./pair.mjs";
-import { ALL, ENOUGH, HANDS, coinOf, handOn } from "./hands.mjs";
+import { ALL, ENOUGH, HANDS, SCOUTS, coinOf, handOn } from "./hands.mjs";
 /* The leverage that regulates itself: all of it while the money is at its highest, less and less after losses, and
    at `keep` of the highest money only the own money is left, no leverage. What a figure may cost shrinks with it. */
 export const SMART = { keep: 0.5 };
@@ -19,8 +19,11 @@ export class Purse {
   }
   make(symbol, broker = this.broker(this.c.funds)) { const e = new Engine(broker, { ...this.c, ...this.side(symbol), symbol: coinOf(symbol), funds: broker.funds }, (x) => this.log({ symbol, ...x })); e.room = () => { let x = this.money * this.c.lever * (this.twins ? 2 : 1); for (const o of this.engines.values()) if (o !== e) x -= Math.abs(o.broker.qty * o.broker.price); return Math.max(0, x); }; e.ease = () => this.ease; e.strict = () => this.strict; this.engines.set(symbol, e); return e; }
   // The autopilot gives every coin its part. Figures and strong buyers are rare, so there each coin may take from the whole purse.
-  get parts() { return this.c.mode === "figure" || this.c.mode === "buyer" ? 1 : this.active.length; }
-  get active() { return MANY.includes(this.c.mode) ? this.coins : [this.c.symbol]; }
+  get parts() { return this.c.mode === "trap" ? Math.max(1, this.caught.length * TRAP.share / SCOUTS.length) : this.c.mode === "figure" || this.c.mode === "buyer" ? 1 : this.active.length; }
+  /* The catcher has a list of its own: the known coins of the market, only as many as orders the exchange takes. The stake is a fifteenth of the money: when all
+     of them are filled in one hour of a common fall, that is one and a half times the money and not ten. */
+  get caught() { const all = SCOUTS.filter((s) => !this.knows || this.knows(s)); return all.slice(0, Math.max(1, Math.min(all.length, Math.floor(this.c.funds * this.c.lever / 5.3 * SCOUTS.length / TRAP.share)))); }
+  get active() { return this.c.mode === "trap" ? this.caught : MANY.includes(this.c.mode) ? this.coins : [this.c.symbol]; }
   /* A long and a short at once. Each side has the money of the whole while the purse stands at its highest, so together twice as much is in work, one
      against the other; after losses less and less, down to half each: that is the leverage the autopilot regulates by itself. */
   get twins() { return !this.strict && this.c.mode === "auto" && this.c.longs && this.c.shorts && this.c.twin && !isPair(this.c.symbol); }
@@ -30,9 +33,17 @@ export class Purse {
   // The leverage counts: a dollar at x20 is an order of twenty (the owner, 30.12.2026).
   get thin() { return this.c.iso ? this.c.stake * this.c.lever < 5.3 : this.c.funds * this.c.lever / this.active.length < (this.c.whole ? 5.3 : ENOUGH); }
   get hands() { return this.strict || this.c.mode !== "auto" || !this.c.longs || !this.c.shorts || isPair(this.c.symbol) || this.thin ? [] : Object.entries({ ":K": this.c.knives, ":B": this.c.buyers, ":V": this.c.spikes }).filter(([, part]) => part > 0); }
-  get keys() { const ends = ["", ...(this.twins ? [DOWN] : []), ...this.hands.map(([k]) => k)]; return ends.length > 1 ? this.active.flatMap((s) => ends.map((x) => s + x)) : this.active; }
+  get keys() { const ends = ["", ...(this.twins ? [DOWN] : []), ...this.hands.map(([k]) => k)]; const own = ends.length > 1 ? this.active.flatMap((s) => ends.map((x) => s + x)) : this.active, more = this.scouts; return more.length ? [...own, ...more.flatMap((s) => this.hands.map(([k]) => s + k))] : own; }
+  /** The coins that only the hands watch, beside the coins of the basket. knows: has this place the prices of a coin (the time machine has not all). */
+  get scouts() {
+    if (!this.c.scouts || !this.c.whole || !this.hands.length) return [];
+    /* On 10.10.2025 the whole market fell in one hour and the traps of all the coins were filled together. So the watch gets no money of its own: what the traps
+       of the basket had is shared out among all the coins, and there are only so many of them as orders the exchange takes. */
+    const most = Math.floor(this.c.funds * this.c.lever * this.c.knives * (this.twins ? 2 : 1) / 5.3); return SCOUTS.filter((s) => !this.active.includes(s) && (!this.knows || this.knows(s))).slice(0, Math.max(0, most - this.active.length));
+  }
   /** What part of a coin's money this engine has. All that work at once have as much as before: the hands take theirs from the two sides. */
-  weight(key) { const hands = this.hands, own = hands.find(([k]) => String(key).endsWith(k)), all = this.twins ? 2 : 1; return (own ? own[1] * all : this.c.whole ? 1 : 1 - hands.reduce((x, [, p]) => x + p, 0)) * this.each; }
+  weight(key) { const hands = this.hands, own = hands.find(([k]) => String(key).endsWith(k)), all = this.twins ? 2 : 1; const here = this.active.length, seen = own ? here + this.scouts.length : here, thinner = !own || seen === here ? 1 : own[0] === ":B" ? Math.min(1, here / 4) : here / seen;   // a strong buyer is rare: a quarter of the purse for each, the room does the rest
+    return (own ? own[1] * all * thinner : this.c.whole ? 1 : 1 - hands.reduce((x, [, p]) => x + p, 0)) * this.each; }
   side(key) { if (handOn(key)) return { mode: handOn(key), longs: true, shorts: true }; return this.twins ? isDown(key) ? { longs: false, shorts: true } : { longs: true, shorts: false } : {}; }
   get each() { if (!this.twins) return 1; const now = this.closed, top = Math.max(this.peak, this.c.funds, now); return 0.5 + 0.5 * (this.c.smart ? Math.max(0, Math.min(1, (now / top - SMART.keep) / (1 - SMART.keep))) : 1); }
   /** What the other engines of this coin hold beside the one that is shown. */
@@ -63,7 +74,7 @@ export class Purse {
     const now = this.closed - this.box; this.top ||= now;
     // The grid needs all it has: nothing is put aside from it.
     if (this.c.grow && now > this.top && this.c.mode !== "wide" && !isPair(this.c.symbol)) { const x = (now - this.top) * this.c.save; this.box += x; this.top = now - x; }
-    const active = this.keys;
+    const active = this.keys; if (active.some((s) => !this.engines.has(s))) return this.sync(new Set(this.engines.keys()));   // the years of more coins have come meanwhile
     for (const s of active) { const part = Math.max(5.3, this.money / this.parts * this.weight(s)), e = this.engines.get(s), b = e.broker; if (b.qty || b.busy || Math.abs(part - b.funds) < b.funds * 0.03 && Math.abs(b.cash) < b.funds * 0.03) continue;   // what it has lost or earned is counted in: only the money of now matters
       this.done += b.cash; b.cash = 0; e.configure({ funds: part }); }
   }

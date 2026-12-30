@@ -32,7 +32,7 @@ export class Replay {
     const filled = e.broker.fills.length !== fills || e.broker.fills.at(-1) !== last;
     if (filled) for (const f of e.broker.fills.slice(last ? e.broker.fills.indexOf(last) + 1 : 0)) e.log({ event: "fill", ...f });
     this.b = upTo(x.bars, x.ms, now, this.b); this.d = upTo(x.days, DAY, now, this.d);
-    if (this.b > 60 && (filled || ["knife", "spike", "buyer"].includes(e.c.mode) || ["knife", "spike", "buyer"].includes(e.broker.tag) || x.bars[this.b - 1].t + x.ms === now)) {
+    if (this.b > 60 && (filled || ["knife", "spike", "trap", "buyer"].includes(e.c.mode) || ["knife", "spike", "trap", "buyer"].includes(e.broker.tag) || x.bars[this.b - 1].t + x.ms === now)) {
       const s = x.sig[this.b - 1] ||= signals(x.bars.slice(Math.max(0, this.b - 300), this.b));
       if (x.wayAt !== this.d) { x.way = x.days.slice(Math.max(0, this.d - 5000), this.d); x.wayAt = this.d; }
       const none = { b: [], a: [] }; e.decide(e.c.mode === "figure" ? { ...s, seen: seenAt(x, this.b - 1) } : isPair(e.c.symbol) ? { ...s, usual: (x.mids ||= middles(x.days.map((k) => k.c)))[this.d - 1] || null } : e.c.mode === "buyer" ? { ...s, buyer: buyerAt(x.candles, this.i) } : s, x.way, k.c, none, none, this.rules, now, 0, x.bars[this.b - 1].t);

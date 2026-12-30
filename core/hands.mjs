@@ -8,3 +8,6 @@ export const ENOUGH = 20;
 /* All at once (the owner, 30.12.2026: "why not use all of them, if one is to the place now… a deal up and a deal down may stand together"). The hands take
    nothing from the two sides: all share one purse, never more in work than before, and whoever's hour has come takes from it (docs/LAB.md). */
 export const ALL = { whole: true, knives: 0.5, buyers: 0.5 };
+/* While the big ones wait for their trend, the traps and the buyer keep watch over the whole market (the owner, 31.12.2026: "one can wait for months…
+   meanwhile one could look for something too"; "we may take twenty times more coins"). Known coins, taken by name before the measurement and not by result. */
+export const SCOUTS = "XRP SOL DOGE ETC ADA BTC ETH LTC CHZ OP LINK AVAX DOT ATOM NEAR FIL UNI AAVE XLM SAND GALA TRX".split(" ").map((x) => x + "USDT");

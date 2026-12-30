@@ -4,9 +4,12 @@ import { isPair, isSymbol } from "./pair.mjs";
 import { WIDE, levelAt, shareAt, usualOf } from "./wide.mjs";
 import { IcebergWatch, WallWatch, ladder, roundTo, stands, walls } from "./density.mjs";
 
-export const MODES = ["up", "down", "range", "contra", "break", "figure", "auto", "hold", "knife", "buyer", "wide", "limit", "swing", "spike"];
+export const MODES = ["up", "down", "range", "contra", "break", "figure", "auto", "hold", "knife", "buyer", "wide", "limit", "swing", "spike", "trap"];
 // These trade all the coins of the basket at once.
-export const MANY = ["auto", "figure", "knife", "buyer"];
+export const MANY = ["auto", "figure", "knife", "buyer", "trap"];
+/* The catcher of squeezes (the owner, 31.12.2026: "the points appear and nothing is caught… one waits for months"). One order for a coin, five per cent under the price
+   of an hour ago, over the whole market; out half of the way back or after a day. In plus on 2022-24, 2024-25 and 2025-26, and so were its neighbours (docs/LAB.md). */
+export const TRAP = { depth: [[0.05]], back: 0.5, stop: 0.25, hours: 24, share: 15 };
 /* The strong buyer (the owner, 26.12.2026: "it was beaten down for long, then a strong buyer comes, look at the volumes, buy
    with him; and a next one, a little more"). fall: from the highest of three days; big: his quarter of an hour against the
    mean one of the day. The stop is far: a near one was swept away before he won. */
@@ -19,7 +22,8 @@ export function buyerAt(C, i) {
 }
 /* Falling knives (the owner, 26.12.2026): orders stand far under the price of an hour ago and wait for a crash; half of the
    way back is the goal. depth: how far, for one, two or three orders; stop: from the price before the crash. */
-export const KNIFE = { depth: [[0.05], [0.05, 0.09], [0.05, 0.08, 0.12]], back: 0.5, stop: 0.25, hours: 72 };
+export const KNIVES = { depth: [[0.05], [0.05, 0.09], [0.05, 0.08, 0.12]], back: 0.5, stop: 0.25, hours: 72 };
+export const KNIFE = KNIVES;
 /* Numbers of each way of trading, in ATR (the usual reach of one candle): goal - where the profit is taken, 0 - never;
    stop - where the loss is cut, 0 - it is sat out until the loss limit; trail - how far the stop follows behind the best
    price. Chosen by tools/lab.mjs on 2023 - June 2025, 4-hour candles, ten coins; see docs/LAB.md. */
@@ -30,7 +34,7 @@ export const PRESETS = {
   contra: { goal: 6, stop: 12, trail: 0 }, break: { goal: 6, stop: 2, trail: 0 }, auto: { goal: 0, stop: 12, trail: 0 },
   // Bought at once with everything and held through any loss, until the owner says so or his loss limit is reached.
   hold: { goal: 0, stop: 0, trail: 0 },
-  knife: { goal: 0, stop: 0, trail: 0 }, spike: { goal: 0, stop: 0, trail: 0 }, buyer: { goal: 0, stop: 0, trail: 0 }, wide: { goal: 0, stop: 0, trail: 0 }, limit: { goal: 0, stop: 0, trail: 0 }, swing: { goal: 0, stop: 0, trail: 0 }
+  knife: { goal: 0, stop: 0, trail: 0 }, spike: { goal: 0, stop: 0, trail: 0 }, trap: { goal: 0, stop: 0, trail: 0 }, buyer: { goal: 0, stop: 0, trail: 0 }, wide: { goal: 0, stop: 0, trail: 0 }, limit: { goal: 0, stop: 0, trail: 0 }, swing: { goal: 0, stop: 0, trail: 0 }
 };
 export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "limit", mode: "auto", turn: "even", sense: 0.8, longs: true, shorts: true, twin: true, tf: 240, levels: "both",
   // twin: a long and a short of one coin at the same time, each with its own money, goal and stop (the owner, 29.12.2026: "nothing hinders
@@ -105,6 +109,8 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   // knives, buyers: beside the autopilot a part of its money waits for a crash, a part for a strong buyer; see purse.mjs. Coins of the exchange only.
   // spikes: the mirror of the knives. whole: the hands take nothing from the two sides; all share one purse, and whoever's hour has come takes from it.
   knives: 0, buyers: 0, spikes: 0, whole: false,
+  // scouts: the hands watch the whole market and not the coins of the basket alone; see hands.mjs.
+  scouts: false,
   // extra: the part of POLIS and ATLAS that plays by what happens now, the rest stands on the grid; sight: what the owner sees; see couple.mjs.
   extra: 0.3, sight: "none", leap: true, double: false, fade: false,
   own: false, goal: 3, stop: 6, trail: 0 };
@@ -115,7 +121,7 @@ export function cleanConfig(old, patch) {
   const c = { ...DEFAULTS, ...old };
   for (const k of Object.keys(c)) if (!(k in DEFAULTS)) delete c[k];
   for (const [k, v] of Object.entries(patch || {})) {
-    if (k === "running" || k === "own" || k === "shorts" || k === "longs" || k === "twin" || k === "whole" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap" || k === "patient" || k === "nostop" || k === "rule" || k === "along" || k === "wave" || k === "squeeze" || k === "soft" || k === "flip" || k === "bold" || k === "fade" || k === "leap" || k === "double") c[k] = v === true;
+    if (k === "running" || k === "own" || k === "shorts" || k === "longs" || k === "twin" || k === "scouts" || k === "whole" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap" || k === "patient" || k === "nostop" || k === "rule" || k === "along" || k === "wave" || k === "squeeze" || k === "soft" || k === "flip" || k === "bold" || k === "fade" || k === "leap" || k === "double") c[k] = v === true;
     else if (k === "frame") { if ([240, 1440, 10080].includes(Number(v))) c.frame = Number(v); }
     else if (k === "fall") { if ([0, 240, 1440, 10080].includes(Number(v))) c.fall = Number(v); }
     else if (k === "lines") { const num = (x) => Number(x) > 0 && Number.isFinite(Number(x)) ? Number(x) : null; if (v && typeof v === "object") c.lines = Object.fromEntries(Object.entries(v).filter(([s, l]) => isSymbol(s) && l && (l.up === 1 || l.up === -1)).slice(0, 40).map(([s, l]) => [s, { up: l.up, stop: num(l.stop), goals: (Array.isArray(l.goals) ? l.goals : []).map(num).filter(Boolean).slice(0, 6), t: Number(l.t) || 0, since: num(l.since) }]).filter(([, l]) => l.stop || l.goals.length)); }
@@ -269,9 +275,9 @@ export function plan(c, mode, s, pos, m) {
   }
   /* The traps. knife: orders stand far under the price of an hour ago and wait for a crash; spike: the same looked at in a mirror, far over it, sold on a
      sudden throw upwards and bought back on the way down (the owner, 31.12.2026: "use all of them at once, if one is to the place now"). */
-  const trap = held ? pos.aim && (was === "knife" || was === "spike") && was : (mode === "knife" || mode === "spike") && mode;
+  const trap = held ? pos.aim && (was === "knife" || was === "spike" || was === "trap") && was : (mode === "knife" || mode === "spike" || mode === "trap") && mode;
   if (trap) {
-    const up = trap === "knife" ? 1 : -1, purse = held ? c.funds : Math.min(c.funds, m.room ?? Infinity), ref = held ? pos.aim.ref : m.ref, n = Math.min(3, Math.floor(purse / (m.minWorth * 1.02))), each = purse / (n || 1), close = { side: up > 0 ? "Sell" : "Buy", qty: Math.abs(pos.qty), reduce: true };
+    const up = trap === "spike" ? -1 : 1, KNIFE = trap === "trap" ? TRAP : KNIVES, purse = held ? c.funds : Math.min(c.funds, m.room ?? Infinity), ref = held ? pos.aim.ref : m.ref, n = Math.min(KNIFE.depth.length, Math.floor(purse / (m.minWorth * 1.02))), each = purse / (n || 1), close = { side: up > 0 ? "Sell" : "Buy", qty: Math.abs(pos.qty), reduce: true };
     if (!ref || !held && !n) return [];
     if (held && m.now - pos.since > KNIFE.hours * 36e5) return [{ ...close, role: "TURN", type: "market" }];
     // What is filled already is not put again; the deeper ones go on standing where they stood.
@@ -306,7 +312,7 @@ export function plan(c, mode, s, pos, m) {
   const ruled = c.rule && RULED.includes(was), least0 = pos.avg * (1 + held * 0.0015); if (!ruled && was === "auto" && c.mode === "auto" && c.patient && held && mode !== (held > 0 ? "up" : "down") && (m.price - least0) * held < 0) { const close = { side: held > 0 ? "Sell" : "Buy", qty: Math.abs(pos.qty), reduce: true }, a = pos.atr || s.atr, n = PRESETS.auto; return [{ ...close, role: "TP", type: "limit", price: roundTo(least0, m.tick, held > 0 ? Math.ceil : Math.floor) }, ...(c.nostop ? [] : [{ ...close, role: "SL", type: "conditional", above: held < 0, price: roundTo(pos.avg - held * n.stop * a, m.tick) }])]; }
   if (!ruled && was === "auto" && c.mode === "auto" && mode !== (held > 0 ? "up" : "down") || against && c.turn === "close") return [{ role: "TURN", side: held > 0 ? "Sell" : "Buy", type: "market", qty: Math.abs(pos.qty), reduce: true }];
   for (const side of [1, -1]) {
-    if (against || was === "break" || was === "auto" || was === "figure" || was === "hold" || was === "knife" || was === "spike" || was === "buyer" || was === "wide" || held * side < 0 || held && was !== mode || !may(mode, s, m.price, side)) continue;
+    if (against || was === "break" || was === "auto" || was === "figure" || was === "hold" || was === "knife" || was === "spike" || was === "trap" || was === "buyer" || was === "wide" || held * side < 0 || held && was !== mode || !may(mode, s, m.price, side)) continue;
     // A range leans before it breaks: less money goes to the side that would be run over.
     const share = mode === "range" ? Math.max(0.35, Math.min(1, 1 + s.regime.lean * side)) : 1;
     const rungs = ladder(c.funds * share, { min: m.minWorth, kind: c.kind });
@@ -513,7 +519,7 @@ export class Engine {
     const gone = this.turnOver && broken(s.bars || [], this.turnOver.up); if (gone) { const f = this.turnOver, risk = Math.abs(price - gone.stop); this.turnOver = null; if (c.running && !over && (price - gone.stop) * f.up > 0 && f.qty * price >= rules.minWorth) want = [{ role: f.up > 0 ? "A+" : "A-", side: f.up > 0 ? "Buy" : "Sell", type: "market", price, qty: f.qty, tag: MODES.includes(c.mode) ? c.mode : "auto", aim: { flip: { goal: price + f.up * risk, stop: gone.stop, level: gone.level, ratio: 1, up: f.up, trail: null, far: null } } }]; }
     if (!this.c.running) want = this.halted ? [] : want.filter((w) => w.reduce);
     if (!this.halted) settle(b, want, rules.tick, now, rest);
-    const need = Math.max(rules.minWorth, rules.qtyStep * price), first = c.mode === "figure" || c.mode === "hold" || c.mode === "knife" || c.mode === "spike" || c.mode === "buyer" || c.mode === "wide" ? work.funds : this.auto ? work.funds : Math.max(...ladder(work.funds, { min: rules.minWorth, kind: c.kind }), 0);
+    const need = Math.max(rules.minWorth, rules.qtyStep * price), first = c.mode === "figure" || c.mode === "hold" || c.mode === "knife" || c.mode === "spike" || c.mode === "trap" || c.mode === "buyer" || c.mode === "wide" ? work.funds : this.auto ? work.funds : Math.max(...ladder(work.funds, { min: rules.minWorth, kind: c.kind }), 0);
     this.view = { price, s: { ...s, candles: undefined, seen: undefined }, mode, sky: this.sky, auto: this.auto, poor: first < need ? need : null, marks: levelsOf(c, s), out: !c.rule || spot ? null : b.qty && b.aim?.rule ? { goal: b.aim.goal, level: b.aim.level, stop: b.aim.stop, trail: b.aim.trail, ratio: b.aim.ratio, far: b.aim.far, up: b.aim.up, held: true, avg: b.avg } : { ...wayOut(c, s, price, mode === "down" && c.shorts ? -1 : 1, s.reach || s.atr), waits: !!this.peak }, walls: all, from: c.min ?? price - c.reach * (s.atr || 0), to: c.max ?? price + c.reach * (s.atr || 0) };
   }
   tick({ book, trades, candles, fine, rules, way, stamp }, now) {

@@ -8,7 +8,7 @@ export const ROOM = 62 * 864e5;   // three hundred candles of four hours want fi
     -> { saved, lived: quarters, trades, note } */
 export function shift(saved, market, now = Date.now(), most = 2000) {
   if (saved?.config?.running !== true) return { saved, lived: 0, trades: 0, note: null };
-  const kept = saved.config.levels, tame = { ...saved, brokers: Object.fromEntries(Object.entries(saved.brokers || {}).filter(([s, b]) => isSymbol(coinOf(s)) && b && Array.isArray(b.orders) && Array.isArray(b.fills)).slice(0, 48).map(([s, b]) => [s, { ...b, orders: b.orders.slice(0, 80), fills: b.fills.slice(-200) }])) };
+  const kept = saved.config.levels, tame = { ...saved, brokers: Object.fromEntries(Object.entries(saved.brokers || {}).filter(([s, b]) => isSymbol(coinOf(s)) && b && Array.isArray(b.orders) && Array.isArray(b.fills)).slice(0, 96).map(([s, b]) => [s, { ...b, orders: b.orders.slice(0, 80), fills: b.fills.slice(-200) }])) };
   const p = revive(tame, () => {}, { levels: "chart" }), bad = new Set(), lives = new Map(); if (isPair(p.c.symbol)) return { saved, lived: 0, trades: 0, note: "Пара POLIS/ATLAS на сайте пока не играет" };
   const data = new Map(), of = (s) => { if (!data.has(s)) { const m = market(s); data.set(s, m?.bars?.length > 200 && m.rules ? { x: prepare(m.bars, p.c.tf, m.days), rules: m.rules, funding: m.bars.filter((k) => k.t % 288e5 === 0).map((k) => [k.t, 1e-4]) } : null); if (!data.get(s)) bad.add(s.replace("USDT", "")); } return data.get(s); };
   const life = (s, e, t) => { const old = lives.get(s); if (old?.engine === e) return old; const d = of(coinOf(s)); if (!d) return null; const r = new Replay(d.x, {}, { from: t, rules: d.rules, funding: d.funding, engine: e }); lives.set(s, r); return r; };
