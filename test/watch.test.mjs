@@ -1,0 +1,7 @@
+import test from "node:test"; import assert from "node:assert/strict"; import { createPublicKey, verify } from "node:crypto"; import { keyOf, passOf, state, watch } from "../tools/watch.mjs";
+test("the clock at Render: one seed, one key; its pass is short and carries nothing secret; a failed round does not stop it", async () => {
+  const k = keyOf("seed"), open = createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: k.open }, format: "jwk" }); assert.equal(keyOf("seed").open, k.open); assert.notEqual(keyOf("other").open, k.open);
+  const [h, c, s] = passOf(k, 18e11).split("."), body = JSON.parse(Buffer.from(c, "base64url")); assert.ok(verify(null, Buffer.from(h + "." + c), open, Buffer.from(s, "base64url"))); assert.equal(body.iss, "trobot-render"); assert.equal(body.exp - body.nbf, 330); assert.equal(body.aud, "https://walkingyog.com/trobot/");
+  assert.equal(watch({ seed: "" }).key, null, "without a secret it sleeps"); const list = []; let n = 0; watch({ seed: "seed", round: async (pass) => { assert.ok((await pass()).length > 100); if (n++ === 0) throw Error("no net"); return { robots: 1, moved: 1, left: 0 }; }, wait: (f, ms) => { list.push([f, ms]); return {}; } });
+  await list[0][0](); assert.equal(state.error, "no net"); await list.at(-1)[0](); assert.equal(state.error, null); assert.equal(state.last.moved, 1); assert.ok(list.at(-1)[1] <= 9e5 + 25000); assert.ok(!JSON.stringify(state).includes("seed"));
+});
