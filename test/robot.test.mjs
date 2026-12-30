@@ -59,6 +59,9 @@ test("the light goes out: it goes on by itself when the owner has said so, and n
   } finally { x.end(); }
 });
 const soft = async (x) => { const b = x.bot; await b.create(); b.start(); x.w.q = null; await b.bringBack(); return Buffer.from(b.back.tx, "base64"); };
+test("the last way home works from the owner's computer even when the robot has moved to the server", async () => {
+  const x = world(); try { const b = x.bot; await b.create(); b.moved = { t: 1 }; b.save(); await assert.rejects(b.bringBack({ close: true }), /переехал/); const again = x.again(); assert.ok(again.moved); again.lastWay = true; x.w.q = null; await again.bringBack({ close: true }).catch((e) => { throw e; }); assert.ok(again.back); assert.ok(x.again().moved, "and it does not begin to trade at home by that"); } finally { x.end(); }
+});
 test("all goes home and nowhere else", async () => {
   const poor = world({ have: { POLIS: 10, ATLAS: 100, USDC: 0 }, sol: 2.6e6 }), x = world({ have: { POLIS: 110.5, ATLAS: 2020, USDC: 0 } }); try {
     await poor.bot.create(); await assert.rejects(poor.bot.bringBack(), /неприкосновенный/); await poor.bot.bringBack({ close: true }); assert.ok(poor.bot.back, "to the last crumb when it is closed"); assert.ok(takeApart(Buffer.from(poor.bot.back.tx, "base64")).programs.length > takeApart(await soft(x)).programs.length);

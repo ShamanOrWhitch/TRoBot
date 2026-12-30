@@ -25,7 +25,7 @@ export class Robot {
   /** Once in a life: a second key would leave the money of the first one behind. */
   async create() { if (this.address) throw Error("Кошелёк Тробота уже есть"); if (!this.orca.address) throw Error("Сначала подключи свой кошелёк"); if (this.making) throw Error("Уже делаю"); this.making = true; try { const x = fresh(), sealed = await this.seal(x.seed), back = await this.unseal(sealed); if (addressOf(back) !== x.address) throw Error("Замок ключа не сошёлся"); Object.assign(this, { address: x.address, home: this.orca.address, sealed }); this.save(); this.log("create"); } finally { this.making = false; } }
   /** One wallet, one place of work: after the move nothing goes out of here. The spare key stays and can be copied. */
-  here() { if (this.moved || this.moving) throw Error(this.moved ? GONE : "Тробот переезжает на сервер, подожди"); }
+  here() { if (this.lastWay) return; if (this.moved || this.moving) throw Error(this.moved ? GONE : "Тробот переезжает на сервер, подожди"); }
   async seed() { const s = await this.unseal(this.sealed); if (addressOf(s) !== this.address) throw Error("Ключ не от этого кошелька"); return s; }
   async copyKey(sure) { if (!this.address) throw Error("Кошелька ещё нет"); if (sure !== true) throw Error("Нужно подтверждение"); this.log("key-copied"); return forPhantom(await this.seed()); }
   async read() { const l = (await this.orca.rpc("getMultipleAccounts", [[this.address, ...NAMES.map((n) => cell(this.address, n))], { encoding: "base64" }])).value; this.purse = { sol: (l[0]?.lamports || 0) / 1e9, cells: l.slice(1).map(Boolean), ...Object.fromEntries(NAMES.map((n, i) => [n, Number(held(l[i + 1])) / 10 ** TOKENS[n].dec])), at: this.now() }; this.notice(); return this.purse; }
