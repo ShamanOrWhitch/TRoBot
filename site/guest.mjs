@@ -11,7 +11,8 @@ import { SCALE, TRADED, cleanConfig, compass, counted, framed, handOf, sided, le
 import { atr, greater, marks } from "../core/indicators.mjs";
 import { nameOf, read } from "../core/figures.mjs";
 import { ODDS } from "../core/odds.mjs";
-import { DOWN, PAIR, RULES, coinOf, drawn, isDown, isPair, isSymbol, pairCandles } from "../core/pair.mjs";
+import { ENOUGH, coinOf, handOn } from "../core/hands.mjs";
+import { DOWN, PAIR, RULES, drawn, isDown, isPair, isSymbol, pairCandles } from "../core/pair.mjs";
 import { Feed, STREAMS } from "../core/stream.mjs";
 // A browser gives its fetch only to the window itself.
 const outside = window.fetch.bind(window); window.fetch = outside;
@@ -50,7 +51,7 @@ class GuestHistory {
     this.kept.set(s, [...old, ...got].sort((a, b) => a.t - b.t).filter((k, i, l) => k.t < end && (!i || k.t !== l[i - 1].t))); this.facts.set(s, { rules: this.info(s).rules || await api.rules(s), funding: this.info(s).funding });
   }
 }
-const history = new GuestHistory(), worlds = {}, last = {}, keeper = (n) => (now) => { if (!now && Date.now() - (last[n] || 0) < 4000) return; last[n] = Date.now(); remember(n, worlds[n].state()); }, FIRST = { config: { symbol: "XRPUSDT", funds: 100, soft: true, rule: true, frame: 1440 }, coins: BASKET }, save = { online: keeper("online"), offline: keeper("offline") }, quiet = () => {};
+const history = new GuestHistory(), worlds = {}, last = {}, keeper = (n) => (now) => { if (!now && Date.now() - (last[n] || 0) < 4000) return; last[n] = Date.now(); remember(n, worlds[n].state()); }, FIRST = { config: { symbol: "XRPUSDT", funds: 100, buyers: 0.3, soft: true, rule: true, frame: 1440 }, coins: BASKET }, save = { online: keeper("online"), offline: keeper("offline") }, quiet = () => {};
 // A desk of the first days held two coins only; what it has earned stays, the basket grows to the one of the home desk.
 for (const n of ["online", "offline"]) { const was = memory(n); if (was?.coins && [...was.coins].sort().join() === "ADAUSDT,XRPUSDT") remember(n, { ...was, coins: BASKET }); }
 // The old numbers in reaches of a candle have left the page: whoever had them gets the same thing told by levels.

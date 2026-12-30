@@ -1,6 +1,7 @@
 import { DEFAULTS, Engine, MANY, cleanConfig } from "./engine.mjs";
 import { PaperBroker } from "./paper.mjs";
-import { DOWN, coinOf, isDown, isPair, isSymbol } from "./pair.mjs";
+import { DOWN, isDown, isPair, isSymbol } from "./pair.mjs";
+import { ENOUGH, HANDS, coinOf, handOn } from "./hands.mjs";
 /* The leverage that regulates itself: all of it while the money is at its highest, less and less after losses, and
    at `keep` of the highest money only the own money is left, no leverage. What a figure may cost shrinks with it. */
 export const SMART = { keep: 0.5 };
@@ -22,9 +23,19 @@ export class Purse {
   /* A long and a short at once. Each side has the money of the whole while the purse stands at its highest, so together twice as much is in work, one
      against the other; after losses less and less, down to half each: that is the leverage the autopilot regulates by itself. */
   get twins() { return !this.strict && this.c.mode === "auto" && this.c.longs && this.c.shorts && this.c.twin && !isPair(this.c.symbol); }
-  get keys() { return this.twins ? this.active.flatMap((s) => [s, s + DOWN]) : this.active; }
-  side(key) { return this.twins ? isDown(key) ? { longs: false, shorts: true } : { longs: true, shorts: false } : {}; }
+  /* The hands beside the autopilot (the owner, 30.12.2026: "every coin has an air of its own… choose what suits it"): a part of the money lies in wait far under
+     the price for a crash, a part waits for a strong buyer. They fall at other times than the trend does, so together they fall less (docs/LAB.md).
+     Only while the autopilot plays both ways: UP alone and DOWN alone stay as the owner likes them. */
+  // The leverage counts: a dollar at x20 is an order of twenty (the owner, 30.12.2026).
+  get thin() { return this.c.iso ? this.c.stake * this.c.lever < 5.3 : this.c.funds * this.c.lever / this.active.length < ENOUGH; }
+  get hands() { return this.strict || this.c.mode !== "auto" || !this.c.longs || !this.c.shorts || isPair(this.c.symbol) || this.thin ? [] : Object.entries({ ":K": this.c.knives, ":B": this.c.buyers }).filter(([, part]) => part > 0); }
+  get keys() { const ends = ["", ...(this.twins ? [DOWN] : []), ...this.hands.map(([k]) => k)]; return ends.length > 1 ? this.active.flatMap((s) => ends.map((x) => s + x)) : this.active; }
+  /** What part of a coin's money this engine has. All that work at once have as much as before: the hands take theirs from the two sides. */
+  weight(key) { const hands = this.hands, own = hands.find(([k]) => String(key).endsWith(k)), all = this.twins ? 2 : 1; return (own ? own[1] * all : 1 - hands.reduce((x, [, p]) => x + p, 0)) * this.each; }
+  side(key) { if (handOn(key)) return { mode: handOn(key), longs: true, shorts: true }; return this.twins ? isDown(key) ? { longs: false, shorts: true } : { longs: true, shorts: false } : {}; }
   get each() { if (!this.twins) return 1; const now = this.closed, top = Math.max(this.peak, this.c.funds, now); return 0.5 + 0.5 * (this.c.smart ? Math.max(0, Math.min(1, (now / top - SMART.keep) / (1 - SMART.keep))) : 1); }
+  /** What the other engines of this coin hold beside the one that is shown. */
+  others(symbol, e) { return [symbol, symbol + DOWN, ...Object.keys(HANDS).map((k) => symbol + k)].map((k) => this.engines.get(k)).filter((x) => x && x !== e); }
   /** The one to be shown for a coin: the side that is in a deal, or the one the days are for. */
   lead(symbol) { const up = this.engines.get(symbol), down = this.engines.get(symbol + DOWN); if (!down) return up; if (!up) return down; return up.broker.qty ? up : down.broker.qty || down.sky?.mode === "down" ? down : up; }
   get held() { return [...this.engines.values()].some((e) => e.broker.qty); }
@@ -34,7 +45,7 @@ export class Purse {
     const active = this.keys, part = this.c.funds / this.parts;
     for (const symbol of active) {
       const e = this.engines.get(symbol) || this.make(symbol); e.leaving = null;
-      const { funds, symbol: _, ...own } = this.c, rest = { ...own, ...this.side(symbol) }; e.configure(e.broker.qty || kept.has(symbol) ? rest : { ...rest, funds: Math.max(5, part) });
+      const { funds, symbol: _, ...own } = this.c, rest = { ...own, ...this.side(symbol) }; e.configure(e.broker.qty || kept.has(symbol) ? rest : { ...rest, funds: Math.max(5, part * (this.hands.length ? this.weight(symbol) : 1)) });
     }
     if (!kept.size) this.level();
     for (const [symbol, e] of this.engines) if (!active.includes(symbol)) { if (e.broker.qty || e.broker.busy) { e.leaving ||= this.c.turn; e.configure({ running: this.c.running }); } else this.drop(symbol); }
@@ -51,8 +62,8 @@ export class Purse {
     const now = this.closed - this.box; this.top ||= now;
     // The grid needs all it has: nothing is put aside from it.
     if (this.c.grow && now > this.top && this.c.mode !== "wide" && !isPair(this.c.symbol)) { const x = (now - this.top) * this.c.save; this.box += x; this.top = now - x; }
-    const active = this.keys, part = Math.max(5, this.money / this.parts * this.each);
-    for (const s of active) { const e = this.engines.get(s), b = e.broker; if (b.qty || b.busy || Math.abs(part - b.funds) < b.funds * 0.03 && Math.abs(b.cash) < b.funds * 0.03) continue;   // what it has lost or earned is counted in: only the money of now matters
+    const active = this.keys;
+    for (const s of active) { const part = Math.max(5, this.money / this.parts * this.weight(s)), e = this.engines.get(s), b = e.broker; if (b.qty || b.busy || Math.abs(part - b.funds) < b.funds * 0.03 && Math.abs(b.cash) < b.funds * 0.03) continue;   // what it has lost or earned is counted in: only the money of now matters
       this.done += b.cash; b.cash = 0; e.configure({ funds: part }); }
   }
   /* Called after every move of the market. With play money nothing makes the bot sit: when the working money is over, it is

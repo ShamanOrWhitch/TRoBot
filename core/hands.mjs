@@ -1,0 +1,7 @@
+import { coinOf as oneOf } from "./pair.mjs";
+/* Two more hands on the same coin beside the autopilot, each with its own money: one waits for a crash, the other for a strong buyer (purse.mjs).
+   It is a file of its own and not a part of pair.mjs: that one is read by the real Trobot at the server, and every change of it wakes it anew. */
+export const HANDS = { ":K": "knife", ":B": "buyer" }, handOn = (key) => HANDS[String(key).slice(-2)] || null, coinOf = (key) => handOn(key) ? String(key).slice(0, -2) : oneOf(key);
+/* The exchange takes no order under five dollars. With less than this for a coin four purses would be too thin and the two sides would stop trading:
+   then all the money stays with them. It is asked of the sum that was given, so a loss does not switch the hands off half way. */
+export const ENOUGH = 20;
