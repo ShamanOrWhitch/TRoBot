@@ -21,6 +21,7 @@ services:
         - core/disk.mjs
         - core/fuel.mjs
         - core/history.mjs
+        - core/move.mjs
         - core/orca.mjs
         - core/pair.mjs
         - core/pairview.mjs
@@ -32,6 +33,6 @@ services:
         - core/wide.mjs
         - render.yaml
     envVars:
-      # Made up by Render itself, nobody types it. The wallet of the Trobot there is counted out of it: never change or delete it while there are tokens in that wallet.
+      # Made up by Render itself, nobody types it. All the memory of the Trobot there is locked by it: do not change or delete it (the spare key of the wallet stays on the owner's computer).
       - key: TROBOT_SEED
         generateValue: true

@@ -6,9 +6,9 @@ import { STAY, Swaps, TOKENS } from "./swap.mjs";
 /* The room of one person: the wallet looked at, the exchanges signed by hand, the settings and the Trobot. Nothing of one room
    is seen from another. common: what all share: candles, the price of now, the settings of the play account. */
 export class Room {
-  constructor({ dir, common, seal, unseal, born, before }) {
+  constructor({ dir, common, seal, unseal, before }) {
     this.common = common; this.orca = new OrcaWatch({ file: join(dir, "solana.json"), journal: join(dir, "solana.jsonl") }); this.swaps = new Swaps({ file: join(dir, "swaps.json"), orca: this.orca }); this.cabinet = new Cabinet({ file: join(dir, "cabinet.json"), candles: common.candles });
-    try { this.robot = new Robot({ dir, orca: this.orca, cabinet: this.cabinet, seal, unseal, rate: common.rate, solar: common.solar, born, before }); } catch (e) { console.error(e.message); this.robot = { broken: e.message, view: () => ({ broken: e.message }), run() {} }; }
+    try { this.robot = new Robot({ dir, orca: this.orca, cabinet: this.cabinet, seal, unseal, rate: common.rate, solar: common.solar, before }); } catch (e) { console.error(e.message); this.robot = { broken: e.message, view: () => ({ broken: e.message }), run() {} }; }
   }
   run() { if (this.going) return; this.going = true; this.orca.run(); this.robot.run(); this.clock = setInterval(() => this.swaps.poll(), 4000); }
   get purse() { return Object.fromEntries(Object.entries(TOKENS).map(([n, t]) => [n, this.orca.purse?.[t.mint] || 0])); }

@@ -48,7 +48,7 @@ export class Cabinet {
   copy(c) { if (!WAYS[c.mode]) throw Error("Этот режим не для POLIS/ATLAS. Выбери другой в ОФЛАЙНЕ"); this.config = { ...Object.fromEntries(TAKEN.map((k) => [k, c[k]])), cash: false, at: this.now() }; this.save(); }
   /** The way chosen by hand, from the Safe on the site; the rest of the settings stays. */
   wayOf(o) {
-    const base = { mode: "auto", step: 0.1, shape: "edge", sense: 0.75, away: 1, cash: false, ...this.config }, c = { ...base }; delete c.first; for (const k of ["mode", "step", "shape"]) if (o[k] !== undefined) c[k] = o[k];
+    const base = { mode: "auto", step: 0.1, shape: "edge", sense: 0.75, away: 1, cash: false, ...this.config }, c = { ...base }; for (const k of ["mode", "step", "shape"]) if (o[k] !== undefined) c[k] = o[k];
     if (!Object.hasOwn(WAYS, c.mode)) throw Error("Такой стратегии нет"); if (!STEPS.includes(c.step)) throw Error("Шаг бывает 1, 2, 3, 5 или 10%"); if (!["edge", "even"].includes(c.shape)) throw Error("Такой раскладки нет");
     // Listened to at once: from the minute it was pressed, or the other coin was named.
     if (o.bold !== undefined) { if (o.bold === true) c.bold = true; else { delete c.bold; delete c.boldAt; } } if (c.bold && (!this.config?.bold || this.config.mode !== c.mode || !c.boldAt)) c.boldAt = this.now();
