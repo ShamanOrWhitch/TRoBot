@@ -78,9 +78,10 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   // level of days the stop of a short stood a quarter of the price away, and one jump back ate what three falls had brought (docs/LAB.md).
   // burst: while the price goes step by step the deal is held; an order for this part of it waits far ahead for the sudden throw, and what was let
   // go there is taken again on the way back (the owner, 29.12.2026: "throw off 80% there and gather anew when we are higher").
+  // Only of a deal downwards: there it costs nothing, upwards it cuts the best deals, +52% becomes +41% (docs/LAB.md).
   // skim: this part of the deal is let go at every key place on the way: a strong level, an average, a throw (the owner, 29.12.2026: "when we are
   // in profit and come to something key, let at least 5-10% go there, for we may never come back").
-  rule: false, goals: 3, under: 1, pull: 4, mine: {}, frame: 1440, fall: 240, skim: 0, burst: 0, by: "ratio", enter: "average", along: true,
+  rule: false, goals: 3, under: 1, pull: 4, mine: {}, frame: 1440, fall: 240, skim: 0.1, burst: 0, by: "ratio", enter: "average", along: true,
   // gather, share out: in how many parts it goes in and out (the owner: "можно набираться по чуть-чуть и по чуть-чуть сливать"). The first
   // part is bought at once, the others wait on the way down to the stop; the parts of the way out stand evenly on the way to the goal.
   // ride: the share that is not sold at the goal and goes on at the stop drawn after it. dip: without a first stop the parts are bought at
@@ -318,7 +319,7 @@ export function plan(c, mode, s, pos, m) {
   if (held && ruled) {
     const aim = pos.aim?.rule ? pos.aim : wayOut(c, s, pos.avg, held, pos.atr || s.atr, pos.aim?.base ?? null), close = { side: held > 0 ? "Sell" : "Buy", qty: Math.abs(pos.qty), reduce: true }, stop = aim.trail ?? aim.stop;
     const given = c.skim ? (pos.fills || []).filter((f) => f.role === "TPK" && f.time >= pos.since) : [], skimmed = (pos.fills || []).filter((f) => (f.role === "TPK" || f.role === "TPB") && f.time >= pos.since).reduce((x, f) => x + f.qty, 0), left = Math.abs(pos.qty), size = Math.max(left, pos.aim?.size || 0), sale = aim.goal === null ? 1 : 1 - (c.pull ? c.ride : 0), n = aim.goal === null ? 1 : cut(aim.hand && aim.outs ? aim.outs.length : c.outof, size * sale, m, pos.avg), done = Math.min(sale < 1 ? n : n - 1, Math.round((1 - Math.min(size, left + skimmed) / size) / sale * n)), start = aim.from ?? pos.avg; let rest = left;
-    const key = c.skim && !(aim.hand && aim.outs) ? keyOf(s, m, held, given.at(-1)?.price ?? pos.avg, pos.atr || s.atr, aim.goal) : null; if (key) { const qty = Math.max(piece(m, pos.avg), roundTo(size * c.skim, m.qtyStep, Math.floor)); if (rest > qty * 2) { out.push({ ...close, qty, role: "TPK", type: "limit", price: roundTo(key, m.tick, held > 0 ? Math.floor : Math.ceil) }); rest = Number((rest - qty).toFixed(9)); } }
+    const key = c.skim && held < 0 && !(aim.hand && aim.outs) ? keyOf(s, m, held, given.at(-1)?.price ?? pos.avg, pos.atr || s.atr, aim.goal) : null; if (key) { const qty = Math.max(piece(m, pos.avg), roundTo(size * c.skim, m.qtyStep, Math.floor)); if (rest > qty * 2) { out.push({ ...close, qty, role: "TPK", type: "limit", price: roundTo(key, m.tick, held > 0 ? Math.floor : Math.ceil) }); rest = Number((rest - qty).toFixed(9)); } }
     if (c.burst && !(aim.hand && aim.outs)) {
       const last = (pos.fills || []).findLast((f) => f.role === "TPB" && f.time >= pos.since), again = last && (pos.fills || []).some((f) => f.role === "AB" && f.time > last.time), fresh = last && !again && m.now - last.time < BURST.days * 864e5, base = s.bars?.at(-1)?.c ?? m.price, p = base * Math.exp(held * BURST.reach * s.atr / base), qty = Math.max(piece(m, pos.avg), roundTo(left * c.burst, m.qtyStep, Math.floor));
       if (fresh) { const back = roundTo(last.price - held * BURST.back * s.atr, m.tick); if ((m.price - back) * held > 0 && (stop === null || (back - stop) * held > 0)) out.push({ role: "AB", side: held > 0 ? "Buy" : "Sell", type: "limit", price: back, qty: last.qty, tag: was }); }
