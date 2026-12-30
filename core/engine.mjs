@@ -32,7 +32,9 @@ export const PRESETS = {
   hold: { goal: 0, stop: 0, trail: 0 },
   knife: { goal: 0, stop: 0, trail: 0 }, buyer: { goal: 0, stop: 0, trail: 0 }, wide: { goal: 0, stop: 0, trail: 0 }, limit: { goal: 0, stop: 0, trail: 0 }, swing: { goal: 0, stop: 0, trail: 0 }
 };
-export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "limit", mode: "auto", turn: "even", sense: 0.8, longs: true, shorts: true, tf: 240, levels: "both",
+export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "limit", mode: "auto", turn: "even", sense: 0.8, longs: true, shorts: true, twin: true, tf: 240, levels: "both",
+  // twin: a long and a short of one coin at the same time, each with its own money, goal and stop (the owner, 29.12.2026: "nothing hinders
+  // working up and down at once"; 30.12: only on the futures of the exchange, for POLIS and ATLAS are spot). It lives in purse.mjs.
   // sense: how fast the autopilot is, see compass(); longs, shorts: may it buy in a rising market, may it sell in a falling one.
   // min, max: the prices the bot works between; empty: `reach` ATR to each side of the price.
   min: null, max: null, reach: 5, factor: 15, before: 2, kind: "owner", maxLoss: 0.5,
@@ -108,7 +110,7 @@ export function cleanConfig(old, patch) {
   const c = { ...DEFAULTS, ...old };
   for (const k of Object.keys(c)) if (!(k in DEFAULTS)) delete c[k];
   for (const [k, v] of Object.entries(patch || {})) {
-    if (k === "running" || k === "own" || k === "shorts" || k === "longs" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap" || k === "patient" || k === "nostop" || k === "rule" || k === "along" || k === "wave" || k === "squeeze" || k === "soft" || k === "flip" || k === "bold" || k === "fade" || k === "leap" || k === "double") c[k] = v === true;
+    if (k === "running" || k === "own" || k === "shorts" || k === "longs" || k === "twin" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap" || k === "patient" || k === "nostop" || k === "rule" || k === "along" || k === "wave" || k === "squeeze" || k === "soft" || k === "flip" || k === "bold" || k === "fade" || k === "leap" || k === "double") c[k] = v === true;
     else if (k === "frame") { if ([240, 1440, 10080].includes(Number(v))) c.frame = Number(v); }
     else if (k === "fall") { if ([0, 240, 1440, 10080].includes(Number(v))) c.fall = Number(v); }
     else if (k === "lines") { const num = (x) => Number(x) > 0 && Number.isFinite(Number(x)) ? Number(x) : null; if (v && typeof v === "object") c.lines = Object.fromEntries(Object.entries(v).filter(([s, l]) => isSymbol(s) && l && (l.up === 1 || l.up === -1)).slice(0, 40).map(([s, l]) => [s, { up: l.up, stop: num(l.stop), goals: (Array.isArray(l.goals) ? l.goals : []).map(num).filter(Boolean).slice(0, 6), t: Number(l.t) || 0, since: num(l.since) }]).filter(([, l]) => l.stop || l.goals.length)); }

@@ -2,17 +2,17 @@
    minutes"). It is woken with fresh quarters of an hour, lives through every one of them since it was last awake, exactly as the time
    machine does, and falls asleep again. If it was not woken for a day, it lives through that day: nothing is skipped and nothing is done
    twice, because the hour up to which it has lived is a part of the game. */
-import { pour } from "./flow.mjs"; import { revive } from "./purse.mjs"; import { Replay, prepare } from "./replay.mjs"; import { isPair, isSymbol } from "./pair.mjs"; import { BASE } from "./history.mjs";
+import { pour } from "./flow.mjs"; import { revive } from "./purse.mjs"; import { Replay, prepare } from "./replay.mjs"; import { coinOf, isPair, isSymbol } from "./pair.mjs"; import { BASE } from "./history.mjs";
 export const ROOM = 62 * 864e5;   // three hundred candles of four hours want fifty days
 /** saved: { config, coins, brokers…, at }; market(symbol) -> { bars: quarters without holes, days, rules } or null; now: the hour of the market.
     -> { saved, lived: quarters, trades, note } */
 export function shift(saved, market, now = Date.now(), most = 2000) {
   if (saved?.config?.running !== true) return { saved, lived: 0, trades: 0, note: null };
-  const kept = saved.config.levels, tame = { ...saved, brokers: Object.fromEntries(Object.entries(saved.brokers || {}).filter(([s, b]) => isSymbol(s) && b && Array.isArray(b.orders) && Array.isArray(b.fills)).slice(0, 14).map(([s, b]) => [s, { ...b, orders: b.orders.slice(0, 80), fills: b.fills.slice(-200) }])) };
+  const kept = saved.config.levels, tame = { ...saved, brokers: Object.fromEntries(Object.entries(saved.brokers || {}).filter(([s, b]) => isSymbol(coinOf(s)) && b && Array.isArray(b.orders) && Array.isArray(b.fills)).slice(0, 28).map(([s, b]) => [s, { ...b, orders: b.orders.slice(0, 80), fills: b.fills.slice(-200) }])) };
   const p = revive(tame, () => {}, { levels: "chart" }), bad = new Set(), lives = new Map(); if (isPair(p.c.symbol)) return { saved, lived: 0, trades: 0, note: "Пара POLIS/ATLAS на сайте пока не играет" };
   const data = new Map(), of = (s) => { if (!data.has(s)) { const m = market(s); data.set(s, m?.bars?.length > 200 && m.rules ? { x: prepare(m.bars, p.c.tf, m.days), rules: m.rules, funding: m.bars.filter((k) => k.t % 288e5 === 0).map((k) => [k.t, 1e-4]) } : null); if (!data.get(s)) bad.add(s.replace("USDT", "")); } return data.get(s); };
-  const life = (s, e, t) => { const old = lives.get(s); if (old?.engine === e) return old; const d = of(s); if (!d) return null; const r = new Replay(d.x, {}, { from: t, rules: d.rules, funding: d.funding, engine: e }); lives.set(s, r); return r; };
-  const ends = [...p.engines.keys()].map((s) => of(s)?.x.candles.at(-1)?.t).filter(Boolean), end = ends.length ? Math.min(now, Math.min(...ends) + BASE) : 0, before = trades(p);
+  const life = (s, e, t) => { const old = lives.get(s); if (old?.engine === e) return old; const d = of(coinOf(s)); if (!d) return null; const r = new Replay(d.x, {}, { from: t, rules: d.rules, funding: d.funding, engine: e }); lives.set(s, r); return r; };
+  const ends = [...p.engines.keys()].map((s) => of(coinOf(s))?.x.candles.at(-1)?.t).filter(Boolean), end = ends.length ? Math.min(now, Math.min(...ends) + BASE) : 0, before = trades(p);
   let t = Math.ceil((Number(saved.at) || now) / BASE) * BASE, lived = 0; const first = Math.max(0, ...[...data.values()].filter(Boolean).map((d) => d.x.candles[0].t)); if (t < first) t = first;
   for (; t + BASE <= end && lived < most; t += BASE, lived += 1) {
     for (const [s, e] of [...p.engines]) { const r = life(s, e, t); if (!r) continue; while (r.now !== undefined && r.now < t) r.i += 1; if (r.now === t) r.step(); }

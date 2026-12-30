@@ -1,3 +1,4 @@
+import { coinOf } from "./pair.mjs";
 import { Purse, revive } from "./purse.mjs";
 import { candidates, leaders, rhythm } from "./scan.mjs";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), BAR = 9e5, EIGHT = 288e5;
@@ -11,7 +12,7 @@ export class Online {
   adopt(saved) { this.watch = true; this.turn = (this.turn || 0) + 1; this.purse = revive(saved, this.log); this.lived = Number(saved.at) || Date.now(); this.ghost = null; this.seen = 0; }
   pressed(o) { if (!this.watch) return; this.ghost = null; const c = this.purse.c; if (o.do === "set" && o.patch?.running === true || o.do === "restart") this.lived = Date.now();
     // Closed by hand is closed now, at the price of now, not when the robot wakes.
-    const now = Date.now(); for (const [s, e] of this.purse.engines) if (e.broker.orders.some((x) => x.type === "market")) { const p = this.data.get(s)?.price || e.broker.price; if (p > 0) { e.broker.orders = e.broker.orders.filter((x) => x.type === "market"); e.broker.onMarket({ b: [[p * 0.9998, 1e12]], a: [[p * 1.0002, 1e12]] }, [], now); } } if (!c.running) this.lived = now; }
+    const now = Date.now(); for (const [s, e] of this.purse.engines) if (e.broker.orders.some((x) => x.type === "market")) { const p = this.data.get(coinOf(s))?.price || e.broker.price; if (p > 0) { e.broker.orders = e.broker.orders.filter((x) => x.type === "market"); e.broker.onMarket({ b: [[p * 0.9998, 1e12]], a: [[p * 1.0002, 1e12]] }, [], now); } } if (!c.running) this.lived = now; }
   /** A clean sheet: the settings stay, the money begins anew. A round that is on its way is given up. */
   restart(funds) { this.turn = (this.turn || 0) + 1; this.purse = new Purse({ config: { ...this.purse.c, funds: funds || this.purse.c.funds }, coins: this.purse.coins }, this.log); this.seen = 0; this.error = null; }
   /* The computer was off, the market was not. The orders that stood would have gone on standing at the exchange, so the
@@ -20,7 +21,7 @@ export class Online {
     if (!this.seen || this.watch) return;
     for (const [symbol, e] of this.purse.engines) if (e.broker.qty || e.broker.orders.length) {
       const from = Math.floor(this.seen / BAR) * BAR, bars = [];
-      for (let t = from; t < Date.now(); t += 1000 * BAR) bars.push(...await this.api.klines(symbol, "15", t, Math.min(Date.now(), t + 1000 * BAR) - 1));
+      for (let t = from; t < Date.now(); t += 1000 * BAR) bars.push(...await this.api.klines(coinOf(symbol), "15", t, Math.min(Date.now(), t + 1000 * BAR) - 1));
       const n = e.broker.fills.length; for (const k of bars) if (k.t > from) e.broker.onBar(k, k.t + BAR);
       e.broker.fills.slice(n).forEach((f) => e.log({ event: "fill", late: true, ...f }));
     }
@@ -56,17 +57,19 @@ export class Online {
     await this.before?.(turn); if (turn !== this.turn) return;
     this.tickers = all; const paid = this.eight !== undefined && Math.floor(now / EIGHT) !== this.eight; this.eight = Math.floor(now / EIGHT);
     const looks = this.watch ? this.ghost ||= new Purse(JSON.parse(JSON.stringify(p.save())), () => {}) : p;
-    for (const symbol of new Set([view, ...p.engines.keys()])) try {
-      const e = looks.engines.get(symbol), t = all.get(symbol); if (!t) { bad.push(symbol + " нет на бирже"); continue; }
-      const d = await this.load(symbol, p.c.tf, now); let book = { b: [[t.bid, 1e12]], a: [[t.ask, 1e12]] }, trades = [];
-      if (symbol === view) { ({ book, trades } = await this.look(symbol)); d.book = book; }
+    const got = new Map();   // two sides of one coin look at the same book
+    for (const key of new Set([view, ...p.engines.keys()])) { const symbol = coinOf(key); try {
+      const e = looks.engines.get(key), t = all.get(symbol); if (!t) { bad.push(symbol + " нет на бирже"); continue; }
+      const d = got.get(symbol)?.d || await this.load(symbol, p.c.tf, now); let { book, trades } = got.get(symbol) || { book: { b: [[t.bid, 1e12]], a: [[t.ask, 1e12]] }, trades: [] };
+      if (symbol === view && !got.has(symbol)) { ({ book, trades } = await this.look(symbol)); d.book = book; }
+      got.set(symbol, { d, book, trades });
       if (turn !== this.turn) return;
       const mid = (book.a[0][0] + book.b[0][0]) / 2, k = d.candles.at(-1); d.price = mid; if (k) { k.c = mid; k.h = Math.max(k.h, mid); k.l = Math.min(k.l, mid); }
-      if (!e || looks.engines.get(symbol) !== e) continue;
+      if (!e || looks.engines.get(key) !== e) continue;
       if (paid && !this.watch) e.broker.funding(t.funding, mid);
       e.tick({ book, trades, candles: d.done, fine: d.fine, rules: d.rules, way: d.days, stamp: d.done.at(-1)?.t }, Date.now());
-      if (this.watch && this.purse === p) { const real = p.engines.get(symbol); if (real) { Object.assign(real, { view: e.view, auto: e.auto, rules: e.rules }); real.broker.price = mid; } }
-    } catch (e) { bad.push(symbol + ": " + e.message); }
+      if (this.watch && this.purse === p) { const real = p.engines.get(key); if (real) { Object.assign(real, { view: e.view, auto: e.auto, rules: e.rules }); real.broker.price = mid; } }
+    } catch (e) { bad.push(symbol + ": " + e.message); } }
     if (turn !== this.turn) return;
     bad.push(...await this.after?.(turn) || []); if (turn !== this.turn) return;
     if (!this.watch) p.sweep(); this.at = Date.now(); this.error = bad.length ? bad.join("; ") : null; this.save();

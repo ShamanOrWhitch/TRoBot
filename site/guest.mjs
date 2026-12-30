@@ -11,7 +11,7 @@ import { SCALE, TRADED, cleanConfig, compass, counted, framed, handOf, sided, le
 import { atr, greater, marks } from "../core/indicators.mjs";
 import { nameOf, read } from "../core/figures.mjs";
 import { ODDS } from "../core/odds.mjs";
-import { PAIR, RULES, drawn, isPair, isSymbol, pairCandles } from "../core/pair.mjs";
+import { DOWN, PAIR, RULES, coinOf, drawn, isDown, isPair, isSymbol, pairCandles } from "../core/pair.mjs";
 import { Feed, STREAMS } from "../core/stream.mjs";
 // A browser gives its fetch only to the window itself.
 const outside = window.fetch.bind(window); window.fetch = outside;

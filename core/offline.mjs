@@ -2,7 +2,7 @@ import { Purse } from "./purse.mjs";
 import { BASE } from "./history.mjs";
 import { MANY } from "./engine.mjs";
 import { Couple, WAYS, compare, daysOf, knowledge, linesOf, live, runsOf, shareOf } from "./couple.mjs";
-import { isPair, isSymbol } from "./pair.mjs";
+import { DOWN, coinOf, isPair, isSymbol } from "./pair.mjs";
 import { Replay, prepare } from "./replay.mjs";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), DAY = 864e5;
 /* The same purse and the same switch on the history of this disk, without the net. now: the day of the history it lives in,
@@ -21,7 +21,7 @@ export class Offline {
   priceAt(symbol, t) { const c = this.data.get(symbol + this.purse.c.tf)?.candles; if (!c?.length) return null; let lo = 0, hi = c.length; while (lo < hi) { const m = lo + hi >> 1; if (c[m].t < t) lo = m + 1; else hi = m; } return c[Math.min(lo, c.length - 1)].c; }
   key() { if (this.couple) { const { mode, sense, shape, step, cash, thin, away, fee, mark, take, give, spit, jump } = this.purse.c; return JSON.stringify([mode, sense, shape, step, cash, thin, away, fee, mark, mark ? [take, give, spit, jump] : 0, take === "coins" ? [this.purse.c.line, this.purse.c.low, this.purse.c.high, this.purse.c.swap, this.purse.c.when] : 0]); } const { mode, lever, smart, save, sense, shape, step, iso, stake, tf, risk } = this.purse.c; return JSON.stringify([mode, lever, smart, save, iso ? stake : 0, this.couple ? this.purse.c.cash : 0, mode === "wide" ? step : 0, mode === "auto" || mode === "figure" ? sense : 0, mode === "wide" ? shape : 0, mode === "figure" ? risk : 0, tf, this.seen, this.exit]); }
   // How this run lets go of a deal: beside the way itself, or two runs with other exits would look the same.
-  get exit() { const { mode, band, patient, nostop, iso, rule, goals, under, pull, mine, symbol, frame, fall, skim, burst, by, enter, along, into, outof, ride, dip, longs, shorts, wave, squeeze } = this.purse.c, far = ["auto", "up", "down", "range", "contra", "break"].includes(mode); const side = mode === "auto" ? { way: longs && shorts ? "both" : longs ? "up" : "down" } : {}; if (far && rule) return { ...side, rule: [goals, under, pull], into: mode === "auto" ? into : 1, outof, ride: pull ? ride : 0, dip, wave, squeeze: wave && squeeze, frame, ...(mode === "auto" && shorts ? { fall } : {}), ...(skim ? { skim } : {}), ...(burst ? { burst } : {}), by, enter: mode === "auto" ? enter : "average", along, mine: mine?.[symbol] || null }; return { ...side, ...(mode === "auto" ? { band, patient } : {}), ...(far && !iso ? { nostop } : {}) }; }
+  get exit() { const { mode, band, patient, nostop, iso, rule, goals, under, pull, mine, symbol, frame, fall, skim, burst, by, enter, along, into, outof, ride, dip, longs, shorts, twin, wave, squeeze } = this.purse.c, far = ["auto", "up", "down", "range", "contra", "break"].includes(mode); const side = mode === "auto" ? { ...(longs && shorts && twin ? { twin } : {}), way: longs && shorts ? "both" : longs ? "up" : "down" } : {}; if (far && rule) return { ...side, rule: [goals, under, pull], into: mode === "auto" ? into : 1, outof, ride: pull ? ride : 0, dip, wave, squeeze: wave && squeeze, frame, ...(mode === "auto" && shorts ? { fall } : {}), ...(skim ? { skim } : {}), ...(burst ? { burst } : {}), by, enter: mode === "auto" ? enter : "average", along, mine: mine?.[symbol] || null }; return { ...side, ...(mode === "auto" ? { band, patient } : {}), ...(far && !iso ? { nostop } : {}) }; }
   begin() { const { lever, save, shape, step, iso, stake } = this.purse.c, mode = this.purse.c.mode; this.trial = { key: this.key(), exit: this.exit, mode, lever, save, shape, step, iso, stake, coins: [...this.seen], from: this.now, start: this.equity, top: this.equity, fall: 0, day: 0, mixed: false }; }
   // Once a day of the history: the deepest fall on the way.
   follow() { const t = this.trial; if (!t) return; const day = Math.floor(this.now / DAY); if (day === t.day) return; t.day = day; const e = this.equity; t.top = Math.max(t.top, e); t.fall = Math.max(t.fall, 1 - e / t.top); }
@@ -60,13 +60,13 @@ export class Offline {
     if (MANY.includes(old.c.mode) && old.coins.includes(symbol)) { old.set({ symbol }); this.now = Math.max(this.now, this.first(symbol)); this.settle(); return; }
     this.finish("прервана"); const c = this.purse.c, t = Math.max(this.first(symbol), Date.parse(day + "T00:00:00Z") || 0); this.couple = isPair(symbol) ? new Couple() : null; this.ci = 0; this.purse = new Purse({ config: { ...c, symbol, ...(isPair(symbol) && !WAYS[c.mode] ? { mode: "wide" } : {}) }, coins: !MANY.includes(c.mode) && old.coins.includes(symbol) ? old.coins : [symbol] }, this.log, { levels: "chart" }); this.now = t; this.lives.clear(); this.error = null; }
   restart(day) { const t = Date.parse(day + "T00:00:00Z"); const first = Math.max(...this.seen.map((s) => this.first(s))); if (!Number.isFinite(t) || t < first || t > Date.now()) throw Error("Начало: дата с " + new Date(first).toLocaleDateString("ru-RU", { timeZone: "UTC" }) + " до сегодня"); this.finish("прервана"); this.couple = isPair(this.purse.c.symbol) ? new Couple() : null; this.ci = 0; this.now = t; this.lives.clear(); this.purse = new Purse({ config: this.purse.c, coins: this.purse.coins }, this.log, { levels: "chart" }); this.error = null; }
-  life(symbol, e) {
-    const old = this.lives.get(symbol); if (old && old.engine === e && old.data.tf === this.purse.c.tf) return old;
+  life(name, e) {
+    const symbol = coinOf(name), old = this.lives.get(name); if (old && old.engine === e && old.data.tf === this.purse.c.tf) return old;
     const key = symbol + this.purse.c.tf;
     if (!this.data.has(key)) { const c = this.history.candles(symbol); if (!c.length) throw Error("Нет истории " + symbol + ": нажми «Скачать историю»"); for (const k of this.data.keys()) if (k.startsWith(symbol)) this.data.delete(k); this.data.set(key, prepare(c, this.purse.c.tf, this.history.years?.(symbol))); }
-    const info = this.history.info(symbol), r = new Replay(this.data.get(key), {}, { from: this.now, funding: info.funding, rules: info.rules, engine: e }); this.lives.set(symbol, r); return r;
+    const info = this.history.info(symbol), r = new Replay(this.data.get(key), {}, { from: this.now, funding: info.funding, rules: info.rules, engine: e }); this.lives.set(name, r); return r;
   }
-  forget(symbol) { for (const k of this.data.keys()) if (k.startsWith(symbol)) this.data.delete(k); this.lives.delete(symbol); }
+  forget(symbol) { for (const k of this.data.keys()) if (k.startsWith(symbol)) this.data.delete(k); this.lives.delete(symbol); this.lives.delete(symbol + DOWN); }
   // One 15-minute step of all coins together.
   step() {
     if (this.couple) return this.stepPair();

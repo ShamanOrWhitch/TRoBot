@@ -21,4 +21,6 @@ export function candlesOf(polis, atlas) {
 /** For the picture only: each candle begins where the last one ended. */
 export const drawn = (l) => l.map((k, i) => { const o = i ? l[i - 1].c : k.o; return { ...k, o, h: Math.max(k.h, o), l: Math.min(k.l, o), v: 0 }; });
 export async function pairCandles(old = [], now = Date.now(), net) { if (!(old[0]?.v > 0)) old = []; const from = old.length ? old.at(-1).t + BASE : BORN, [p, a] = await Promise.all([prices(MINTS.POLIS, from, now, net), prices(MINTS.ATLAS, from, now, net)]), last = old.at(-1)?.t || 0; return [...old, ...candlesOf(p, a).filter((k) => k.t > last && k.t + BASE <= now)]; }
+/* Both sides at once on one coin of the exchange: the part that goes down has a key of its own, "XRPUSDT:D", beside the one that goes up. */
+export const DOWN = ":D", coinOf = (key) => String(key).replace(/:D$/, ""), isDown = (key) => String(key).endsWith(DOWN);
 export const isSymbol = (s) => typeof s === "string" && (/^[A-Z0-9]{1,20}USDT$/.test(s) || s === PAIR);

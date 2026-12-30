@@ -22,3 +22,4 @@ test("no name of one script of the desk is taken over by another", () => {
   const files = ["app", "chart", "track", "ledger", "solana", "desk", "trobot", "swap"], own = new Map(), twice = []; for (const f of files) { const s = text(`ui/${f}.js`), shut = /^\(\(\) => \{/m.test(s), names = (shut ? [] : [...s.matchAll(/^(?:async )?function (\w+)|^(?:const|let) (\w+)\b/gm)].map((m) => m[1] || m[2])).concat([...s.matchAll(/^window\.(\w+) = /gm)].map((m) => m[1])); for (const n of new Set(names)) { if (own.has(n)) twice.push(n + ": " + own.get(n) + ", " + f); else own.set(n, f); } }
   assert.deepEqual(twice, []);
 });
+test("what is hidden with the two ways in is only what belongs to them", () => { assert.match(text("ui/app.js"), /each\("#places \[data-of\]"/); assert.doesNotMatch(text("ui/app.js"), /each\("\[data-of\]"/); });
