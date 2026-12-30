@@ -211,7 +211,7 @@ export function wayOut(c, s, avg, up, a, base = null) {
   if (c.hand?.goals.length) { outs = c.hand.goals; goal = outs.at(-1); far = null; }
   return { ...(c.hand ? { hand: true } : {}), goal, level, stop, ratio: goal === null || !risk ? null : Math.abs(Math.log(goal / avg)) / Math.abs(Math.log((stop ?? avg * (1 - up * c.dip)) / avg)), up, outs, far };
 }
-/** A short whose stop would cost more than a tenth of the money is taken smaller: ten coins, 2023 - June 2025, from -5% to +7% (docs/LAB.md). */
+/** A short whose stop would cost more than a tenth of the money is taken smaller: ten coins, 2023 - June 2025, from -5% to +7%, counted without the early years (docs/LAB.md). */
 export function careful(c, s, price) { const stop = wayOut(c, s, price, -1, s.reach || s.atr).stop; return stop > price ? Math.min(1, 0.1 / (stop / price - 1) / (c.share || 1)) : 1; }
 export const BURST = { reach: 3, back: 1.5, days: 3 };
 /** The next key place on the way of a deal that earns, no nearer than a candle from the last one where something was let go. */
