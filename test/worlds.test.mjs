@@ -121,3 +121,7 @@ test("a long and a short of one coin at once: two engines, two moneys, never for
   for (const c of [{ mode: "auto", twin: false }, { mode: "auto", shorts: false }, { mode: "range" }]) assert.ok(![...new Purse({ config: { funds: 100, symbol: "AUSDT", ...c }, coins: ["AUSDT"] }).engines.keys()].some((k) => k.endsWith(DOWN))); assert.ok(![...new Purse({ config: { funds: 100, symbol: "POLISATLAS", mode: "auto" }, coins: ["POLISATLAS"] }).engines.keys()].some((k) => k.endsWith(DOWN)), "POLIS and ATLAS are spot"); assert.equal(new Purse({ coins: ["AUSDT"] }, () => {}, { twin: false }).twins, false);
   p.set({ twin: false }); assert.ok(p.engines.has("AUSDT" + DOWN), "a deal that stands is led to its end"); assert.ok(p.engines.get("AUSDT" + DOWN).leaving);
 });
+test("standing still with both sides at once loses neither of them, and the desk goes on (30.12.2026: it fell on STOP)", () => {
+  const p = new Purse({ config: { funds: 100, symbol: "AUSDT", mode: "auto", running: false }, coins: ["AUSDT", "BUSDT"] }), all = ["AUSDT", "AUSDT:D", "BUSDT", "BUSDT:D"];
+  for (let i = 0; i < 3; i += 1) { p.sweep(); assert.deepEqual([...p.engines.keys()].sort(), all); } p.set({ running: true }); p.sweep(); p.set({ running: false }); p.sweep(); p.sweep(); assert.equal(p.engines.size, 4); p.set({ twin: false }); p.sweep(); assert.deepEqual([...p.engines.keys()], ["AUSDT", "BUSDT"]);
+});

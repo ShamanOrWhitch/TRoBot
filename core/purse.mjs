@@ -72,7 +72,7 @@ export class Purse {
     if (this.c.running && lost(one) && (this.c.mode === "hold" || this.money < 5)) this.flat(this.money < 5 ? "Рабочие деньги кончились" + (this.box ? ", копилка цела" : "") : one.halted + " от последней доли");
     const back = (e) => { if (this.c.mode === "knife" || this.c.mode === "buyer") return e.now - e.lostAt > 864e5; const way = e.sky?.mode, s = e.view?.s, side = this.c.mode === "up" ? 1 : this.c.mode === "down" ? -1 : 0; return side ? way === this.c.mode && s?.ma && (e.view.price - s.ma) * side > 0 : way && way !== "wait" && way !== e.lost; };
     if (this.c.running) for (const s of this.active) { const e = this.engines.get(s); if (!lost(e) || !back(e)) continue; this.log({ symbol: s, event: "back", why: e.halted }); this.done += e.broker.cash; e.broker.cash = 0; e.configure({ running: true, funds: Math.max(5, this.money / this.parts) }); }
-    const active = this.active; for (const [symbol, e] of this.engines) if (!active.includes(symbol) && !e.broker.qty && !e.broker.busy) this.drop(symbol); }
+    const active = this.keys; for (const [symbol, e] of this.engines) if (!active.includes(symbol) && !e.broker.qty && !e.broker.busy) this.drop(symbol); }
   set(patch) {
     const c = { ...cleanConfig(this.c, patch), ...this.fixed }, coins = patch.coins === undefined ? this.coins : clean(patch.coins);
     if (!coins) throw Error("Корзина: от 1 до 12 монет через пробел, например XRP SOL ETC");

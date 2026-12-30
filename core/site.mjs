@@ -6,7 +6,7 @@ import { readSafe, writeSafe } from "./disk.mjs";
 export const SITES = ["https://walkingyog.com"];
 export const PAGES = /^\/api\/(solana|real|pair\?(tf=(240|1440)|hours)|(chart|flow)-real(\?tf=\d{1,6})?)$/;
 const WAY = ["mode", "step", "shape", "least", "mid", "canal", "bars", "bold", "extra", "sight", "leap", "double", "fade"];
-export const DEEDS = { look: [], "robot-start": [], "robot-stop": [], "robot-try": [], "robot-back": [], "robot-out": ["sums"], "robot-fund": ["sums"], "robot-funded": ["signature"], "cabinet-way": WAY, "cabinet-try": WAY, "cabinet-best": [] };
+export const DEEDS = { look: [], "robot-start": [], "robot-stop": [], "robot-try": [], "robot-back": [], "robot-out": ["sums"], "robot-fund": ["sums"], "robot-funded": ["signature"], "robot-fuel": [], "robot-fuel-set": ["auto", "want"], "cabinet-way": WAY, "cabinet-try": WAY, "cabinet-best": [] };
 /** What the site asks, stripped to what it may. */
 export function asked(o) {
   if (!o || typeof o.path !== "string" || !PAGES.test(o.path)) throw Error("Этого сайту знать не положено"); if (o.body === undefined) return { path: o.path };

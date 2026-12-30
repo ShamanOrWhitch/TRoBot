@@ -125,3 +125,11 @@ test("burst: most of the deal waits far ahead for the throw, and is taken again 
   b.fill({ side: "Sell", tag: "down", role: "S1" }, 100, 5, false, ++now); const x = go(99); assert.equal(x.TPB[1], 4); assert.ok(x.TPB[0] < 97 && x.TPB[0] > 95.5); assert.equal(x.AB, undefined);
   const k = b.orders.find((o) => o.role === "TPB"); b.fill(k, 96, 4, false, ++now); b.orders = b.orders.filter((o) => o !== k); const y = go(96.2); assert.equal(y.AB[0], 97.5); assert.equal(y.AB[1], 4); assert.equal(y.TPB, undefined);
 });
+test("two floating stops: the near one lets a part go, the far one keeps the rest, and the near one works again only after a new best", () => {
+  const rules = { tick: 0.01, qtyStep: 0.001, minWorth: 5 }, none = { b: [], a: [] }, e = new Engine(new PaperBroker(1000), { symbol: "ETHUSDT", mode: "up", rule: true, frame: 240, goals: 9, under: 1, outof: 1, pull: 4, wave: false, near: 2, shed: 0.3, running: true, levels: "chart" }), b = e.broker; let now = 100; const bar = (l, h) => ({ t: now, o: l, h, l, c: h, v: 1 });
+  const go = (p, lows, bars) => { now += 144e5; b.price = p; e.decide({ ...LOOK, atr: 1, marks: [{ price: 90 }], lows, highs: lows.map((x) => x + 2), bars }, [], p, none, none, rules, now, 0, now); return Object.fromEntries(b.orders.filter((o) => o.reduce).map((o) => [o.role, [o.price, o.qty]])); };
+  b.fill({ side: "Buy", tag: "up", role: "L1" }, 100, 10, false, ++now); assert.equal(go(100.3, [98, 98, 99, 99], [bar(99, 101), bar(99, 101)]).SLN, undefined, "no gain, no near stop");
+  const x = go(112, [103, 104, 107, 109], [bar(107, 110), bar(109, 112)]); assert.deepEqual(x.SLN, [106.9, 3]); assert.deepEqual(x.SL, [102.9, 10]); const o = b.orders.find((q) => q.role === "SLN"); b.fill(o, 106.9, 3, true, ++now); b.orders = b.orders.filter((q) => q !== o);
+  const y = go(107.5, [104, 107, 109, 106], [bar(109, 112), bar(106, 110)]); assert.equal(y.SLN, undefined, "once for one top"); assert.equal(y.SL[1], 7, "the rest is led by the far one"); assert.equal(y.SL[0], 103.9);
+  const z = go(120, [107, 109, 112, 116], [bar(112, 117), bar(116, 120)]); assert.deepEqual(z.SLN, [111.9, 3], "a new best, and it works again"); e.configure({ near: 0 }); assert.equal(go(121, [109, 112, 116, 117], [bar(116, 119), bar(117, 121)]).SLN, undefined);
+});
