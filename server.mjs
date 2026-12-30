@@ -18,7 +18,7 @@ import { Collector, POOLS } from "./core/collector.mjs";
 import { TOKENS } from "./core/swap.mjs"; import { chart as solChart } from "./core/fuel.mjs";
 import { People } from "./core/people.mjs";
 import { knowledge, runsOf } from "./core/couple.mjs";
-import { Room } from "./core/room.mjs";
+import { Room } from "./core/room.mjs"; import { pairAt } from "./core/pairview.mjs";
 import { seal, unseal } from "./core/seal.mjs";
 import { hoursOf, levels } from "./core/levels.mjs";
 import { DOWN, MINTS, PAIR, coinOf, drawn, isDown, isPair, isSymbol } from "./core/pair.mjs";
@@ -64,10 +64,7 @@ async function deed(o, who) {
 let pairKept = null, hoursKept = null;
 /* All the years for the chart that is moved by hand: the moment and the price at its end. The archive has a price in four hours, the pool itself every hour of the last half a year. */
 function pairHours() { const C = history.candles(PAIR), fine = rows.kept.trades.filter((x) => x[2] && x[3] > 0).sort((a, b) => a[2] - b[2]); if (hoursKept?.n !== C.length || hoursKept.at !== rows.kept.at) { const out = []; for (const k of C) { if (fine.length && k.t >= fine[0][2]) break; const t = Math.floor(k.t / 36e5) * 36e5; if (out.at(-1)?.[0] === t) out.at(-1)[1] = +k.c.toPrecision(7); else out.push([t, +k.c.toPrecision(7)]); } for (const x of fine) out.push([x[2], +x[3].toPrecision(7)]); const end = fine.at(-1)?.[2] || Infinity; for (const k of C) if (k.t > end) out.push([k.t, +k.c.toPrecision(7)]); hoursKept = { n: C.length, at: rows.kept.at, points: out }; } return hoursKept; }
-function pairNow(tf) {
-  const C = history.candles(PAIR); if (!C.length) throw Error("Нет истории пары"); if (pairKept?.n !== C.length) pairKept = { n: C.length, knows: knowledge(C) }; const now = Date.now(), r = rate.usd ? rate.usd[0] / rate.usd[1] : null, list = gather(drawn(C.slice(-360 * (tf === 1440 ? 6 : 1))), tf * 60000, true).slice(-360).map((k) => [k.t, k.o, k.h, k.l, k.c]);
-  if (r) { const t = Math.floor(now / (tf * 60000)) * tf * 60000, k = list.at(-1); if (k[0] === t) { k[2] = Math.max(k[2], r); k[3] = Math.min(k[3], r); k[4] = r; } else list.push([t, k[4], Math.max(k[4], r), Math.min(k[4], r), r]); } return { tf, candles: list, price: r, at: rate.at, usd: rate.usd, ...runsOf(pairKept.knows, now) };
-}
+function pairNow(tf) { const C = history.candles(PAIR); if (!C.length) throw Error("Нет истории пары"); if (pairKept?.n !== C.length) pairKept = { n: C.length, knows: knowledge(C) }; return pairAt(C, pairKept.knows, rate, tf, Date.now()); }
 /* Where the volumes are: what stands in the pools now, every half an hour, and what has been changed in the last months, once a day. */
 const rows = { list: null, busy: false, kept: readSafe(join(dir, "levels.json")) || { at: 0, trades: [] } };
 async function lookLevels() {

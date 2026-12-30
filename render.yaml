@@ -1,4 +1,4 @@
-# The alarm clock of the play robots at walkingyog.com/trobot/ (tools/clock.mjs). Free, without a build: it costs no pipeline minutes to speak of.
+# The alarm clock of the play robots at walkingyog.com/trobot/ and the real Trobot that needs nobody's computer (tools/clock.mjs, core/cloud.mjs). Free, without a build: it costs no pipeline minutes to speak of.
 services:
   - type: web
     name: trobot-clock
@@ -15,9 +15,23 @@ services:
         - tools/clock.mjs
         - tools/watch.mjs
         - tools/shift.mjs
+        - core/cabinet.mjs
+        - core/cloud.mjs
+        - core/couple.mjs
+        - core/disk.mjs
+        - core/fuel.mjs
+        - core/history.mjs
+        - core/orca.mjs
         - core/pair.mjs
+        - core/pairview.mjs
+        - core/robot.mjs
+        - core/room.mjs
+        - core/site.mjs
+        - core/swap.mjs
+        - core/tx.mjs
+        - core/wide.mjs
         - render.yaml
     envVars:
-      # Made up by Render itself, nobody types it and nobody has to know it.
+      # Made up by Render itself, nobody types it. The wallet of the Trobot there is counted out of it: never change or delete it while there are tokens in that wallet.
       - key: TROBOT_SEED
         generateValue: true
