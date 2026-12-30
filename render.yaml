@@ -1,0 +1,23 @@
+# The alarm clock of the play robots at walkingyog.com/trobot/ (tools/clock.mjs). Free, without a build: it costs no pipeline minutes to speak of.
+services:
+  - type: web
+    name: trobot-clock
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    buildCommand: node --version
+    startCommand: node tools/clock.mjs
+    healthCheckPath: /trobot-watch
+    autoDeployTrigger: commit
+    buildFilter:
+      paths:
+        - tools/clock.mjs
+        - tools/watch.mjs
+        - tools/shift.mjs
+        - core/pair.mjs
+        - render.yaml
+    envVars:
+      # Made up by Render itself, nobody types it and nobody has to know it.
+      - key: TROBOT_SEED
+        generateValue: true
