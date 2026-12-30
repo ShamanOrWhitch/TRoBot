@@ -17,6 +17,7 @@ const plain = () => ({ ...state, nets, box: cloud?.box.open, robot: cloud && { r
 let minute = 0, count = 0;
 createServer((q, r) => {
   const path = q.url.split("?")[0], from = q.headers.origin, h = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", vary: "Origin" }, say = (code, x) => { r.writeHead(code, h); r.end(x === undefined ? "" : JSON.stringify(x)); };
+  if (q.method === "GET" || q.method === "HEAD") h["access-control-allow-origin"] = "*";   // nothing secret is on this page, and the desk of the site asks it where the Trobot lives
   if (q.method === "GET" || q.method === "HEAD") return path === "/trobot-watch" || path === "/" ? say(200, plain()) : say(404, {});
   const take = (most, f) => { let text = ""; q.on("data", (d) => { text += d; if (text.length > most) q.destroy(); }); q.on("end", async () => { try { say(200, await f(JSON.parse(text))); } catch (e) { say([401, 404, 503].includes(e.code) ? e.code : 400, { error: e.message }); } }); };
   // From the owner's computer, not from a page: the Trobot itself comes, or is called home.
