@@ -10,6 +10,7 @@ import { BASE, History, gather } from "./core/history.mjs"; import { prepare } f
 import { Account, Real, recognise } from "./core/live.mjs";
 import { Offline, clamp } from "./core/offline.mjs";
 import { Online } from "./core/online.mjs";
+import { Passes, SITES, asked } from "./core/site.mjs";
 import { SCALE, TRADED, cleanConfig, compass, counted, framed, handOf, levelsOf, partsOf, piece, sided, steps, wayOut } from "./core/engine.mjs"; import { again, atr, greater, marks } from "./core/indicators.mjs";
 import { nameOf, read } from "./core/figures.mjs";
 import { ODDS } from "./core/odds.mjs";
@@ -46,10 +47,15 @@ const collector = new Collector({ file: join(dir, "collector.json"), ask: (path)
 async function lookRate() { try { const [p, a, s] = (await Promise.all([TOKENS.POLIS.mint, TOKENS.ATLAS.mint, "So11111111111111111111111111111111111111112"].map((m) => orca.ask("/tokens/" + m)))).map((x) => Number(x?.priceUsdc)); if (p > 0 && a > 0 && s > 0) Object.assign(rate, { usd: [p, a], sol: s, at: Date.now() }); } catch { /* the last one stays, with its age */ } }
 // Real money: each person has a room of his own behind his own login.
 const common = { candles: () => history.candles(PAIR), rate: () => (rate.usd ? rate : null), play: () => worlds.offline.purse.c, get boot() { return boot; } }, people = new People({ dir, room: (d) => new Room({ dir: d, common, seal, unseal }) });
+const passes = new Passes({ file: join(dir, "passes.json") });
 const solana = (who) => who ? { ...who.room.view(), who: who.name, own: collector.view(), levels: rows.list, volumes: rows.fine || [] } : { place: "solana", boot, door: people.door() };
 async function personal(o, header) {
   const what = String(o.do || ""); if (what === "make" || what === "enter") { const t = await people[what](o.name, o.password, o.keep === true); return { ...solana(people.who(t)), session: t }; } if (what === "leave") { people.leave(header); return solana(null); }
-  const who = people.who(header); if (!who) return solana(null); if (what === "password") { await people.password(who.id, o.old, o.fresh); return solana(null); }
+  const who = people.who(header); if (!who) return solana(null); if (what === "password") { await people.password(who.id, o.old, o.fresh); passes.drop(who.id); return solana(null); }
+  return deed(o, who);
+}
+async function deed(o, who) {
+  const what = String(o.do || "");
   if (what === "start") await collector.start({ pool: o.pool, width: o.width, rule: o.rule, shape: o.shape, step: o.step, cash: o.cash === true, money: o.money }); else if (what === "stop") collector.stop(o.id); else { if (what === "look") collector.look(); const r = await who.room.command({ ...o, do: what }); if (r.only) return { key: r.key }; return { ...solana(who), ...r }; } return solana(who);
 }
 /* The pair as it goes now, for the cabinet: the history and, at its end, the price of this minute. */
@@ -197,10 +203,19 @@ const trackOf = () => { const l = worlds.offline.couple?.track || [], n = Math.c
 const files = { "/pult": ["ui/pult.html", "text/html"], "/pult.js": ["ui/pult.js", "text/javascript"], "/trobot.js": ["ui/trobot.js", "text/javascript"], "/desk.js": ["ui/desk.js", "text/javascript"], "/swap.js": ["ui/swap.js", "text/javascript"], "/ledger.js": ["ui/ledger.js", "text/javascript"], "/track.js": ["ui/track.js", "text/javascript"], "/solana.js": ["ui/solana.js", "text/javascript"], "/chart.js": ["ui/chart.js", "text/javascript"], "/": ["ui/index.html", "text/html"], "/app.js": ["ui/app.js", "text/javascript"], "/style.css": ["ui/style.css", "text/css"] };
 // The page is taken once, at the start: a newer page on the disk must not meet the server that is still the old one.
 for (const x of Object.values(files)) x.push(readFileSync(new URL(x[0], here), "utf8").replace("%TOKEN%", token));
+/* The page of the site, without any window between: see core/site.mjs. */
+function site(q, r) {
+  const from = q.headers.origin, h = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", vary: "Origin" }, say = (code, x) => { r.writeHead(code, h); r.end(x === undefined ? "" : JSON.stringify(x)); };
+  if (!SITES.includes(from)) return say(403, {}); Object.assign(h, { "access-control-allow-origin": from, "access-control-allow-headers": "content-type,x-pass", "access-control-allow-methods": "POST", "access-control-max-age": "600", "access-control-allow-private-network": "true", "access-control-allow-local-network": "true" });
+  if (q.method === "OPTIONS") return say(204); if (q.method !== "POST") return say(405, {}); const id = passes.who(q.headers["x-pass"], from), who = id && people.by(id); if (!who) return say(401, { error: "Пропуск не подходит" });
+  let text = ""; q.on("data", (d) => { text += d; if (text.length > 4096) q.destroy(); });
+  q.on("end", async () => { try { const { path, body } = asked(JSON.parse(text)), tf = Number(path.split("tf=")[1]) || 60; say(200, path === "/api/solana" ? body ? await deed(body, who) : solana(who) : path === "/api/real" ? { boot, ...state("real") } : path === "/api/pair?hours" ? pairHours() : path.startsWith("/api/pair") ? pairNow(tf) : !worlds.real ? (() => { throw Error("Нет входа"); })() : path.startsWith("/api/chart") ? await chart("real", TF[tf] ? tf : 60) : await flow("real")); } catch (e) { say(400, { error: e.message }); } });
+}
 const server = createServer((q, r) => {
   const send = (code, body, type = "application/json") => { r.writeHead(code, { "content-type": type + "; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'self'; frame-ancestors 'none'" }); r.end(body); };
   // Only this computer, and only this page: a foreign site in the same browser can neither read nor press.
   if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(q.headers.host)) return send(403, "{}");
+  if (q.url === "/site") return site(q, r);
   if (q.method === "GET" && files[q.url]) return send(200, files[q.url][2], files[q.url][1]);
   const place = q.url.split(/[/?]/)[2], look = /^\/api\/(chart|flow)-(online|offline|real)(?:\?tf=(\d+))?$/.exec(q.url);
   if (q.method === "GET" && look) { const tf = TF[look[3]] ? Number(look[3]) : 60; (worlds[look[2]] ? look[1] === "chart" ? chart(look[2], tf) : flow(look[2]) : Promise.reject(Error("Нет входа"))).then((x) => send(200, JSON.stringify(x)), (e) => send(400, JSON.stringify({ error: e.message }))); return; }
@@ -211,11 +226,11 @@ const server = createServer((q, r) => {
   if (q.method === "GET" && q.url === "/api/solana") return send(200, JSON.stringify(solana(people.who(q.headers["x-who"]))));
   if (q.method === "GET" && q.url === "/api/vault") return send(200, JSON.stringify(vaultState()));
   if (q.method === "GET" && /^\/api\/(online|offline|real)$/.test(q.url)) return send(200, JSON.stringify({ boot, ...state(place) }));
-  if (q.method === "POST" && /^\/api\/(online|offline|real|vault|solana)$/.test(q.url)) {
+  if (q.method === "POST" && /^\/api\/(online|offline|real|vault|solana|pass)$/.test(q.url)) {
     if (q.headers["x-trobot"] !== token) return send(403, '{"error":"Обнови страницу"}');
     let text = "";
     q.on("data", (d) => { text += d; if (text.length > 4096) q.destroy(); });
-    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } const o = JSON.parse(text); if (place === "offline" && o.do === "coin") { await another(String(o.symbol || "").toUpperCase(), o.day); return send(200, JSON.stringify({ boot, ...state(place) })); } if (place === "solana") return send(200, JSON.stringify(await personal(o, q.headers["x-who"]))); command(place, JSON.parse(text)); send(200, JSON.stringify({ boot, ...state(place) })); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
+    q.on("end", async () => { try { if (place === "vault") { await vaultCommand(JSON.parse(text)); return send(200, JSON.stringify(vaultState())); } const o = JSON.parse(text); if (place === "pass") { const w = people.who(q.headers["x-who"]); if (!w) throw Error("Сначала войди"); return send(200, JSON.stringify({ pass: passes.give(w.id, String(o.site)) })); } if (place === "offline" && o.do === "coin") { await another(String(o.symbol || "").toUpperCase(), o.day); return send(200, JSON.stringify({ boot, ...state(place) })); } if (place === "solana") return send(200, JSON.stringify(await personal(o, q.headers["x-who"]))); command(place, JSON.parse(text)); send(200, JSON.stringify({ boot, ...state(place) })); } catch (e) { send(400, JSON.stringify({ error: e.message })); } });
     return;
   }
   send(404, "{}");

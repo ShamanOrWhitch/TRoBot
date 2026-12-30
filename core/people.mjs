@@ -26,6 +26,7 @@ export class People {
     if (this.now() < this.wait) throw Error(`Подожди ${Math.ceil((this.wait - this.now()) / 1000)} с`); const x = this.list.find((y) => y.name.toLowerCase() === String(name ?? "").trim().toLowerCase()); this.wait = this.now() + 700;
     const h = await count(String(password ?? ""), x?.salt || "AAAA"), ok = !!x && timingSafeEqual(h, Buffer.from(x.hash, "base64")); if (!ok) { this.bad += 1; this.wait = this.now() + Math.min(60000, 1000 * 2 ** Math.min(6, this.bad)); throw Error("Логин или пароль не подходит"); } this.bad = 0; this.wait = 0; return this.open(x, keep);
   }
+  by(id) { const x = this.list.find((y) => y.id === id); return x ? { id: x.id, name: x.name, room: this.rooms.get(x.id) } : null; }
   who(token) { if (!token) return null; const m = mark(token), s = this.sessions.find((x) => x.mark === m && x.until > this.now()), x = s && this.list.find((y) => y.id === s.id); return x ? { id: x.id, name: x.name, room: this.rooms.get(x.id) } : null; }
   leave(token) { const m = mark(token); this.sessions = this.sessions.filter((x) => x.mark !== m); this.save(); }
   async password(id, old, fresh) { const x = this.list.find((y) => y.id === id); if (!x || !timingSafeEqual(await count(String(old ?? ""), x.salt), Buffer.from(x.hash, "base64"))) throw Error("Старый пароль не подходит"); x.salt = randomBytes(16).toString("base64"); x.hash = (await count(String(fresh ?? ""), x.salt)).toString("base64"); this.sessions = this.sessions.filter((s) => s.id !== id); this.save(); }
