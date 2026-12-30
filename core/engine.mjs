@@ -9,16 +9,25 @@ export const MODES = ["up", "down", "range", "contra", "break", "figure", "auto"
 export const MANY = ["auto", "figure", "knife", "buyer", "trap"];
 /* The catcher of squeezes (the owner, 31.12.2026: "the points appear and nothing is caught… one waits for months"). One order for a coin, five per cent under the price
    of an hour ago, over the whole market; out half of the way back or after a day. In plus on 2022-24, 2024-25 and 2025-26, and so were its neighbours (docs/LAB.md). */
-export const TRAP = { depth: [[0.05]], back: 0.5, stop: 0.25, hours: 24, share: 15 };
+export const TRAP = { depth: [[0.05]], back: 0.5, stop: 0.25, hours: 24, share: 15,
+  // Let go by parts (the owner, 31.12.2026: "a little may be thrown off already, one need not carry all of it all the time"): as much money, softer falls. By how many orders the deal can be cut.
+  outs: { 1: [0.5], 2: [0.5, 1], 3: [0.3, 0.5, 1] } };
 /* The strong buyer (the owner, 26.12.2026: "it was beaten down for long, then a strong buyer comes, look at the volumes, buy
    with him; and a next one, a little more"). fall: from the highest of three days; big: his quarter of an hour against the
    mean one of the day. The stop is far: a near one was swept away before he won. */
-export const BUYER = { fall: 0.15, big: 6, back: 0.5, stop: 0.2, hours: 72 };
+//   outs: let go by halves on the way (the owner, 31.12.2026: "he buys, but throws nothing off"); the whole of it when it cannot be cut.
+export const BUYER = { fall: 0.15, big: 6, back: 0.5, outs: { 1: [0.5], 2: [0.25, 0.5] }, stop: 0.2, hours: 72 };
 /** Did he come in this quarter of an hour? C: finished candles of 15 minutes, i: the last one. */
 export function buyerAt(C, i) {
   const k = C[i]; if (!k || i < 288 || !(k.c > k.o) || k.c - k.l <= (k.h - k.l) * 0.6) return null;
   let v = 0; for (let j = i - 96; j < i; j += 1) v += C[j].v; const big = k.v / (v / 96 || Infinity); if (big < BUYER.big) return null;
   let top = 0; for (let j = i - 287; j <= i; j += 1) top = Math.max(top, C[j].h); return 1 - k.l / top >= BUYER.fall ? { t: k.t, big, top } : null;
+}
+/** The orders that let a long go by parts: what is sold already is not sold again. to: where all the way back ends. */
+function partsBack(pos, close, to, outs, m) {
+  const gone = (pos.fills || []).filter((f) => f.time >= pos.since && /^TP/.test(f.role)), whole = close.qty + gone.reduce((x, f) => x + f.qty, 0), at = outs[Math.max(1, Math.min(Object.keys(outs).length, Math.floor(whole * pos.avg / (m.minWorth * 1.05))))], out = []; let left = close.qty;
+  at.forEach((back, i) => { if (i < Math.min(gone.length, at.length - 1) || !(left > 0)) return; const last = i === at.length - 1, qty = last ? left : Math.min(left, roundTo(whole / at.length, m.qtyStep, Math.floor)); left = Number((left - qty).toFixed(9)); out.push({ ...close, qty, role: i ? "TP" + (i + 1) : "TP", type: "limit", price: roundTo(pos.avg + (to - pos.avg) * back, m.tick, Math.ceil) }); });
+  return out;
 }
 /* Falling knives (the owner, 26.12.2026): orders stand far under the price of an hour ago and wait for a crash; half of the
    way back is the goal. depth: how far, for one, two or three orders; stop: from the price before the crash. */
@@ -283,12 +292,13 @@ export function plan(c, mode, s, pos, m) {
     // What is filled already is not put again; the deeper ones go on standing where they stood.
     const have = held ? Math.max(1, Math.round(used / each)) : 0;
     if (mode === trap && n) KNIFE.depth[n - 1].forEach((d, i) => { if (i < have) return; const price = roundTo(ref * (1 - up * d), m.tick, up > 0 ? Math.floor : Math.ceil); let qty = qtyFor(each, price); if (qty * price < m.minWorth) qty = roundTo(m.minWorth / price, m.qtyStep, Math.ceil); if (qty * price <= each * 1.15) out.push({ role: (up > 0 ? "K" : "V") + (i + 1), side: up > 0 ? "Buy" : "Sell", type: "limit", price, qty, tag: trap, aim: { ref } }); });
+    if (held && KNIFE.outs) return [...out, ...partsBack(pos, close, ref, KNIFE.outs, m), { ...close, role: "SL", type: "conditional", above: false, price: roundTo(ref * (1 - KNIFE.stop), m.tick) }];
     if (held) out.push({ ...close, role: "TP", type: "limit", price: roundTo(pos.avg + (ref - pos.avg) * KNIFE.back, m.tick, up > 0 ? Math.ceil : Math.floor) }, { ...close, role: "SL", type: "conditional", above: up < 0, price: roundTo(ref * (1 - up * KNIFE.stop), m.tick) });
     return out;
   }
   if (held ? was === "buyer" && pos.aim : mode === "buyer") {
     const sell = { side: "Sell", qty: Math.abs(pos.qty), reduce: true }; if (held && m.now - pos.since > BUYER.hours * 36e5) return [{ ...sell, role: "TURN", type: "market" }];
-    if (held) out.push({ ...sell, role: "TP", type: "limit", price: roundTo(pos.avg + (pos.aim.top - pos.avg) * BUYER.back, m.tick, Math.ceil) }, { ...sell, role: "SL", type: "conditional", above: false, price: roundTo(pos.avg * (1 - BUYER.stop), m.tick) });
+    if (held) out.push(...partsBack(pos, sell, pos.aim.top, BUYER.outs, m), { ...sell, role: "SL", type: "conditional", above: false, price: roundTo(pos.avg * (1 - BUYER.stop), m.tick) });
     // The stronger he is, the more is bought with him: from a third to all. A next one is followed only when it is cheaper.
     const b = s.buyer, done = b && (pos.fills || []).some((f) => f.role === "P+" && f.time > b.t); if (mode !== "buyer" || !b || done || held && m.price >= pos.avg * 0.97) return out;
     const left = Math.min(c.funds - used, m.room ?? Infinity), worth = Math.min(left, Math.max(m.minWorth * 1.02, c.funds * Math.min(1, Math.max(1 / 3, b.big / 18)))), qty = qtyFor(worth, m.price); if (qty * m.price >= m.minWorth) out.push({ role: "P+", side: "Buy", type: "market", price: m.price, qty, tag: "buyer", aim: { top: b.top } });

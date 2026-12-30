@@ -16,7 +16,8 @@ export class Offline {
     this.purse = this.watchable(new Purse(saved, log, { levels: "chart" })); this.couple = isPair(this.purse.c.symbol) ? new Couple(saved?.couple?.from?.atlas !== undefined ? saved.couple : null) : null;
   }
   // The hands that watch the whole market see here only the coins whose years are at hand.
-  watchable(p) { p.knows = (s) => !this.history.has || this.history.has(s); return p; }
+  // Asked thousands of times a step, and the disk is slow: what is there stays, what is not is looked for again after a second.
+  watchable(p) { const seen = new Map(); p.knows = (s) => { if (!this.history.has) return true; const x = seen.get(s); if (x === true || x > Date.now()) return x === true; const y = this.history.has(s); seen.set(s, y || Date.now() + 1000); return y; }; return p; }
   state() { return { ...this.purse.save(), now: this.now, speed: this.speed, trial: this.trial, couple: this.couple?.save() }; }
   // The pair is older than the candles of Bybit here; a wide way needs three months to know the usual price.
   first(symbol = this.purse.c.symbol) { return isPair(symbol) ? Date.UTC(2021, 11, 8) : Math.max(Date.UTC(2022, 11, 20), this.history.start?.(symbol) || 0); }
