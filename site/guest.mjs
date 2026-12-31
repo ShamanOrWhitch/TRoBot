@@ -51,7 +51,7 @@ class GuestHistory {
     this.kept.set(s, [...old, ...got].sort((a, b) => a.t - b.t).filter((k, i, l) => k.t < end && (!i || k.t !== l[i - 1].t))); this.facts.set(s, { rules: this.info(s).rules || await api.rules(s), funding: this.info(s).funding });
   }
 }
-const history = new GuestHistory(), worlds = {}, last = {}, keeper = (n) => (now) => { if (!now && Date.now() - (last[n] || 0) < 4000) return; last[n] = Date.now(); remember(n, worlds[n].state()); }, FIRST = { config: { symbol: "XRPUSDT", funds: 100, whole: true, knives: 0.5, buyers: 0.5, soft: true, rule: true, frame: 1440 }, coins: BASKET }, save = { online: keeper("online"), offline: keeper("offline") }, quiet = () => {};
+const history = new GuestHistory(), worlds = {}, last = {}, keeper = (n) => (now) => { if (!now && Date.now() - (last[n] || 0) < 4000) return; last[n] = Date.now(); remember(n, worlds[n].state()); }, FIRST = { config: { symbol: "XRPUSDT", funds: 100, whole: true, knives: 0.5, buyers: 0.5, shapes: 0.5, soft: true, rule: true, frame: 1440 }, coins: BASKET }, save = { online: keeper("online"), offline: keeper("offline") }, quiet = () => {};
 // A desk of the first days held two coins only; what it has earned stays, the basket grows to the one of the home desk.
 for (const n of ["online", "offline"]) { const was = memory(n); if (was?.coins && [...was.coins].sort().join() === "ADAUSDT,XRPUSDT") remember(n, { ...was, coins: BASKET }); }
 // The old numbers in reaches of a candle have left the page: whoever had them gets the same thing told by levels.
@@ -77,7 +77,7 @@ window.fetch = async (url, options) => {
     if (q === "vault") return answer(200, vault.view()); if (q === "solana" || q === "real" || q === "pair" || /^(chart|flow)-real$/.test(q)) { const r = await window.trobotHome.get(u, options); if (r.body.boot) r.body.boot = boot; return answer(r.status, r.body); }
     const look = /^\/api\/(chart|flow)-(online|offline)(?:\?tf=(\d+))?$/.exec(u); if (look) { const tf = TF[look[3]] ? Number(look[3]) : 60; if (look[2] === "online" && worlds.online.flowOn) await one(PAIR); if (look[2] === "offline") { past(); await one(off.purse.c.symbol); } return answer(200, await (look[1] === "chart" ? chart(look[2], tf) : flow(look[2]))); }
     if (q !== "online" && q !== "offline") return answer(404, { error: "Этого в гостевом пульте нет" });
-    if (q === "offline") { past(); if (off.purse.c.mode === "trap" && !gathered) { gathered = true; bring(COINS).then(() => { if (off.purse.c.mode === "trap") off.purse.sync(); }); } }
+    if (q === "offline") { past(); if ((off.purse.watch || off.purse.c.mode === "figure") && !gathered) { gathered = true; bring(COINS).then(() => { if (off.purse.watch || off.purse.c.mode === "figure") off.purse.sync(); }); } }
     if (options?.method !== "POST") return answer(200, { boot, ...state(q) });
     const o = JSON.parse(options.body); if (q === "offline" && o.do === "coin") { const s = String(o.symbol || "").toUpperCase(); past(); if (isSymbol(s)) await one(s); await another(s, o.day); worlds.offline.settle(); } else { command(q, o); if (q === "online" && worlds.online.watch && o.do !== "draft" && o.do !== "scan") { worlds.online.pressed(o); window.trobotLive.changed?.(o); } } return answer(200, { boot, ...state(q) });
   } catch (e) { return answer(400, { error: e.message }); }

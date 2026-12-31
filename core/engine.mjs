@@ -1,12 +1,12 @@
 import { again, atr, cmo, deeper, greater, marks, regime, rsi, second, sma, swings, touches, broken, fours, strong, tails } from "./indicators.mjs";
-import { read } from "./figures.mjs";
+import { read } from "./figures.mjs"; import { THREE, threeAt } from "./three.mjs";
 import { isPair, isSymbol } from "./pair.mjs";
 import { WIDE, levelAt, shareAt, usualOf } from "./wide.mjs";
 import { IcebergWatch, WallWatch, ladder, roundTo, stands, walls } from "./density.mjs";
 
-export const MODES = ["up", "down", "range", "contra", "break", "figure", "auto", "hold", "knife", "buyer", "wide", "limit", "swing", "spike", "trap"];
+export const MODES = ["up", "down", "range", "contra", "break", "figure", "auto", "hold", "knife", "buyer", "wide", "limit", "swing", "spike", "trap", "three"];
 // These trade all the coins of the basket at once.
-export const MANY = ["auto", "figure", "knife", "buyer", "trap"];
+export const MANY = ["auto", "figure", "knife", "buyer", "trap", "three"];
 /* The catcher of squeezes (the owner, 31.12.2026: "the points appear and nothing is caught… one waits for months"). One order for a coin, five per cent under the price
    of an hour ago, over the whole market; out half of the way back or after a day. In plus on 2022-24, 2024-25 and 2025-26, and so were its neighbours (docs/LAB.md). */
 export const TRAP = { depth: [[0.05]], back: 0.5, stop: 0.25, hours: 24, share: 15,
@@ -43,7 +43,7 @@ export const PRESETS = {
   contra: { goal: 6, stop: 12, trail: 0 }, break: { goal: 6, stop: 2, trail: 0 }, auto: { goal: 0, stop: 12, trail: 0 },
   // Bought at once with everything and held through any loss, until the owner says so or his loss limit is reached.
   hold: { goal: 0, stop: 0, trail: 0 },
-  knife: { goal: 0, stop: 0, trail: 0 }, spike: { goal: 0, stop: 0, trail: 0 }, trap: { goal: 0, stop: 0, trail: 0 }, buyer: { goal: 0, stop: 0, trail: 0 }, wide: { goal: 0, stop: 0, trail: 0 }, limit: { goal: 0, stop: 0, trail: 0 }, swing: { goal: 0, stop: 0, trail: 0 }
+  knife: { goal: 0, stop: 0, trail: 0 }, spike: { goal: 0, stop: 0, trail: 0 }, trap: { goal: 0, stop: 0, trail: 0 }, three: { goal: 0, stop: 0, trail: 0 }, buyer: { goal: 0, stop: 0, trail: 0 }, wide: { goal: 0, stop: 0, trail: 0 }, limit: { goal: 0, stop: 0, trail: 0 }, swing: { goal: 0, stop: 0, trail: 0 }
 };
 export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "limit", mode: "auto", turn: "even", sense: 0.8, longs: true, shorts: true, twin: true, tf: 240, levels: "both",
   // twin: a long and a short of one coin at the same time, each with its own money, goal and stop (the owner, 29.12.2026: "nothing hinders
@@ -117,13 +117,13 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   bold: false,
   // knives, buyers: beside the autopilot a part of its money waits for a crash, a part for a strong buyer; see purse.mjs. Coins of the exchange only.
   // spikes: the mirror of the knives. whole: the hands take nothing from the two sides; all share one purse, and whoever's hour has come takes from it.
-  knives: 0, buyers: 0, spikes: 0, whole: false,
+  knives: 0, buyers: 0, spikes: 0, shapes: 0, whole: false,
   // scouts: the hands watch the whole market and not the coins of the basket alone; see hands.mjs.
   scouts: false,
   // extra: the part of POLIS and ATLAS that plays by what happens now, the rest stands on the grid; sight: what the owner sees; see couple.mjs.
   extra: 0.3, sight: "none", leap: true, double: false, fade: false,
   own: false, goal: 3, stop: 6, trail: 0 };
-const LIMITS = { knives: [0, 1], buyers: [0, 1], spikes: [0, 1], near: [0, 30], nearDown: [0, 30], shed: [0.1, 0.8], skim: [0, 0.25], burst: [0, 0.9], extra: [0, 0.5], ride: [0, 0.9], dip: [0.02, 0.4], into: [1, 6], outof: [1, 6], goals: [0, 10], under: [0, 10], pull: [0, 30], band: [0.01, 0.25], funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 120], stake: [0.1, 10000], atlas: [0, 36e9], polis: [0, 36e7], away: [0.05, 1], mark: [0, 1e9], spit: [0.05, 1], give: [1, 1e9], jump: [0, 1], line: [0, 3], low: [1, 1000], high: [1, 1000], fee: [0, 0.05], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
+const LIMITS = { knives: [0, 1], buyers: [0, 1], spikes: [0, 1], shapes: [0, 1], near: [0, 30], nearDown: [0, 30], shed: [0.1, 0.8], skim: [0, 0.25], burst: [0, 0.9], extra: [0, 0.5], ride: [0, 0.9], dip: [0.02, 0.4], into: [1, 6], outof: [1, 6], goals: [0, 10], under: [0, 10], pull: [0, 30], band: [0.01, 0.25], funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 120], stake: [0.1, 10000], atlas: [0, 36e9], polis: [0, 36e7], away: [0.05, 1], mark: [0, 1e9], spit: [0.05, 1], give: [1, 1e9], jump: [0, 1], line: [0, 3], low: [1, 1000], high: [1, 1000], fee: [0, 0.05], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
 const WORDS = { sight: ["none", "polis", "atlas"], order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"], shape: ["edge", "even"], by: ["ratio", "level"], enter: ["average", "bottom"], take: ["sum", "farm", "coins"], when: ["line", "wait", "both"] };
 
 export function cleanConfig(old, patch) {
@@ -296,6 +296,13 @@ export function plan(c, mode, s, pos, m) {
     if (held) out.push({ ...close, role: "TP", type: "limit", price: roundTo(pos.avg + (ref - pos.avg) * KNIFE.back, m.tick, up > 0 ? Math.ceil : Math.floor) }, { ...close, role: "SL", type: "conditional", above: up < 0, price: roundTo(ref * (1 - up * KNIFE.stop), m.tick) });
     return out;
   }
+  // Three charts: the limit of the last chance that is still alive; one deal for one chance.
+  if (held ? was === "three" && pos.aim : mode === "three") {
+    if (held) { const up = held > 0 ? 1 : -1, off = { side: up > 0 ? "Sell" : "Buy", qty: Math.abs(pos.qty), reduce: true }; if (m.now - pos.since > THREE.hours * 36e5) return [{ ...off, role: "TURN", type: "market" }]; return [{ ...off, role: "TP", type: "limit", price: roundTo(pos.aim.goal, m.tick, up > 0 ? Math.ceil : Math.floor) }, { ...off, role: "SL", type: "conditional", above: up < 0, price: roundTo(pos.aim.stop, m.tick) }]; }
+    const x = s.three; if (!x || pos.took === x.t || !(x.side > 0 ? c.longs : c.shorts)) return out; const price = roundTo(x.price, m.tick, x.side > 0 ? Math.floor : Math.ceil), worth = Math.min(c.funds, m.room ?? Infinity), qty = qtyFor(worth, price);
+    if (qty * price >= m.minWorth && (m.price - price) * x.side > 0) out.push({ role: x.side > 0 ? "T+" : "T-", side: x.side > 0 ? "Buy" : "Sell", type: "limit", price, qty, tag: "three", aim: { t: x.t, stop: x.stop, goal: x.goal, level: x.level, times: x.times } });
+    return out;
+  }
   if (held ? was === "buyer" && pos.aim : mode === "buyer") {
     const sell = { side: "Sell", qty: Math.abs(pos.qty), reduce: true }; if (held && m.now - pos.since > BUYER.hours * 36e5) return [{ ...sell, role: "TURN", type: "market" }];
     if (held) out.push(...partsBack(pos, sell, pos.aim.top, BUYER.outs, m), { ...sell, role: "SL", type: "conditional", above: false, price: roundTo(pos.avg * (1 - BUYER.stop), m.tick) });
@@ -322,7 +329,7 @@ export function plan(c, mode, s, pos, m) {
   const ruled = c.rule && RULED.includes(was), least0 = pos.avg * (1 + held * 0.0015); if (!ruled && was === "auto" && c.mode === "auto" && c.patient && held && mode !== (held > 0 ? "up" : "down") && (m.price - least0) * held < 0) { const close = { side: held > 0 ? "Sell" : "Buy", qty: Math.abs(pos.qty), reduce: true }, a = pos.atr || s.atr, n = PRESETS.auto; return [{ ...close, role: "TP", type: "limit", price: roundTo(least0, m.tick, held > 0 ? Math.ceil : Math.floor) }, ...(c.nostop ? [] : [{ ...close, role: "SL", type: "conditional", above: held < 0, price: roundTo(pos.avg - held * n.stop * a, m.tick) }])]; }
   if (!ruled && was === "auto" && c.mode === "auto" && mode !== (held > 0 ? "up" : "down") || against && c.turn === "close") return [{ role: "TURN", side: held > 0 ? "Sell" : "Buy", type: "market", qty: Math.abs(pos.qty), reduce: true }];
   for (const side of [1, -1]) {
-    if (against || was === "break" || was === "auto" || was === "figure" || was === "hold" || was === "knife" || was === "spike" || was === "trap" || was === "buyer" || was === "wide" || held * side < 0 || held && was !== mode || !may(mode, s, m.price, side)) continue;
+    if (against || was === "break" || was === "auto" || was === "figure" || was === "hold" || was === "knife" || was === "spike" || was === "trap" || was === "three" || was === "buyer" || was === "wide" || held * side < 0 || held && was !== mode || !may(mode, s, m.price, side)) continue;
     // A range leans before it breaks: less money goes to the side that would be run over.
     const share = mode === "range" ? Math.max(0.35, Math.min(1, 1 + s.regime.lean * side)) : 1;
     const rungs = ladder(c.funds * share, { min: m.minWorth, kind: c.kind });
@@ -495,7 +502,7 @@ export class Engine {
     if (this.open && (!b.qty || b.since !== this.open.t)) { const o = this.open, l = b.fills.filter((f) => f.profit !== null && f.time >= o.t && (!b.qty || f.time <= b.since)), last = l.at(-1); this.open = null; if (last) { this.deals.push({ ...o, end: last.time, price: last.price, role: last.role, parts: l.filter((f) => /^TP/.test(f.role)).length, profit: l.reduce((x, f) => x + f.profit, 0) }); if (this.deals.length > 40) this.deals.shift(); } }
     if (this.peak && !b.qty && (this.sky.mode !== this.peak.way || (price - this.peak.best) * this.peak.up > 0 || !c.rule)) this.peak = null;
     if (mode === "wide") { s = { ...s, usual: s.usual || usualOf(way) }; if (c.running && s.usual) b.born ||= { price, all: b.equity(price) }; } else b.born = null;
-    if (b.qty && b.tag === "figure" && b.aim) b.took = b.aim.t;
+    if (b.qty && (b.tag === "figure" || b.tag === "three") && b.aim) b.took = b.aim.t;
     if (c.mode === "figure") { if (this.eyeAt !== stamp + this.sky.mode) { this.eyeAt = stamp + this.sky.mode; this.figure = fresh(s.candles, this.sky.mode, s.seen); } s = { ...s, figure: this.figure }; }
     /* The part is lost. With play money that is no reason to sit: the deal is closed, the purse counts what there is now, and
        the bot goes on with it (the owner, 27.12.2026: "it need not remember from where it came, only how much it has now").
@@ -529,7 +536,7 @@ export class Engine {
     const gone = this.turnOver && broken(s.bars || [], this.turnOver.up); if (gone) { const f = this.turnOver, risk = Math.abs(price - gone.stop); this.turnOver = null; if (c.running && !over && (price - gone.stop) * f.up > 0 && f.qty * price >= rules.minWorth) want = [{ role: f.up > 0 ? "A+" : "A-", side: f.up > 0 ? "Buy" : "Sell", type: "market", price, qty: f.qty, tag: MODES.includes(c.mode) ? c.mode : "auto", aim: { flip: { goal: price + f.up * risk, stop: gone.stop, level: gone.level, ratio: 1, up: f.up, trail: null, far: null } } }]; }
     if (!this.c.running) want = this.halted ? [] : want.filter((w) => w.reduce);
     if (!this.halted) settle(b, want, rules.tick, now, rest);
-    const need = Math.max(rules.minWorth, rules.qtyStep * price), first = c.mode === "figure" || c.mode === "hold" || c.mode === "knife" || c.mode === "spike" || c.mode === "trap" || c.mode === "buyer" || c.mode === "wide" ? work.funds : this.auto ? work.funds : Math.max(...ladder(work.funds, { min: rules.minWorth, kind: c.kind }), 0);
+    const need = Math.max(rules.minWorth, rules.qtyStep * price), first = c.mode === "figure" || c.mode === "hold" || c.mode === "knife" || c.mode === "spike" || c.mode === "trap" || c.mode === "three" || c.mode === "buyer" || c.mode === "wide" ? work.funds : this.auto ? work.funds : Math.max(...ladder(work.funds, { min: rules.minWorth, kind: c.kind }), 0);
     this.view = { price, s: { ...s, candles: undefined, seen: undefined }, mode, sky: this.sky, auto: this.auto, poor: first < need ? need : null, marks: levelsOf(c, s), out: !c.rule || spot ? null : b.qty && b.aim?.rule ? { goal: b.aim.goal, level: b.aim.level, stop: b.aim.stop, trail: b.aim.trail, ratio: b.aim.ratio, far: b.aim.far, up: b.aim.up, held: true, avg: b.avg } : { ...wayOut(c, s, price, mode === "down" && c.shorts ? -1 : 1, s.reach || s.atr), waits: !!this.peak }, walls: all, from: c.min ?? price - c.reach * (s.atr || 0), to: c.max ?? price + c.reach * (s.atr || 0) };
   }
   tick({ book, trades, candles, fine, rules, way, stamp }, now) {
@@ -544,6 +551,6 @@ export class Engine {
     const all = { b: this.wallWatch.update("b", walls(book.b, span), now), a: this.wallWatch.update("a", walls(book.a, span), now) };
     for (const k of ["b", "a"]) all[k] = [...all[k].filter((w) => !ice[k].some((i) => i.price === w.price)), ...ice[k]];
     const lastFine = fine?.at(-1), buyer = lastFine && now - lastFine.t < 18e5 ? buyerAt(fine, fine.length - 1) : null;
-    this.decide({ ...s, candles, buyer }, way, price, all, { b: this.wallWatch.proven(all.b), a: this.wallWatch.proven(all.a) }, rules, now, 5000, stamp);
+    this.decide({ ...s, candles, buyer, three: this.c.mode === "three" && lastFine && now - lastFine.t < 18e5 ? threeAt(fine, fine.length - 1, way) : null }, way, price, all, { b: this.wallWatch.proven(all.b), a: this.wallWatch.proven(all.a) }, rules, now, 5000, stamp);
   }
 }
