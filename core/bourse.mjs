@@ -5,6 +5,8 @@ import { Bybit } from "./bybit.mjs";
 import { readSafe, writeSafe } from "./disk.mjs";
 import { Account, Real, recognise } from "./live.mjs";
 import { lock, unlock } from "./move.mjs";
+import { deskOf } from "./realdesk.mjs";
+import { Feed, STREAMS } from "./stream.mjs";
 import { Vault } from "./vault.mjs";
 /* The owner's exchange at the server (the owner, 31.12.2026: "when I have no light, all this must work anyway"; "no Phantom under Bybit: it has its own, and Phantom its
    own; to lose one must not close the other"). So its lock is its own, made from the secret of the service, and it stands beside the wallet of POLIS/ATLAS and not
@@ -14,14 +16,14 @@ export const KEYS = "bourse.json", STATE = "bourse-state.json";
 const PATCH = new Set(["running", "funds", "coins", "symbol", "mode", "longs", "shorts", "rule", "lines", "mine", "goals", "under", "pull", "outof", "into", "dip", "maxLoss", "lever", "tf", "frame", "sense", "smart", "grow", "order", "enter", "along"]);
 export class Bourse {
   /** keep(): the whole memory is given back to the site now; it throws when the site is silent or another copy has the turn. */
-  constructor({ dir, seed, keep, net = globalThis.fetch, now = Date.now, log = () => {}, feed = null }) { Object.assign(this, { dir, keep, net, now, feed, w: null, box: null, key: createHmac("sha256", String(seed)).update("trobot-exchange").digest(), error: null, late: null, said: null, over: false, wrote: 0 }); this.log = (x) => { log(x); if (x.event === "fill" || x.event === "flat") this.soon(); }; }
+  constructor({ dir, seed, keep, net = globalThis.fetch, now = Date.now, log = () => {}, feed = null }) { Object.assign(this, { dir, keep, net, now, feed, w: null, box: null, key: createHmac("sha256", String(seed)).update("trobot-exchange").digest(), error: null, late: null, said: null, over: false, wrote: 0, desk: deskOf(() => this.w) }); this.log = (x) => { log(x); if (x.event === "fill" || x.event === "flat") this.soon(); }; }
   path(f) { return join(this.dir, f); }
   get made() { return !!this.box; }
   get held() { return !!this.w?.purse.held; }
   /** What the memory holds is made alive; it only looks until go(). */
   furnish() {
     this.box = readSafe(this.path(KEYS)); this.w = null; if (!this.box) return; let k; try { k = JSON.parse(unlock(this.key, this.box.locked).toString("utf8")); } catch { this.error = "Ключ биржи не открывается, вставь его заново"; return; }
-    const saved = readSafe(this.path(STATE)), o = { fetch: this.net }, w = new Real(new Bybit({ net: "live", ...o }), new Account({ net: k.net, key: k.key, secret: k.secret }, o), saved, this.log, (sure) => this.write(sure)); w.net = k.net; w.rights = this.box.rights || null; w.feed = this.feed?.() || null; this.w = w; this.said = saved?.config?.running === true; this.goes = this.said;
+    const saved = readSafe(this.path(STATE)), o = { fetch: this.net }, w = new Real(new Bybit({ net: "live", ...o }), new Account({ net: k.net, key: k.key, secret: k.secret }, o), saved, this.log, (sure) => this.write(sure)); w.net = k.net; w.rights = this.box.rights || null; w.feed = this.feed ? this.feed(w) : null; this.w = w; this.said = saved?.config?.running === true; this.goes = this.said;
   }
   /** The state goes to the disk at times and at once when it matters; then the site has it too before anything is sent to the exchange. */
   write(sure) {
@@ -38,12 +40,18 @@ export class Bourse {
     this.w && (this.w.over = true); const was = this.box?.mark, mark = createHmac("sha256", this.key).update(k.key).digest("hex").slice(0, 16); if (state) writeSafe(this.path(STATE), JSON.stringify({ ...state, config: { ...state.config, running: false } })); else if (was && was !== mark) rmSync(this.path(STATE), { force: true });
     writeSafe(this.path(KEYS), JSON.stringify({ v: 1, locked: lock(this.key, Buffer.from(JSON.stringify(k))), tail: k.key.slice(-4), net: k.net, rights: seen.rights, mark, t: this.now() })); this.error = null; this.furnish(); if (this.w) this.w.balance = seen.balance; await this.keep(); return this.view();
   }
+  static feed() { return new Feed(new Bybit({ net: "live" }), STREAMS.live); }
   async drop() { if (this.w?.purse.c.running || this.held) throw Error("Сначала останови бота и закрой сделку"); if (this.w) this.w.over = true; for (const f of [KEYS, STATE]) for (const e of ["", ".bak"]) if (existsSync(this.path(f + e))) rmSync(this.path(f + e)); this.box = this.w = null; await this.keep(); }
+  /** The same answers as the Trobot at home gives to its own page. */
+  async page(path) {
+    if (path === "/api/real") return this.w ? { boot: "cloud", ...this.desk.state("real"), vault: { made: true, open: true, login: "", key: { net: this.w.net, tail: this.box.tail }, rights: this.box.rights, balance: this.w.balance } } : { place: "real", closed: true, vault: { made: this.made, open: false, login: "", key: null, error: this.error } };
+    if (!this.w) throw Error(this.error || "Ключа биржи на сервере ещё нет"); const tf = Number(path.split("tf=")[1]) || 60; return path.startsWith("/api/chart") ? this.desk.chart("real", this.desk.TF[tf] ? tf : 60) : this.desk.flow("real");
+  }
   async command({ do: what, patch, sure }) {
     const w = this.w; if (!w) throw Error("Ключа биржи здесь нет"); const p = w.purse;
     if (what === "set") { const x = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => PATCH.has(k))); if (x.running === true && !p.c.running) { if (sure !== true) throw Error("Нужно подтверждение"); w.start(); } w.chosen(x); p.set(x); }
-    else if (what === "flat") p.flat("Стоп-кран"); else if (what === "out") p.softly(); else if (what === "drop") { await this.drop(); return { made: false }; } else if (what !== "look") throw Error("Неизвестная команда");
-    if (what !== "look") { writeSafe(this.path(STATE), JSON.stringify(w.state())); this.said = p.c.running; await this.keep(); } return this.view();
+    else if (what === "flat") p.flat("Стоп-кран"); else if (what === "out") p.softly(); else if (what === "drop") { await this.drop(); return { made: false }; } else if (what === "draft") w.draft = patch && typeof patch === "object" ? patch : null; else if (what !== "look") throw Error("Неизвестная команда");
+    if (what !== "look" && what !== "draft") { writeSafe(this.path(STATE), JSON.stringify(w.state())); this.said = p.c.running; await this.keep(); } return this.view();
   }
   view() {
     const w = this.w; if (!w) return { made: this.made, error: this.error }; const p = w.purse, c = p.c;

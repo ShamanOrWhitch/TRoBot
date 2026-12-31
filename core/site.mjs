@@ -5,12 +5,14 @@ import { readSafe, writeSafe } from "./disk.mjs";
    with it only these addresses are read and only these deeds are done; no key of a wallet or an exchange, no limits, no address of home. */
 export const SITES = ["https://walkingyog.com"];
 export const PAGES = /^\/api\/(solana|real|pair\?(tf=(240|1440)|hours)|(chart|flow)-real(\?tf=\d{1,6})?)$/;
+/* The exchange at the server is led from the site (the owner, 31.12.2026: "everything must move to the server and open there, only there"); the one on his computer is not. */
+export const TRADE = { look: [], set: ["patch", "sure"], flat: [], out: [], draft: ["patch"] };
 const WAY = ["mode", "step", "shape", "least", "mid", "canal", "bars", "bold", "extra", "sight", "leap", "double", "fade"];
 export const DEEDS = { look: [], "robot-start": [], "robot-stop": [], "robot-try": [], "robot-back": [], "robot-out": ["sums"], "robot-fund": ["sums"], "robot-funded": ["signature"], "robot-fuel": [], "robot-fuel-set": ["auto", "want"], "cabinet-way": WAY, "cabinet-try": WAY, "cabinet-best": [] };
 /** What the site asks, stripped to what it may. */
-export function asked(o) {
+export function asked(o, trade = false) {
   if (!o || typeof o.path !== "string" || !PAGES.test(o.path)) throw Error("Этого сайту знать не положено"); if (o.body === undefined) return { path: o.path };
-  const b = o.body; if (o.path !== "/api/solana" || !b || typeof b !== "object" || !Object.hasOwn(DEEDS, b.do)) throw Error("Это делается только в самом Троботе на компьютере");
+  const b = o.body; if (trade && o.path === "/api/real" && b && typeof b === "object" && Object.hasOwn(TRADE, b.do)) return { path: o.path, body: Object.fromEntries([["do", b.do], ...TRADE[b.do].filter((k) => b[k] !== undefined).map((k) => [k, b[k]])]) }; if (o.path !== "/api/solana" || !b || typeof b !== "object" || !Object.hasOwn(DEEDS, b.do)) throw Error("Это делается только в самом Троботе на компьютере");
   return { path: o.path, body: Object.fromEntries([["do", b.do], ...DEEDS[b.do].filter((k) => b[k] !== undefined).map((k) => [k, b[k]])]) };
 }
 const mark = (t) => createHash("sha256").update(String(t)).digest("base64"), DAY = 864e5;

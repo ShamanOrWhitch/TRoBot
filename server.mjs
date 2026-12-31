@@ -28,6 +28,7 @@ import { OrcaWatch } from "./core/orca.mjs";
 import { Recorder } from "./core/recorder.mjs";
 import { Feed, STREAMS } from "./core/stream.mjs";
 import { Vault } from "./core/vault.mjs";
+import { pack } from "./core/move.mjs";
 
 const here = new URL("./", import.meta.url), port = Number(process.env.TROBOT_PORT) || 8377, dir = process.env.TROBOT_DATA || fileURLToPath(new URL("data", here));
 mkdirSync(dir, { recursive: true });
@@ -96,12 +97,25 @@ async function disconnect() { const w = worlds.real; if (w) { await w.leave(); w
 async function readExchange(key = vault.key) {
   const seen = await recognise(key); Object.assign(exchange, { rights: seen.rights, balance: seen.balance, at: Date.now(), error: null }); return seen;
 }
+/* The exchange goes to live at the server (the owner, 31.12.2026). Here it is stopped for good first, so that two robots never hold one account; the key is locked for the service
+   alone and given with the owner's login of the site. Only when the service says that it has it, the key here is thrown away. */
+const CLOUD = process.env.TROBOT_CLOUD || "https://trobot-clock.onrender.com";
+async function moveExchange(name, password) {
+  const w = worlds.real; if (!vault.key || !w) throw Error("Ключа биржи здесь нет"); if (vault.key.net !== "live") throw Error("Переносится только настоящий счёт"); if (w.purse.c.running) throw Error("Сначала нажми ПАУЗА"); if (w.purse.held) throw Error("Сначала закрой сделку: переносим пустой счёт"); if (!name || !password) throw Error("Введи логин и пароль, с которыми входишь на сайте");
+  const speak = async (path, body) => { let r; try { r = await fetch(CLOUD + path, { method: body ? "POST" : "GET", signal: AbortSignal.timeout(60000), headers: { "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }); } catch { throw Error("Сервер не отвечает, повтори через минуту"); } const x = await r.json().catch(() => null); if (!r.ok || !x) throw Error(x?.error || "Сервер ответил " + r.status); return x; };
+  const hello = await speak("/trobot-watch"); if (!hello.box || !hello.robot?.ready) throw Error("Сервер ещё не готов, повтори через минуту"); if (!hello.robot.bourse) throw Error("Сервер ещё старый, его надо обновить");
+  const key = { ...vault.key }; await disconnect(); const state = { ...w.state() };
+  try { const r = await speak("/bourse", pack(hello.box, { v: 1, t: Date.now(), name, password, key: key.key, secret: key.secret, state })); if (r.took !== true || r.tail !== key.key.slice(-4)) throw Error("Сервер не подтвердил ключ"); }
+  catch (e) { connect(key, { rights: exchange.rights }); throw e; }
+  vault.drop(); forgetExchange(); return true;
+}
 async function vaultCommand({ do: what, login, password, key, secret }) {
   if (what === "create") await vault.create(login, password);
   else if (what === "unlock") { await vault.unlock(login, password); if (vault.key) { const seen = await readExchange().catch((e) => { exchange.error = e.message; }); connect(vault.key, seen); } }
   else if (what === "lock") { await disconnect(); vault.lock(); forgetExchange(); }
   else if (what === "key") { if (!vault.open) throw Error("Сначала войди"); const k = Vault.clean({ key, secret }), seen = await readExchange(k); k.net = seen.net; vault.keep(k); connect(k, seen); }
   else if (what === "drop") { if (worlds.real?.purse.held) throw Error("Сначала закрой позиции: СТОП-КРАН в режиме БИРЖА"); await disconnect(); vault.drop(); forgetExchange(); }
+  else if (what === "move") await moveExchange(login, password);
   else if (what === "balance") { if (!vault.key) throw Error("Ключа нет"); await readExchange(); }
   else if (what === "forget") { await disconnect(); vault.forget(); forgetExchange(); }
   else throw Error("Неизвестная команда");

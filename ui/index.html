@@ -53,6 +53,7 @@
    <label class="wide" data-for="key">API Secret<input name="secret" class="mask" maxlength="120" autocomplete="off" spellcheck="false"></label>
    <button class="key" id="doorGo"></button>
    <div class="grid" data-for="in"><button type="button" class="key" id="lock">ВЫЙТИ</button><button type="button" class="key" id="drop">УБРАТЬ КЛЮЧ</button></div>
+   <div id="moveBox" hidden><p><b>ПЕРЕНЕСТИ БИРЖУ НА СЕРВЕР</b><br>Будет работать без этого компьютера, управлять со страницы сайта. Введи логин и пароль, с которыми входишь на сайте.</p><label class="wide">Логин сайта<input id="moveName" maxlength="40" autocomplete="off" spellcheck="false"></label><label class="wide">Пароль сайта<input id="moveWord" class="mask" maxlength="200" autocomplete="off" spellcheck="false"></label><button type="button" class="key" id="moveGo">ПЕРЕНЕСТИ</button></div>
    <button type="button" class="key" id="lost" data-for="lost">ЗАБЫЛ ПАРОЛЬ</button>
    <p id="doorMsg" role="status"></p>
   </form>

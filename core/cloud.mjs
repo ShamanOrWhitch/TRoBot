@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { Bourse, KEYS, STATE } from "./bourse.mjs";
 import { OrcaWatch, decode } from "./orca.mjs";
 import { knowledge } from "./couple.mjs";
 import { pairCandles } from "./pair.mjs";
@@ -19,13 +20,13 @@ import { addressOf } from "./tx.mjs";
    it came from the owner's computer with its wallet, its settings, its history and the owner's login (move.mjs). No wallet is ever made here. Money goes to the owner's
    address only. The disk there is wiped at every restart, so all it has lies at walkingyog.com, locked by the secret Render has made up itself: the site cannot read it. */
 const of = (seed, what) => createHmac("sha256", String(seed)).update(what).digest(), slow = promisify(scrypt), hashOf = (p, salt) => slow(String(p ?? ""), Buffer.from(salt, "base64"), 32, { N: 16384, r: 8, p: 1 });
-const FILES = ["solana.json", "cabinet.json", "robot.json", "robot-swaps.json", "swaps.json", "passes.json", "owner.json", "robot-track.json"], LATER = new Set(["robot-track.json", "solana.json"]);
+const FILES = ["solana.json", "cabinet.json", "robot.json", "robot-swaps.json", "swaps.json", "passes.json", "owner.json", "robot-track.json"], ALL = [...FILES, KEYS, STATE], LATER = new Set(["robot-track.json", "solana.json", STATE]);
 /** The memory: taken once at the start, given back after every change. turn: whose turn it is. When a newer copy of the service has taken it, this one may do nothing more. */
 export class Memory {
   constructor({ dir, key, ask, now = Date.now }) { Object.assign(this, { dir, key, ask, now, turn: 0, lost: false, was: "", at: 0, error: null }); mkdirSync(dir, { recursive: true }); }
-  read() { const x = {}; for (const f of FILES) try { statSync(join(this.dir, f)); x[f] = readFileSync(join(this.dir, f), "utf8"); } catch { /* not yet */ } return x; }
-  async take() { const r = await this.ask({ do: "take" }); if (!(r.turn > 0)) throw Error("память сайта не отвечает"); if (r.blob) for (const [f, text] of Object.entries(JSON.parse(gunzipSync(unlock(this.key, r.blob)).toString("utf8")))) if (FILES.includes(f)) writeSafe(join(this.dir, f), text); this.turn = r.turn; this.was = this.mark(this.read()); }
-  mark(x) { return JSON.stringify(FILES.filter((f) => !LATER.has(f)).map((f) => x[f] || "")); }
+  read() { const x = {}; for (const f of ALL) try { statSync(join(this.dir, f)); x[f] = readFileSync(join(this.dir, f), "utf8"); } catch { /* not yet */ } return x; }
+  async take() { const r = await this.ask({ do: "take" }); if (!(r.turn > 0)) throw Error("память сайта не отвечает"); if (r.blob) for (const [f, text] of Object.entries(JSON.parse(gunzipSync(unlock(this.key, r.blob)).toString("utf8")))) if (ALL.includes(f)) writeSafe(join(this.dir, f), text); this.turn = r.turn; this.was = this.mark(this.read()); }
+  mark(x) { return JSON.stringify(ALL.filter((f) => !LATER.has(f)).map((f) => x[f] || "")); }
   /** sure: before money moves. Then the turn is asked for even when nothing has changed, and silence is a no. */
   async keep(sure = false) {
     if (this.lost) throw Error("Тробот уже работает в новой копии"); if (!this.turn) throw Error("Память ещё не прочитана"); const x = this.read(), m = this.mark(x); if (!sure && m === this.was && this.now() - this.at < 1800000) return;
@@ -49,10 +50,10 @@ const H4 = 144e5;
 export class Cloud {
   constructor({ dir, seed, ask, net = globalThis.fetch, now = Date.now, hush = 100000, candles = null }) {
     Object.assign(this, { dir, seed, net, now, hush, C: candles || [], knows: null, rate: { usd: null, sol: null, at: 0 }, solar: null, ready: false, awake: false, error: null, since: now(), stays: !!candles, room: null, owner: null, bad: 0, wait: 0 });
-    this.memory = new Memory({ dir, key: of(seed, "trobot-memory"), ask, now }); this.door = new Door({ seed, now }); this.box = boxOf(seed); this.orca = new OrcaWatch({ file: join(dir, "net.json"), net });
+    this.memory = new Memory({ dir, key: of(seed, "trobot-memory"), ask, now }); this.door = new Door({ seed, now }); this.box = boxOf(seed); this.bourse = new Bourse({ dir, seed, net, now, keep: () => this.memory.keep(true), feed: globalThis.WebSocket && net === globalThis.fetch ? Bourse.feed : null }); this.orca = new OrcaWatch({ file: join(dir, "net.json"), net });
   }
   path(f) { return join(this.dir, f); }
-  async open() { await this.memory.take(); this.furnish(); this.ready = true; }
+  async open() { await this.memory.take(); this.furnish(); this.bourse.furnish(); this.ready = true; }
   /** What the memory holds is made alive. Without an owner there is nothing here: no wallet, no way in. */
   furnish() {
     this.owner = readSafe(this.path("owner.json")); this.passes = new Passes({ file: this.path("passes.json"), now: this.now }); if (!this.owner) { this.room = null; return; } const key = of(this.seed, "trobot-lock"), common = { candles: () => this.C, rate: () => (this.rate.usd ? this.rate : null), solar: () => this.solar, play: () => { throw Error("Выбери стратегию"); }, boot: "cloud" };
@@ -64,8 +65,8 @@ export class Cloud {
     const again = (f, ms) => { const go = () => Promise.resolve(f()).catch((e) => { this.error = String(e.message).slice(0, 160); }).finally(() => { setTimeout(go, ms).unref?.(); }); return go(); };
     while (!this.ready) try { await this.open(); } catch (e) { this.error = String(e.message).slice(0, 160); await new Promise((ok) => setTimeout(ok, 30000)); }
     this.error = null; this.see(); again(() => this.look(), 60000); again(() => this.past(), H4); again(async () => { this.solar = await solChart(this.now(), this.net); }, 36e5);
-    setTimeout(() => { this.awake = true; if (this.trades) this.room.run(); }, this.hush).unref?.();
-    again(async () => { try { await this.memory.keep(); } catch (e) { if (this.memory.lost) this.quiet(); throw e; } }, 5000);
+    setTimeout(() => { this.awake = true; if (this.trades) this.room.run(); if (!this.memory.lost) this.bourse.go(); }, this.hush).unref?.();
+    again(async () => { try { await this.memory.keep(); } catch (e) { if (this.memory.lost) { this.quiet(); this.bourse.quiet(); } throw e; } }, 5000);
   }
   /** The money is shown from the first second, while it still waits with trading. */
   see() { if (this.room) { this.room.robot.read().catch(() => {}); this.room.orca.look(); } }
@@ -87,6 +88,16 @@ export class Cloud {
     if (!this.ready) throw Object.assign(Error("Сервер просыпается, подожди минуту"), { code: 503 }); if (!proven(String(address), "release:" + t, mark) || Math.abs(this.now() - t) > 300000) throw Error("Это может только хозяин ключа"); if (!this.room || this.room.robot.address !== address) return { released: true, on: false };
     const r = this.room.robot; if (r.swaps.open || r.back || r.busy) throw Error("Тробот занят обменом, повтори через минуту"); const on = r.on; r.on = false; this.quiet(); for (const f of FILES) rmSync(this.path(f), { force: true }); for (const f of FILES) rmSync(this.path(f + ".bak"), { force: true }); this.furnish(); await this.memory.keep(true); return { released: true, on };
   }
+  /** The key of the exchange comes from the owner's computer, in the box only this service can open, and with the owner's login of here. */
+  async bring(p) {
+    if (!this.ready || !this.awake) throw Object.assign(Error("Сервер просыпается, подожди две минуты"), { code: 503 }); if (this.memory.lost) throw Error("Здесь уже новая копия, повтори"); if (!this.owner) throw Error("Сначала перенеси на сервер самого Тробота: там твой логин"); let x; try { x = unpack(this.box, p); } catch { throw Error("Посылка не читается"); }
+    if (x.v !== 1 || Math.abs(this.now() - x.t) > 600000) throw Error("Посылка просрочена"); await this.known(x.name, x.password); const v = await this.bourse.take({ key: x.key, secret: x.secret, state: x.state || null }); this.bourse.go(); return { took: true, tail: v.tail, money: v.money };
+  }
+  /** Is this the owner? One try at a time, and each miss makes the next one later. */
+  async known(name, password) {
+    const w = this.owner; if (this.now() < this.wait) throw Error(`Подожди ${Math.ceil((this.wait - this.now()) / 1000)} с`); this.wait = this.now() + 700; if (w.blank) throw Error("У твоего входа пустой пароль, в интернете так нельзя. Войди подписью в Phantom и придумай пароль");
+    const ok = timingSafeEqual(await hashOf(String(password ?? "").slice(0, 200), w.salt), Buffer.from(w.hash, "base64")) && String(name ?? "").trim().toLowerCase() === w.name.toLowerCase(); if (!ok) { this.bad += 1; this.wait = this.now() + Math.min(300000, 1000 * 2 ** Math.min(9, this.bad)); throw Error("Логин или пароль не подходит"); } this.bad = 0; this.wait = 0;
+  }
   view() { return { ...this.room.view(), who: this.owner.name, own: null, levels: null, volumes: [], cloud: { since: this.since, trades: this.trades, blank: !!this.owner.blank, error: this.memory.error } }; }
   page(path) {
     if (path === "/api/pair?hours") { if (!this.hours) this.hours = { points: this.C.map((k) => [k.t, +k.c.toPrecision(7)]) }; return this.hours; }
@@ -97,13 +108,12 @@ export class Cloud {
   async answer(o, pass, site) {
     if (!this.ready) throw Object.assign(Error("Сервер просыпается, подожди минуту"), { code: 503 }); if (!this.room) throw Object.assign(Error("Тробот ещё живёт на компьютере хозяина"), { code: 404 }); const w = this.owner;
     if (o?.enter === "login") {
-      if (this.now() < this.wait) throw Error(`Подожди ${Math.ceil((this.wait - this.now()) / 1000)} с`); this.wait = this.now() + 700; if (w.blank) throw Error("У твоего входа пустой пароль, в интернете так нельзя. Войди подписью в Phantom и придумай пароль");
-      const ok = timingSafeEqual(await hashOf(String(o.password ?? "").slice(0, 200), w.salt), Buffer.from(w.hash, "base64")) && String(o.name ?? "").trim().toLowerCase() === w.name.toLowerCase(); if (!ok) { this.bad += 1; this.wait = this.now() + Math.min(300000, 1000 * 2 ** Math.min(9, this.bad)); throw Error("Логин или пароль не подходит"); } this.bad = 0; this.wait = 0; return this.letIn(site);
+      await this.known(o.name, o.password); return this.letIn(site);
     }
     if (o?.enter === "ask") return this.door.give(o.account);
     if (o?.enter === "sign") { if (this.door.check(o) !== this.room.robot.home) throw Error("Это другой кошелёк. Войти может только хозяин Тробота"); return this.letIn(site); }
     if (this.passes.who(pass, site) !== w.id) throw Object.assign(Error("Войди"), { code: 401 });
     if (o?.enter === "password") { const p = String(o.fresh ?? ""); if (p.length < 6 || p.length > 200) throw Error("Пароль: от 6 знаков"); if (!w.blank && !timingSafeEqual(await hashOf(o.old, w.salt), Buffer.from(w.hash, "base64"))) throw Error("Старый пароль не подходит"); const salt = randomBytes(16).toString("base64"); this.owner = { ...w, salt, hash: (await hashOf(p, salt)).toString("base64"), blank: false }; writeSafe(this.path("owner.json"), JSON.stringify(this.owner)); await this.memory.keep(true); return { done: true }; }
-    const { path, body } = asked(o); if (!body) return this.page(path); if (this.memory.lost || !this.trades && body.do !== "look") throw Error("Сервер только что проснулся, нажми через минуту"); const r = await this.room.command(body); await this.memory.keep(true); return { ...this.view(), ...r };
+    const { path, body } = asked(o, true); if (path === "/api/real" || /^\/api\/(chart|flow)-real/.test(path)) { if (!body) return this.bourse.page(path); if (this.memory.lost || !this.awake) throw Error("Сервер только что проснулся, нажми через минуту"); await this.bourse.command(body); return this.bourse.page("/api/real"); } if (!body) return this.page(path); if (this.memory.lost || !this.trades && body.do !== "look") throw Error("Сервер только что проснулся, нажми через минуту"); const r = await this.room.command(body); await this.memory.keep(true); return { ...this.view(), ...r };
   }
 }

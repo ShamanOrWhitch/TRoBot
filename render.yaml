@@ -15,6 +15,7 @@ services:
         - tools/clock.mjs
         - tools/watch.mjs
         - tools/shift.mjs
+        - core/bourse.mjs
         - core/cabinet.mjs
         - core/cloud.mjs
         - core/couple.mjs

@@ -285,7 +285,7 @@ function drawVault(d) {
   $("steps").replaceChildren(...["Войди", "Вставь ключ API", "Смотри счёт и сделки"].map((t, i) => { const at = !d.made || !d.open ? 0 : d.key ? 2 : 1, e = document.createElement("li"); e.textContent = (i < at ? "✓ " : i + 1 + ". ") + t; e.className = i === at ? "now" : i < at ? "done" : ""; return e; }));
   door = d; const step = !d.made ? "new" : !d.open ? "out" : d.key ? "ready" : "key", f = $("door").elements;
   each("#door [data-for]", (el) => { const w = el.dataset.for; el.hidden = !(w === step || (w === "out" && step === "new") || (w === "in" && (step === "ready" || step === "key")) || (w === "lost" && step === "out")); });
-  $("drop").hidden = step !== "ready"; f.login.value ||= d.login || ""; f.password.autocomplete = step === "new" ? "new-password" : "current-password";
+  $("moveBox").hidden = step !== "ready" || d.key?.net !== "live" || !!d.cloud; $("drop").hidden = step !== "ready"; f.login.value ||= d.login || ""; f.password.autocomplete = step === "new" ? "new-password" : "current-password";
   $("doorGo").textContent = { new: "СОЗДАТЬ ВХОД", out: "ВОЙТИ", key: "ПРОВЕРИТЬ И ЗАПОМНИТЬ", ready: "ОБНОВИТЬ СЧЁТ" }[step];
   $("doorText").textContent = { new: "Придумай логин и пароль. Они нужны, чтобы запереть ключ биржи на этом компьютере. Учебные деньги работают и без входа.", out: "Это вход на биржу, он отдельный от кабинета POLIS/ATLAS. Введи логин и пароль, которые придумал здесь.",
     key: "Пароль верный. Теперь ключ биржи Bybit: на сайте Bybit открой профиль → API → Создать ключ. Права: чтение и запись, «Контракты» — ордера и позиции. Вывод денег не включай, такой ключ не приму. Скопируй сюда API Key и API Secret. Подойдёт и ключ от Demo Trading.",
@@ -306,6 +306,7 @@ $("door").onsubmit = (e) => {
   knock({ do: "balance" });
 };
 $("lock").onclick = () => knock({ do: "lock" });
+$("moveGo").onclick = async () => { const name = $("moveName").value, word = $("moveWord").value; $("moveGo").disabled = true; try { await knock({ do: "move", login: name, password: word }); if (!door?.key) { $("moveWord").value = ""; $("doorMsg").textContent = "✓ Биржа переехала. Управляй ею на странице сайта, здесь ключа больше нет."; } } finally { $("moveGo").disabled = false; } };
 $("drop").onclick = () => knock({ do: "drop" });
 $("lost").onclick = () => { if (!sure) { sure = true; $("lost").textContent = "СТЕРЕТЬ ВХОД И КЛЮЧ?"; setTimeout(() => { sure = false; $("lost").textContent = "ЗАБЫЛ ПАРОЛЬ"; }, 5000); return; } sure = false; $("lost").textContent = "ЗАБЫЛ ПАРОЛЬ"; $("door").elements.login.value = ""; knock({ do: "forget" }); };
 fetch("/api/vault").then((r) => r.json()).then(drawVault).catch(() => {});
