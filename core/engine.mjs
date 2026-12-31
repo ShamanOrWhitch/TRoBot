@@ -98,6 +98,7 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   // in profit and come to something key, let at least 5-10% go there, for we may never come back").
   // near, shed: a second stop is drawn closer to the price, under so many candles of four hours, and lets only this part of the deal go; the far one
   // keeps the rest (the owner, 29.12.2026: "this floating stop may throw off a part of the deal, it would be nearer"). Upwards and downwards have their own.
+  gap: 0.035,
   most: 10,   // the greatest leverage: ten with play money, at the exchange what Bybit itself allows for these coins (live.mjs)
   rule: false, near: 0, nearDown: 0, shed: 0.3, goals: 3, under: 1, pull: 4, mine: {}, frame: 1440, fall: 240, skim: 0.1, burst: 0, by: "ratio", enter: "average", along: true,
   // gather, share out: in how many parts it goes in and out (the owner: "можно набираться по чуть-чуть и по чуть-чуть сливать"). The first
@@ -124,7 +125,7 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   // extra: the part of POLIS and ATLAS that plays by what happens now, the rest stands on the grid; sight: what the owner sees; see couple.mjs.
   extra: 0.3, sight: "none", leap: true, double: false, fade: false,
   own: false, goal: 3, stop: 6, trail: 0 };
-const LIMITS = { knives: [0, 1], buyers: [0, 1], spikes: [0, 1], shapes: [0, 1], near: [0, 30], nearDown: [0, 30], shed: [0.1, 0.8], skim: [0, 0.25], burst: [0, 0.9], extra: [0, 0.5], ride: [0, 0.9], dip: [0.02, 0.4], into: [1, 6], outof: [1, 6], goals: [0, 10], under: [0, 10], pull: [0, 30], band: [0.01, 0.25], funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 150], most: [1, 150], stake: [0.1, 10000], atlas: [0, 36e9], polis: [0, 36e7], away: [0.05, 1], mark: [0, 1e9], spit: [0.05, 1], give: [1, 1e9], jump: [0, 1], line: [0, 3], low: [1, 1000], high: [1, 1000], fee: [0, 0.05], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
+const LIMITS = { knives: [0, 1], buyers: [0, 1], spikes: [0, 1], shapes: [0, 1], near: [0, 30], nearDown: [0, 30], shed: [0.1, 0.8], skim: [0, 0.25], burst: [0, 0.9], extra: [0, 0.5], ride: [0, 0.9], dip: [0.02, 0.4], into: [1, 6], outof: [1, 6], goals: [0, 10], under: [0, 10], pull: [0, 30], band: [0.01, 0.25], funds: [5, 1e6], reach: [1, 40], factor: [2, 100000], before: [-10, 10], maxLoss: [0.01, 0.9], sense: [0, 1], lever: [1, 150], most: [1, 150], gap: [0, 0.2], stake: [0.1, 10000], atlas: [0, 36e9], polis: [0, 36e7], away: [0.05, 1], mark: [0, 1e9], spit: [0.05, 1], give: [1, 1e9], jump: [0, 1], line: [0, 3], low: [1, 1000], high: [1, 1000], fee: [0, 0.05], step: [0.01, 0.3], save: [0, 1], risk: [0.005, 0.3], goal: [0, 50], stop: [0, 50], trail: [0, 50] };
 const WORDS = { sight: ["none", "polis", "atlas"], order: ["limit", "market", "conditional"], kind: ["owner", "double"], mode: MODES, turn: ["keep", "even", "close"], levels: ["book", "chart", "both"], shape: ["edge", "even"], by: ["ratio", "level"], enter: ["average", "bottom"], take: ["sum", "farm", "coins"], when: ["line", "wait", "both"] };
 
 export function cleanConfig(old, patch) {
@@ -230,7 +231,8 @@ export function bearable(c, stop, steps) {
 // base: the two bottoms the deal was taken at; its first stop lies behind them.
 export function wayOut(c, s, avg, up, a, base = null) {
   const { room, pad } = SCALE[c.frame] || SCALE[240], l = counted(levelsOf(c, s), avg, up, a, room), at = (n) => l.find((x) => x.n === n)?.price ?? null, last = Math.min(0, ...l.map((x) => x.n)), level = !c.under ? null : base !== null && c.under === 1 ? base : last ? at(Math.max(last, -Math.round(c.under))) : null;
-  let stop = !c.under ? null : level === null ? Math.max(avg * 0.02, avg - up * a * (room + pad) * 2) : level - up * a * pad, risk = stop === null ? avg * c.dip : Math.abs(avg - stop); if (c.hand?.stop) { stop = c.hand.stop; risk = Math.abs(avg - stop) || avg * 0.001; } let goal = !c.goals ? null : at(Math.round(c.goals));
+  let stop = !c.under ? null : level === null ? Math.max(avg * 0.02, avg - up * a * (room + pad) * 2) : level - up * a * pad, risk = stop === null ? avg * c.dip : Math.abs(avg - stop); /* A stop of the robot's own never stands nearer than this (the owner, 31.12.2026: "минимум 3,5% до стопа должно быть"); one named by the owner stays where he put it. */
+  if (stop !== null && !c.hand?.stop && c.gap > 0 && Math.abs(stop / avg - 1) < c.gap) { stop = avg * (1 - up * c.gap); risk = avg * c.gap; } if (c.hand?.stop) { stop = c.hand.stop; risk = Math.abs(avg - stop) || avg * 0.001; } let goal = !c.goals ? null : at(Math.round(c.goals));
   /* One to three is three such ways one after another: each takes the same share of the price that is left, so downwards there is no end and
      no goal below nothing (the owner: "both ways it goes to infinity, the noughts only grow after the comma"). Near that place a real level is
      looked for, and the way out stands a little before it. */
