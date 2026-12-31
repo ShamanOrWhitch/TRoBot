@@ -26,7 +26,7 @@ export class Bourse {
   /** The state goes to the disk at times and at once when it matters; then the site has it too before anything is sent to the exchange. */
   write(sure) {
     const w = this.w; if (!w || this.over) { if (sure && this.over) throw Error("Тробот уже работает в новой копии"); return; } const on = w.purse.c.running, turned = on !== this.said; if (!sure && !turned && this.now() - this.wrote < 10000) return;
-    writeSafe(this.path(STATE), JSON.stringify(w.state())); this.wrote = this.now(); this.said = on; if (sure) return this.keep(); if (turned) this.soon();
+    writeSafe(this.path(STATE), JSON.stringify(w.state())); this.wrote = this.now(); this.said = on; if (sure) { const p = Promise.resolve(this.keep()); p.catch((e) => { this.error = e.message; }); return p; } if (turned) this.soon();   // who does not wait for the answer must not bring the whole service down by it
   }
   soon() { if (this.late || this.over) return; this.late = setTimeout(() => { this.late = null; if (this.w && !this.over) { writeSafe(this.path(STATE), JSON.stringify(this.w.state())); Promise.resolve(this.keep()).catch((e) => { this.error = e.message; this.soon(); }); } }, 3000); this.late.unref?.(); }
   async go() { const w = this.w; if (!w || w.going || this.over) return; w.going = true; await w.account.clock().catch(() => {}); if (this.goes) { this.goes = false; w.purse.set({ running: true }); } w.run(); }

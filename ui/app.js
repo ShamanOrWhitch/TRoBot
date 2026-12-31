@@ -181,7 +181,7 @@ $("run").onclick = async () => {
     if ((atlas !== last.config.atlas || polis !== last.config.polis || even !== last.config.even) && !await set({ atlas, polis, even })) return; touched = false;
   }
   if (place !== "real" || last.config.running) { ready = 0; return set({ running: !last.config.running }); }
-  if (Date.now() - ready > 6000) { ready = Date.now(); $("run").textContent = `ТОЧНО? ${num(last.config.funds, 0)} USDT`; setTimeout(() => { if (last && !last.closed && !last.config.running) $("run").textContent = "СТАРТ"; }, 6000); return; }
+  if (Date.now() - ready > 6000) { ready = Date.now(); $("run").textContent = `ТОЧНО? ${num(last.config.funds, 0)} USDT${last.config.lever > 1 ? " ×" + num(last.config.lever, last.config.lever % 1 ? 1 : 0) : ""}`; setTimeout(() => { if (last && !last.closed && !last.config.running) $("run").textContent = "СТАРТ"; }, 6000); return; }
   ready = 0; await act({ do: "set", patch: { running: true }, sure: true });
 };
 $("flat").onclick = () => last && !last.closed && act({ do: "flat" });
@@ -209,10 +209,15 @@ function drawSky(s) {
 const leverWord = (x) => x === 1 ? "нет, только свои" : "×" + num(x, x % 1 ? 1 : 0), saveWord = (x) => x ? num(x * 100, 0) + "%" : "ничего";
 let held = null;
 function drawPower(c, s) {
-  $("lever").max = c.iso ? 120 : 10; $("lever").step = c.iso ? 1 : 0.5; $("iso").checked = c.iso; $("iso").closest("label").hidden = place === "real"; $("stakeBox").hidden = !c.iso; $("smartBox").hidden = c.iso; if (document.activeElement !== $("stake")) $("stake").value = String(c.stake).replace(".", ",");
+  $("lever").max = c.iso ? 120 : c.most; $("lever").step = c.iso ? 1 : 0.5; $("iso").checked = c.iso; $("iso").closest("label").hidden = place === "real"; $("stakeBox").hidden = !c.iso; $("smartBox").hidden = c.iso; if (document.activeElement !== $("stake")) $("stake").value = String(c.stake).replace(".", ",");
   $("risky").hidden = c.mode !== "figure" || c.iso; for (const id of ["lever", "save", "risk"]) if (held !== id) $(id).value = c[id];
   $("riskText").textContent = num($("risk").value * 100, 0) + "% денег, если фигура обманула";
-  $("leverText").textContent = leverWord(Number($("lever").value)) + (c.smart && s.account?.power < c.lever - 0.05 && held !== "lever" ? ", сейчас " + leverWord(Math.max(1, Math.round(s.account.power * 10) / 10)) : ""); $("saveText").textContent = saveWord(Number($("save").value)); $("smart").checked = c.smart; $("grow").checked = c.grow; $("boxed").hidden = !c.grow; $("odds").textContent = c.iso ? `Сделка на $${num(c.stake * Number($("lever").value), 0)}. Сгорит, если цена уйдёт на ${num(Math.max(0.05, 100 / Number($("lever").value) - 0.5), 1)}%. Больше ставки не потеряешь` : oddsText(c, s.odds, Number($("lever").value));
+  $("leverText").textContent = leverWord(Number($("lever").value)) + (place === "real" ? " · Bybit даёт до ×" + num(c.most, c.most % 1 ? 1 : 0) : "") + (c.smart && s.account?.power < c.lever - 0.05 && held !== "lever" ? ", сейчас " + leverWord(Math.max(1, Math.round(s.account.power * 10) / 10)) : ""); $("saveText").textContent = saveWord(Number($("save").value)); $("smart").checked = c.smart; $("grow").checked = c.grow; $("boxed").hidden = !c.grow; $("odds").textContent = place === "real" ? realText(c, Number($("lever").value)) : c.iso ? `Сделка на $${num(c.stake * Number($("lever").value), 0)}. Сгорит, если цена уйдёт на ${num(Math.max(0.05, 100 / Number($("lever").value) - 0.5), 1)}%. Больше ставки не потеряешь` : oddsText(c, s.odds, Number($("lever").value));
+}
+/* With real money no odds of play: how big the deal may be, and at what move against it the bot leaves by itself. The same count as far() in paper.mjs. */
+function realText(c, lever) {
+  const worth = c.funds * lever, far = Math.max(0.005, Math.min(c.maxLoss, c.funds * c.maxLoss / worth, c.funds / worth - 0.015));
+  return `Сделки вместе до $${num(worth, 0)}. Цена уйдёт против на ${num(far * 100, 1)}% — бот выйдет сам, это −$${num(worth * far)} и комиссия.`;
 }
 function oddsText(c, odds, lever) {
   const t = odds?.[c.mode]; if (!t) return "Плечо растит и прибыль, и убыток.";

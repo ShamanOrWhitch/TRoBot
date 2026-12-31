@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Bybit } from "../core/bybit.mjs";
 import { Account, LiveBroker, Real, recognise } from "../core/live.mjs";
-import { DEFAULTS, plan } from "../core/engine.mjs";
+import { DEFAULTS, plan } from "../core/engine.mjs"; import { Purse } from "../core/purse.mjs";
 import { Exchange } from "./exchange.mjs";
 
 const KEY = { net: "live", key: "REALKEY000001", secret: "REALSECRET0000000001" };
@@ -78,4 +78,8 @@ test("the sum of the bot is the money that really lies at the exchange, not a nu
   const x = new Exchange({ equity: 12.978 }), w = world(x); assert.equal(w.purse.c.funds, 20); await w.go(); assert.equal(w.purse.c.funds, 12.97); assert.equal(w.purse.equity(), 12.97); assert.equal(x.sent.length, 0, "looking sends nothing"); assert.equal(w.purse.c.running, false);
   const pick = (funds) => { w.chosen({ funds }); w.purse.set({ funds }); }; pick(8); await w.go(2); assert.equal(w.purse.c.funds, 8, "a smaller sum is the owner's own"); assert.equal(world(x, w.state()).follow, false); pick(50); await w.go(); assert.equal(w.purse.c.funds, 12.97, "more than there is there is not");
   w.start(); w.on(); await w.go(6); assert.ok(size(x) > 0 && size(x) * x.price <= 12.97 * 1.02); const funds = w.purse.c.funds; w.purse.set({ running: false }); x.hit({ symbol: "XRPUSDT", side: "Sell", qty: size(x), reduceOnly: true }, 1.05); await w.go(4); assert.equal(w.purse.c.funds, funds, "after a deal the start stays the start"); assert.ok(Math.abs(w.purse.equity() - x.cash) < 0.02, w.purse.equity() + " and " + x.cash);
+});
+test("the greatest leverage is what the exchange allows for the coins, not a number of ours", async () => {
+  const x = new Exchange(), w = world(x); assert.equal(w.purse.c.most, 10); await w.go(2); const top = w.data.get("XRPUSDT").rules.lever; assert.equal(w.purse.c.most, top); w.purse.set({ lever: 1000 }); assert.equal(w.purse.c.lever, Math.min(150, top)); w.data.get("XRPUSDT").rules.lever = 5; await w.go(2); assert.equal(w.purse.c.lever, 5, "a coin that takes less brings it down"); assert.equal(x.sent.length, 0);
+  assert.equal(world(new Exchange(), w.state()).purse.c.lever, 5); assert.equal(new Purse({ config: { lever: 50 } }).c.lever, 10, "play money stays at ten");
 });

@@ -131,7 +131,7 @@ function command(place, { do: what, patch, side, all, day, speed, sure, funds, p
   if (!worlds[place]) throw Error("Сначала войди и введи ключ биржи");
   if (what === "flowing" && place === "online" && worlds.online.flow) { worlds.online.flowOn = all === true; save.online(true); return; }
   const w = world(place), p = w.purse, slept = w.pours && !p.c.running;
-  if (what === "set") { if (place === "real" && patch?.running === true && !p.c.running) { if (sure !== true) throw Error("Нужно подтверждение"); w.start(); } if (place === "real") w.chosen(patch); p.set(w.pours ? { ...patch, symbol: PAIR } : patch || {}); if (slept && p.c.running) w.awake(); }
+  if (what === "set") { if (patch) delete patch.most; if (place === "real" && patch?.running === true && !p.c.running) { if (sure !== true) throw Error("Нужно подтверждение"); w.start(); } if (place === "real") w.chosen(patch); p.set(w.pours ? { ...patch, symbol: PAIR } : patch || {}); if (slept && p.c.running) w.awake(); }
   // What is being turned on the page and not yet applied: it is only drawn, the bot knows nothing of it.
   else if (what === "draft") w.draft = patch && typeof patch === "object" ? patch : null;
   else if (what === "lever" && (side === "Buy" || side === "Sell")) for (const x of [p.engines.get(p.c.symbol), p.engines.get(p.c.symbol + DOWN)]) x?.lever(side, all === true);

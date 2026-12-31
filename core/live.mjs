@@ -94,6 +94,8 @@ export class Real extends Online {
     const p = this.purse, have = Math.floor((this.balance?.equity || 0) * 100) / 100; if (have < 5 || p.c.running || p.held || Math.abs(p.closed - p.c.funds) > 1e-9 || p.box || this.brokers.some(({ b }) => b.busy || b.orders.length || b.wait || b.fills.length)) return false;
     if (p.c.funds === have || p.c.funds < have && !this.follow) return false; p.set({ funds: have }); this.save(true); return true;
   }
+  /* How much leverage there is, says the exchange, coin by coin: XRP 100, ADA 75, a small one 25 (the owner, 31.12.2026). Of several coins the least counts. */
+  limit() { const p = this.purse, l = p.active.map((s) => this.data.get(s)?.rules?.lever); if (p.c.running || p.held || !l.length || l.some((x) => !(x >= 1))) return false; const most = Math.min(...l); if (p.c.most === most) return false; p.set({ most }); this.save(true); return true; }
   // The owner writes a sum by hand: smaller than the account stays as it is, as much or more means the whole account.
   chosen(patch) { const x = Number(String(patch?.funds ?? "").replace(",", ".")); if (patch?.funds === undefined || !(x > 0) || x === this.purse.c.funds) return; this.follow = !(this.balance && x < Math.floor(this.balance.equity * 100) / 100); }
   async wake() { /* the exchange was not asleep */ }
@@ -136,7 +138,7 @@ export class Real extends Online {
       else { b.wait = "на бирже есть позиция не от бота"; }
     }
     for (const { b, e } of this.brokers) if (b.wait && !e.halted) { e.halted = "Стоит: " + b.wait; b.cancel((o) => !o.reduce); }
-    this.fit();
+    this.fit(); this.limit();
   }
   // Now the orders that should stand are made to stand.
   async after(turn) {
