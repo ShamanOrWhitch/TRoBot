@@ -104,7 +104,7 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   // part is bought at once, the others wait on the way down to the stop; the parts of the way out stand evenly on the way to the goal.
   // ride: the share that is not sold at the goal and goes on at the stop drawn after it. dip: without a first stop the parts are bought at
   // every such step down, and it is also the "1" of the goal, counted from the average price ("докупай, усредняй").
-  into: 1, outof: 3, ride: 0, dip: 0.1,
+  into: 4, outof: 3, ride: 0, dip: 0.1,   // by steps in and by steps out is the standard (the owner, 31.12.2026: "набор лесенкой должен быть вообще стандартом")
   // wave: the parts go out by the colour of the four-hour candles, as the owner does it: the first one against us means nothing, after
   // the next way to a new extreme the first one against us sells a part. squeeze: one part always waits far ahead for a sudden throw.
   wave: true, squeeze: true,
@@ -221,6 +221,12 @@ export function handOf(c, symbol, up, from, price, b) {
   const l = c.lines?.[symbol]; if (!l || l.up !== up) return null; const held = !!b?.qty, over = b?.fills?.findLast?.((f) => f.profit !== null)?.time || 0; if (held ? l.since ? l.since !== b.since : b.since < l.t && !b.aim?.hand : l.since || over > l.t) return null;
   const at = held ? price : from, stop = l.stop && (at - l.stop) * up > 0 ? l.stop : null, goals = l.goals.filter((g) => held && l.since ? true : (g - (held ? b.aim?.from ?? b.avg : at)) * up > 0).sort((x, y) => (x - y) * up); return stop || goals.length ? { stop, goals } : null;
 }
+/* How much may be taken, so that the stop of the chart costs no more than the loss the owner allows. Leverage then only says how much money lies under the deal; before this a deal
+   at x10 was thrown out by one per cent of the price, long before its own stop (the owner, 31.12.2026: "1% нам достаточно, чтобы выскочить из сделки... так нельзя работать").
+   steps: the prices it is gathered at; the whole ladder is counted, not its first part. */
+export function bearable(c, stop, steps) {
+  if (!stop || !steps.length) return Infinity; const avg = steps.reduce((x, p) => x + p, 0) / steps.length, one = Math.abs(stop / avg - 1) + 0.0015, money = c.funds / Math.max(1, c.lever || 1); return money * Math.min(0.9, c.maxLoss) * 0.97 / one;
+}
 // base: the two bottoms the deal was taken at; its first stop lies behind them.
 export function wayOut(c, s, avg, up, a, base = null) {
   const { room, pad } = SCALE[c.frame] || SCALE[240], l = counted(levelsOf(c, s), avg, up, a, room), at = (n) => l.find((x) => x.n === n)?.price ?? null, last = Math.min(0, ...l.map((x) => x.n)), level = !c.under ? null : base !== null && c.under === 1 ? base : last ? at(Math.max(last, -Math.round(c.under))) : null;
@@ -276,6 +282,8 @@ export function plan(c, mode, s, pos, m) {
   if (c.mode === "auto" && !held) {
     // The second bottom is taken at once, wherever the average is; the same one is never taken twice.
     const early = c.rule && c.enter === "bottom", two = early && c.longs ? [s.two?.up, 1] : [null, 0], other = early && c.shorts ? [s.two?.down, -1] : [null, 0], sign = [two, other].find(([x, k]) => x && x.t !== pos.took && (!c.along || mode === (k > 0 ? "up" : "down"))), side = early ? sign?.[1] || 0 : mode === "up" ? (c.longs ? 1 : 0) : mode === "down" && c.shorts ? -1 : 0; let qty = side && qtyFor(Math.min(c.funds * c.share * (side < 0 && c.rule ? careful(c, s, m.price) : 1), m.room ?? Infinity), m.price);
+    // What the ladder will be, and what its stop may cost.
+    if (side && c.rule && c.bear && c.lever > 1) { const own = handOf(c, c.symbol, side, m.price, m.price, pos), st = wayOut({ ...c, hand: own }, s, m.price, side, s.reach || s.atr).stop, rungs = ladderOf(c, c.symbol, side, m.price, pos), n = Math.round(c.into), all = [m.price, ...(rungs || (st && n > 1 ? steps(m.price, st, n).slice(0, -1) : []))]; qty = Math.min(qty, qtyFor(bearable(c, st, all), m.price)); }
     // After losses the careful part falls under what the exchange takes. Then it is the smallest order, not a silent wait.
     if (side && qty * m.price < m.minWorth) { qty = roundTo(m.minWorth / m.price, m.qtyStep, Math.ceil); if (qty * m.price > Math.min(c.funds, m.room ?? Infinity)) qty = 0; }
     const stair = side && c.rule ? ladderOf(c, c.symbol, side, m.price, pos) : null, parts = side && c.rule ? cut(stair ? stair.length + 1 : c.into, qty, m, m.price) : 1, plan = qty; if (parts > 1) qty = qtyFor(qty * m.price / parts, m.price);
@@ -525,7 +533,7 @@ export class Engine {
     const quarter = Math.floor(now / 9e5); if (this.trace.at(-1)?.[0] !== quarter) { this.trace.push([quarter, price]); if (this.trace.length > 5) this.trace.shift(); }
     if (b.qty || !c.running || !b.paper) this.entry = null; else if (this.entry?.stamp !== stamp) this.entry = { stamp, price, n: this.entry ? this.entry.n + 1 : 0 };
     const m = { slow: this.sky?.avg, big: this.sky?.big, entry: this.entry?.price, waited: this.entry?.n, ref: this.trace.find(([q]) => q >= quarter - 4 && q <= quarter - 3)?.[1], price, now, room: this.room?.(), ...rules, bids: use("b", proven.b), asks: use("a", proven.a) };
-    const ease = iso || spot ? 1 : this.ease?.() ?? 1, lever = spot ? 1 : c.lever * ease, work = { ...c, ...(strict ? { nostop: false } : {}), ...(spot ? { shorts: false } : {}), funds: iso ? Math.min(c.stake, Math.max(0, b.funds + b.cash)) * lever : c.funds * lever, lever, risk: iso ? 1 : c.risk * ease, share: this.auto?.share };
+    const ease = iso || spot ? 1 : this.ease?.() ?? 1, lever = spot ? 1 : c.lever * ease, work = { ...c, ...(strict ? { nostop: false, bear: true } : {}), ...(spot ? { shorts: false } : {}), funds: iso ? Math.min(c.stake, Math.max(0, b.funds + b.cash)) * lever : c.funds * lever, lever, risk: iso ? 1 : c.risk * ease, share: this.auto?.share };
     let want = plan(work, mode, s, b, m).filter((w) => !(this.quiet.get(w.role) > now));
     if (c.nostop && !strict && !c.rule) want = want.filter((w) => w.role !== "SL");
     if (this.peak && !b.qty && c.mode === "auto") want = want.filter((w) => w.reduce);

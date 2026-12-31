@@ -133,3 +133,8 @@ test("two floating stops: the near one lets a part go, the far one keeps the res
   const y = go(107.5, [104, 107, 109, 106], [bar(109, 112), bar(106, 110)]); assert.equal(y.SLN, undefined, "once for one top"); assert.equal(y.SL[1], 7, "the rest is led by the far one"); assert.equal(y.SL[0], 103.9);
   const z = go(120, [107, 109, 112, 116], [bar(112, 117), bar(116, 120)]); assert.deepEqual(z.SLN, [111.9, 3], "a new best, and it works again"); e.configure({ near: 0 }); assert.equal(go(121, [109, 112, 116, 117], [bar(116, 119), bar(117, 121)]).SLN, undefined);
 });
+test("leverage does not throw a deal out: its size is taken from its own stop, the ladder is the standard", async () => {
+  const { bearable } = await import("../core/engine.mjs"); assert.equal(DEFAULTS.into, 4); assert.equal(DEFAULTS.outof, 3); assert.equal(bearable({ funds: 100, lever: 10, maxLoss: 0.1 }, null, [1]), Infinity);
+  // Ten dollars of money at x10, a tenth may be lost, a stop at five per cent: about sixteen dollars and not a hundred.
+  const w = bearable({ funds: 100, lever: 10, maxLoss: 0.1 }, 1.05, [1]); assert.ok(Math.abs(w * 0.0515 - 0.97) < 1e-9); assert.ok(bearable({ funds: 100, lever: 10, maxLoss: 0.1 }, 1.05, [1, 1.02, 1.03]) > w, "the higher the average the more it bears");
+});
