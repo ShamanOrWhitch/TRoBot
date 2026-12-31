@@ -4,21 +4,23 @@ import { createHmac } from "node:crypto";
 export class Exchange {
   constructor({ price = 1, equity = 20, net = "live", key = "REALKEY000001", secret = "REALSECRET0000000001", rights } = {}) {
     Object.assign(this, { price, cash: equity, key, secret, host: { live: "https://api.bybit.com", demo: "https://api-demo.bybit.com" }[net], orders: new Map(), pos: new Map(), fills: [], sent: [], lose: 0, late: 0, lag: 0, past: [], refuse: {}, n: 0, down: false, sees: 0,
-      rights: rights || { readOnly: 0, permissions: { ContractTrade: ["Order", "Position"], Wallet: ["AccountTransfer"] } } });
+      mode: new Map(), rights: rights || { readOnly: 0, permissions: { ContractTrade: ["Order", "Position"], Wallet: ["AccountTransfer"] } } });
     this.fetch = (url, o) => this.call(new URL(url), o || {});
   }
-  signed(p) { return { size: 0, avg: 0, stop: 0, ...this.pos.get(p) }; }
+  /* Positions as the exchange keeps them: one of a coin, or in hedge mode the long and the short apart. signed(coin): the one there is; side 1 or 2 names it. */
+  at(symbol, idx) { return idx ? symbol + "#" + idx : symbol; }
+  signed(p, side) { const l = (side ? [this.at(p, side)] : [p, p + "#1", p + "#2"]).map((k) => this.pos.get(k)).filter(Boolean); return { size: 0, avg: 0, stop: 0, ...(l.find((x) => x.size) || l.at(-1)) }; }
   hit(o, price, maker) {
-    const p = this.signed(o.symbol), s = o.side === "Buy" ? 1 : -1; let q = Number(o.qty); if (o.reduceOnly) q = p.size * s < 0 ? Math.min(q, Math.abs(p.size)) : 0;
+    const s = o.side === "Buy" ? 1 : -1, idx = this.mode.get(o.symbol) === 3 ? o.positionIdx || ((s > 0) !== !!o.reduceOnly ? 1 : 2) : 0, key = this.at(o.symbol, idx), p = { size: 0, avg: 0, stop: 0, ...this.pos.get(key) }; let q = Number(o.qty); if (o.reduceOnly) q = p.size * s < 0 ? Math.min(q, Math.abs(p.size)) : 0;
     if (!q) { o.orderStatus = "Cancelled"; return; }
     const close = p.size * s < 0 ? Math.min(q, Math.abs(p.size)) : 0, open = q - close, fee = price * q * (maker ? 0.0002 : 0.00055); this.cash += close * (price - p.avg) * -s - fee;
     if (open) p.avg = ((Math.abs(p.size) - close) * p.avg + open * price) / (Math.abs(p.size) - close + open); p.size = Number((p.size + s * q).toFixed(9)); if (o.stopLoss) p.stop = Number(o.stopLoss); if (!p.size) { p.avg = 0; p.stop = 0; }
-    this.past.push([this.sees + this.lag, o.symbol, { ...p }]); this.pos.set(o.symbol, p); o.orderStatus = "Filled"; o.cumExecQty = String(q); this.fills.push({ seen: this.sees + this.late, symbol: o.symbol, side: o.side, execId: "x" + (this.n += 1), orderLinkId: o.orderLinkId || "", execPrice: String(price), execQty: String(q), execFee: String(fee), execTime: String(Date.now()), execType: "Trade", isMaker: !!maker, stopOrderType: o.stopOrderType || "" });
+    this.past.push([this.sees + this.lag, key, { ...p }]); this.pos.set(key, p); o.orderStatus = "Filled"; o.cumExecQty = String(q); this.fills.push({ seen: this.sees + this.late, symbol: o.symbol, side: o.side, execId: "x" + (this.n += 1), orderLinkId: o.orderLinkId || "", execPrice: String(price), execQty: String(q), execFee: String(fee), execTime: String(Date.now()), execType: "Trade", closedSize: String(close), isMaker: !!maker, stopOrderType: o.stopOrderType || "" });
   }
   move(price) {
     const old = this.price; this.price = price;
     for (const o of this.orders.values()) { if (o.orderStatus === "Untriggered" && (o.triggerDirection === 1 ? price >= +o.triggerPrice : price <= +o.triggerPrice)) this.hit(o, price); else if (o.orderStatus === "New" && (o.side === "Buy" ? price < +o.price : price > +o.price)) this.hit(o, +o.price, true); }
-    for (const [symbol, p] of this.pos) if (p.size && p.stop && (p.size > 0 ? price <= p.stop : price >= p.stop)) this.hit({ symbol, side: p.size > 0 ? "Sell" : "Buy", qty: Math.abs(p.size), reduceOnly: true, stopOrderType: "StopLoss" }, price);
+    for (const [key, p] of this.pos) if (p.size && p.stop && (p.size > 0 ? price <= p.stop : price >= p.stop)) this.hit({ symbol: key.split("#")[0], positionIdx: Number(key.split("#")[1]) || 0, side: p.size > 0 ? "Sell" : "Buy", qty: Math.abs(p.size), reduceOnly: true, stopOrderType: "StopLoss" }, price);
     return old;
   }
   open() { return [...this.orders.values()].filter((o) => ["New", "Untriggered"].includes(o.orderStatus)); }
@@ -47,11 +49,12 @@ export class Exchange {
     if (path === "account/wallet-balance") return { list: [{ totalEquity: String(this.cash + [...this.pos.values()].reduce((x, y) => x + y.size * (p - y.avg), 0)), coin: [] }] };
     if (path === "order/realtime") { this.sees += 1; return { list: q.orderLinkId ? [...this.orders.values()].filter((o) => o.orderLinkId === q.orderLinkId) : this.open() }; }
     if (path === "execution/list") return { list: this.fills.filter((f) => f.seen <= this.sees && +f.execTime >= +q.startTime && +f.execTime <= +q.endTime).reverse() };
-    if (path === "position/list") return { list: [...(this.lag ? new Map(this.past.filter(([t]) => t <= this.sees).map(([, s, x]) => [s, x])) : this.pos)].filter(([, x]) => x.size).map(([symbol, x]) => ({ symbol, side: x.size > 0 ? "Buy" : "Sell", size: String(Math.abs(x.size)), avgPrice: String(x.avg), stopLoss: x.stop ? String(x.stop) : "" })) };
-    if (path === "position/trading-stop") { const x = this.pos.get(b.symbol); if (x) x.stop = Number(b.stopLoss); return {}; }
+    if (path === "position/list") return { list: [...(this.lag ? new Map(this.past.filter(([t]) => t <= this.sees).map(([, s, x]) => [s, x])) : this.pos)].filter(([, x]) => x.size).map(([key, x]) => ({ symbol: key.split("#")[0], positionIdx: Number(key.split("#")[1]) || 0, side: x.size > 0 ? "Buy" : "Sell", size: String(Math.abs(x.size)), avgPrice: String(x.avg), stopLoss: x.stop ? String(x.stop) : "" })) };
+    if (path === "position/trading-stop") { const x = this.pos.get(this.at(b.symbol, b.positionIdx)); if (x) x.stop = Number(b.stopLoss); return x ? {} : { code: 10001 }; }
+    if (path === "position/switch-mode") { if ((this.mode.get(b.symbol) || 0) === b.mode) return { code: 110025 }; if ([...this.pos].some(([k, x]) => k.split("#")[0] === b.symbol && x.size)) return { code: 110024 }; this.mode.set(b.symbol, b.mode); return {}; }
     if (path === "order/cancel") { const o = this.orders.get(b.orderLinkId); if (!o || !this.open().includes(o)) return { code: 110001 }; o.orderStatus = "Cancelled"; return {}; }
     if (path === "order/create") {
-      if (this.orders.has(b.orderLinkId)) return { code: 110072 }; if (!b.reduceOnly && b.qty * (b.price || b.triggerPrice || p) < 5) return { code: 110094 };
+      if (this.orders.has(b.orderLinkId)) return { code: 110072 }; if (!!b.positionIdx !== (this.mode.get(b.symbol) === 3)) return { code: 10001 }; if (!b.reduceOnly && b.qty * (b.price || b.triggerPrice || p) < 5) return { code: 110094 };
       if (b.triggerPrice && (b.triggerDirection === 1 ? p >= +b.triggerPrice : p <= +b.triggerPrice)) return { code: b.triggerDirection === 1 ? 110092 : 110093 };
       const o = { ...b, orderStatus: b.triggerPrice ? "Untriggered" : "New" }; this.orders.set(b.orderLinkId, o); if (b.orderType === "Market" && !b.triggerPrice) this.hit(o, p); else if (!b.triggerPrice && (b.side === "Buy" ? +b.price >= p : +b.price <= p)) { if (b.timeInForce === "PostOnly") o.orderStatus = "Cancelled"; else this.hit(o, p); } return { orderId: "1" };
     }

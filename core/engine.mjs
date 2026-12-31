@@ -112,7 +112,7 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   // soft: the way in is a limit order a tenth of a candle better than the price; it stands three candles, then the market is taken.
   soft: false,
   // lines: the stop and the goals set by the hand on the picture, coin by coin: { up, stop, goals, t, since }; see handOf().
-  lines: {},
+  lines: {}, lines2: {},
   // flip: the stop was hit, so the bot was wrong; it turns over once with the same size, takes back what was lost and goes out at nothing.
   flip: false,
   // bold: for POLIS and ATLAS, see couple.mjs: what the owner has pressed is done at once and whole.
@@ -135,7 +135,7 @@ export function cleanConfig(old, patch) {
     if (k === "running" || k === "own" || k === "shorts" || k === "longs" || k === "twin" || k === "scouts" || k === "whole" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap" || k === "patient" || k === "nostop" || k === "rule" || k === "along" || k === "wave" || k === "squeeze" || k === "soft" || k === "flip" || k === "bold" || k === "fade" || k === "leap" || k === "double") c[k] = v === true;
     else if (k === "frame") { if ([240, 1440, 10080].includes(Number(v))) c.frame = Number(v); }
     else if (k === "fall") { if ([0, 240, 1440, 10080].includes(Number(v))) c.fall = Number(v); }
-    else if (k === "lines") { const num = (x) => Number(x) > 0 && Number.isFinite(Number(x)) ? Number(x) : null; if (v && typeof v === "object") c.lines = Object.fromEntries(Object.entries(v).filter(([s, l]) => isSymbol(s) && l && (l.up === 1 || l.up === -1)).slice(0, 40).map(([s, l]) => [s, { up: l.up, stop: num(l.stop), goals: (Array.isArray(l.goals) ? l.goals : []).map(num).filter(Boolean).slice(0, 6), ...(Array.isArray(l.adds) && l.adds.map(num).some(Boolean) ? { adds: [...new Set(l.adds.map(num).filter(Boolean))].slice(0, 5) } : {}), ...(l.once === true ? { once: true } : {}), t: Number(l.t) || 0, since: num(l.since) }]).filter(([, l]) => l.stop || l.goals.length || l.adds)); }
+    else if (k === "lines" || k === "lines2") { const num = (x) => Number(x) > 0 && Number.isFinite(Number(x)) ? Number(x) : null; if (v && typeof v === "object") c[k] = Object.fromEntries(Object.entries(v).filter(([s, l]) => isSymbol(s) && l && (l.up === 1 || l.up === -1)).slice(0, 40).map(([s, l]) => [s, { up: l.up, stop: num(l.stop), goals: (Array.isArray(l.goals) ? l.goals : []).map(num).filter(Boolean).slice(0, 6), ...(Array.isArray(l.adds) && l.adds.map(num).some(Boolean) ? { adds: [...new Set(l.adds.map(num).filter(Boolean))].slice(0, 5) } : {}), ...(l.once === true ? { once: true } : {}), ...(l.none === true && !num(l.stop) ? { none: true } : {}), t: Number(l.t) || 0, since: num(l.since) }]).filter(([, l]) => l.stop || l.goals.length || l.adds || l.none)); }
     else if (k === "mine") { if (v && typeof v === "object") c.mine = Object.fromEntries(Object.entries(v).filter(([s, l]) => isSymbol(s) && Array.isArray(l)).map(([s, l]) => [s, [...new Set(l.map(Number).filter((x) => x > 0 && Number.isFinite(x)))].sort((x, y) => x - y).slice(0, 20)]).filter(([, l]) => l.length).slice(0, 40)); }
     else if (WORDS[k]) { if (WORDS[k].includes(v)) c[k] = v; }
     else if (k === "tf") { if ([15, 60, 240].includes(Number(v))) c.tf = Number(v); }
@@ -217,15 +217,18 @@ export function counted(list, avg, up, a, room = 1.5) { const on = list.filter((
 /* A deal the owner has named himself (once): it is entered at once whatever the days say, and when it is over no other is opened in its place.
    null - there is no such deal; 0 - it is over or its stop is on the wrong side; 1 or -1 - go in. */
 export function saidOf(c, symbol, price, b) {
-  const l = c.rule && c.lines?.[symbol]; if (!l?.once) return null; if (b?.qty || l.since || (b?.fills?.findLast?.((f) => f.profit !== null)?.time || 0) > l.t || !l.stop || (price - l.stop) * l.up <= 0) return 0; return l.up;
+  const all = c.rule ? [c.lines?.[symbol], c.lines2?.[symbol]].filter((l) => l?.once) : []; if (!all.length) return null; const l = all.find((x) => x.up > 0 ? c.longs : c.shorts);
+  if (!l || b?.qty || l.since || (b?.fills?.findLast?.((f) => f.profit !== null)?.time || 0) > l.t || !l.none && (!l.stop || (price - l.stop) * l.up <= 0)) return 0; return l.up;
 }
+/* The lines of one side. lines2: the deal that stands beside the first one, the other way round (the owner: "нормально, когда ты стоишь в две стороны сразу"). none: he wants no stop. */
+const sideOf = (c, symbol, up) => [c.lines?.[symbol], c.lines2?.[symbol]].find((l) => l?.up === up) || null;
 export function ladderOf(c, symbol, up, price, b) {
-  const l = c.lines?.[symbol]; if (!l?.adds?.length || l.up !== up || l.since || b?.qty || (b?.fills?.findLast?.((f) => f.profit !== null)?.time || 0) > l.t) return null;
+  const l = sideOf(c, symbol, up); if (!l?.adds?.length || l.up !== up || l.since || b?.qty || (b?.fills?.findLast?.((f) => f.profit !== null)?.time || 0) > l.t) return null;
   const a = l.adds.filter((p) => (price - p) * up > 0 && (!l.stop || (p - l.stop) * up > 0)).sort((x, y) => (y - x) * up); return a.length ? a : null;
 }
 export function handOf(c, symbol, up, from, price, b) {
-  const l = c.lines?.[symbol]; if (!l || l.up !== up) return null; const held = !!b?.qty, over = b?.fills?.findLast?.((f) => f.profit !== null)?.time || 0; if (held ? l.since ? l.since !== b.since : b.since < l.t && !b.aim?.hand : l.since || over > l.t) return null;
-  const at = held ? price : from, stop = l.stop && (at - l.stop) * up > 0 ? l.stop : null, goals = l.goals.filter((g) => held && l.since ? true : (g - (held ? b.aim?.from ?? b.avg : at)) * up > 0).sort((x, y) => (x - y) * up); return stop || goals.length ? { stop, goals } : null;
+  const l = sideOf(c, symbol, up); if (!l || l.up !== up) return null; const held = !!b?.qty, over = b?.fills?.findLast?.((f) => f.profit !== null)?.time || 0; if (held ? l.since ? l.since !== b.since : b.since < l.t && !b.aim?.hand : l.since || over > l.t) return null;
+  const at = held ? price : from, stop = l.stop && (at - l.stop) * up > 0 ? l.stop : null, goals = l.goals.filter((g) => held && l.since ? true : (g - (held ? b.aim?.from ?? b.avg : at)) * up > 0).sort((x, y) => (x - y) * up); return stop || goals.length || l.none ? { stop, goals, ...(l.none ? { none: true } : {}) } : null;
 }
 /* How much may be taken, so that the stop of the chart costs no more than the loss the owner allows. Leverage then only says how much money lies under the deal; before this a deal
    at x10 was thrown out by one per cent of the price, long before its own stop (the owner, 31.12.2026: "1% нам достаточно, чтобы выскочить из сделки... так нельзя работать").
@@ -236,7 +239,8 @@ export function bearable(c, stop, steps) {
 // base: the two bottoms the deal was taken at; its first stop lies behind them.
 export function wayOut(c, s, avg, up, a, base = null) {
   const { room, pad } = SCALE[c.frame] || SCALE[240], l = counted(levelsOf(c, s), avg, up, a, room), at = (n) => l.find((x) => x.n === n)?.price ?? null, last = Math.min(0, ...l.map((x) => x.n)), level = !c.under ? null : base !== null && c.under === 1 ? base : last ? at(Math.max(last, -Math.round(c.under))) : null;
-  let stop = !c.under ? null : level === null ? Math.max(avg * 0.02, avg - up * a * (room + pad) * 2) : level - up * a * pad, risk = stop === null ? avg * c.dip : Math.abs(avg - stop); /* A stop of the robot's own never stands nearer than this (the owner, 31.12.2026: "минимум 3,5% до стопа должно быть"); one named by the owner stays where he put it. */
+  let stop = !c.under ? null : level === null ? Math.max(avg * 0.02, avg - up * a * (room + pad) * 2) : level - up * a * pad, risk = stop === null ? avg * c.dip : Math.abs(avg - stop); if (c.hand?.none) stop = null;
+  /* A stop of the robot's own never stands nearer than this (the owner, 31.12.2026: "минимум 3,5% до стопа должно быть"); one named by the owner stays where he put it. */
   if (stop !== null && !c.hand?.stop && c.gap > 0 && Math.abs(stop / avg - 1) < c.gap) { stop = avg * (1 - up * c.gap); risk = avg * c.gap; } if (c.hand?.stop) { stop = c.hand.stop; risk = Math.abs(avg - stop) || avg * 0.001; } let goal = !c.goals ? null : at(Math.round(c.goals));
   /* One to three is three such ways one after another: each takes the same share of the price that is left, so downwards there is no end and
      no goal below nothing (the owner: "both ways it goes to infinity, the noughts only grow after the comma"). Near that place a real level is
@@ -486,7 +490,7 @@ export class Engine {
   recall(x) { if (!x || typeof x !== "object") return; if (Array.isArray(x.deals)) this.deals = x.deals.slice(-40); this.open = x.open || null; this.peak = x.peak || null; if (x.sky) this.sky = { mode: x.sky }; if (x.rest !== null) this.rest = x.rest; this.entry = x.entry || null; if (Array.isArray(x.trace)) this.trace = x.trace.slice(-5); if (x.halted) this.halted = x.halted; if (x.easing) this.easing = true; }
   /* Out by a limit order (the owner, 31.12.2026: "чтобы она закрывалась лимиткой, а не рынком"): it stands at our own side of the book and goes after the price, the stop
      stays where it is, nothing new is opened. If the price runs away, the stop or СТОП-КРАН closes. */
-  softly() { this.c = { ...this.c, running: false }; if (this.broker.qty) { this.easing = true; this.broker.cancel((o) => !o.reduce); this.log({ event: "easing" }); } }
+  softly(alone = false) { if (!alone) this.c = { ...this.c, running: false }; if (this.broker.qty) { this.easing = true; this.broker.cancel((o) => !o.reduce); this.log({ event: "easing" }); } }
   flat(why) {
     this.easing = false;
     this.c = { ...this.c, running: false }; this.halted = why; this.broker.cancel();

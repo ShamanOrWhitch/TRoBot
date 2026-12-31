@@ -41,8 +41,10 @@ export class Bybit {
   // The three kinds of the owner: market, limit (only as a maker) and conditional (waits for its price at the exchange).
   // A number as the exchange wants it: never 1e-7.
   static text(x) { return Number(x).toFixed(10).replace(/\.?0+$/, ""); }
+  // On the exchange a long and a short of one coin stand apart: 1 is the long, 2 is the short (hedge mode), whatever closes them.
+  static side(o) { return (o.side === "Buy") !== !!o.reduce ? 1 : 2; }
   static order(symbol, o, link) {
-    const base = { category: "linear", symbol, side: o.side, qty: Bybit.text(o.qty), orderLinkId: link, positionIdx: 0, ...(o.reduce ? { reduceOnly: true } : {}) };
+    const base = { category: "linear", symbol, side: o.side, qty: Bybit.text(o.qty), orderLinkId: link, positionIdx: Bybit.side(o), ...(o.reduce ? { reduceOnly: true } : {}) };
     if (o.type === "market") return { ...base, orderType: "Market" };
     if (o.type === "limit") return { ...base, orderType: "Limit", price: Bybit.text(o.price), timeInForce: o.reduce ? "GTC" : "PostOnly" };
     if (o.type === "conditional") return { ...base, orderType: "Market", triggerPrice: Bybit.text(o.price), triggerDirection: o.above ? 1 : 2, triggerBy: "LastPrice" };

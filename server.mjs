@@ -28,7 +28,7 @@ import { OrcaWatch } from "./core/orca.mjs";
 import { Recorder } from "./core/recorder.mjs";
 import { Feed, STREAMS } from "./core/stream.mjs";
 import { Vault } from "./core/vault.mjs";
-import { pack } from "./core/move.mjs";
+import { pack, prove } from "./core/move.mjs"; import { giving } from "./core/cloud.mjs";
 
 const here = new URL("./", import.meta.url), port = Number(process.env.TROBOT_PORT) || 8377, dir = process.env.TROBOT_DATA || fileURLToPath(new URL("data", here));
 mkdirSync(dir, { recursive: true });
@@ -101,26 +101,33 @@ async function readExchange(key = vault.key) {
    alone and given with the owner's login of the site. Only when the service says that it has it, the key here is thrown away. */
 const CLOUD = process.env.TROBOT_CLOUD || "https://trobot-clock.onrender.com";
 async function moveExchange(name, password) {
-  const w = worlds.real; if (!vault.key || !w) throw Error("Ключа биржи здесь нет"); if (vault.key.net !== "live") throw Error("Переносится только настоящий счёт"); if (w.purse.c.running) throw Error("Сначала нажми ПАУЗА"); if (w.purse.held) throw Error("Сначала закрой сделку: переносим пустой счёт"); if (!name || !password) throw Error("Введи логин и пароль, с которыми входишь на сайте");
+  const w = worlds.real; if (!vault.key || !w) throw Error("Ключа биржи здесь нет"); if (vault.key.net !== "live") throw Error("Переносится только настоящий счёт"); if (w.purse.c.running) throw Error("Сначала нажми ПАУЗА"); if (w.purse.held) throw Error("Сначала закрой сделку: переносим пустой счёт"); let own = null; people.each((r) => { if (r?.robot?.moved && r.robot.address) own ||= r.robot; }); if (!own && (!name || !password)) throw Error("Введи логин и пароль, с которыми входишь на сайте");
   const speak = async (path, body) => { let r; try { r = await fetch(CLOUD + path, { method: body ? "POST" : "GET", signal: AbortSignal.timeout(60000), headers: { "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) }); } catch { throw Error("Сервер не отвечает, повтори через минуту"); } const x = await r.json().catch(() => null); if (!r.ok || !x) throw Error(x?.error || "Сервер ответил " + r.status); return x; };
   const hello = await speak("/trobot-watch"); if (!hello.box || !hello.robot?.ready) throw Error("Сервер ещё не готов, повтори через минуту"); if (!hello.robot.bourse) throw Error("Сервер ещё старый, его надо обновить");
   const key = { ...vault.key }; await disconnect(); const state = { ...w.state() };
-  try { const r = await speak("/bourse", pack(hello.box, { v: 1, t: Date.now(), name, password, key: key.key, secret: key.secret, state })); if (r.took !== true || r.tail !== key.key.slice(-4)) throw Error("Сервер не подтвердил ключ"); }
+  try { const t = Date.now(), who = name && password ? { name, password } : { mark: prove(await own.seed(), giving(t, key.key)) }, r = await speak("/bourse", pack(hello.box, { v: 1, t, ...who, key: key.key, secret: key.secret, state })); if (r.took !== true || r.tail !== key.key.slice(-4)) throw Error("Сервер не подтвердил ключ"); }
   catch (e) { connect(key, { rights: exchange.rights }); throw e; }
-  vault.drop(); forgetExchange(); return true;
+  vault.keep(null); vault.data.gone = Date.now(); vault.save(); forgetExchange(); return true;
+}
+/* The owner has said it many times (31.12.2026: "он должен уже давно перейти был на сервер"): he opens the lock with his password, and the exchange goes to the server by itself as soon
+   as no deal stands. Nothing else is asked of him. */
+const going = { say: "", busy: false };
+async function goAway() {
+  if (going.busy || process.env.TROBOT_STAY) return; going.busy = true;
+  try { for (let i = 0; i < 40 && vault.key; i += 1) { const w = worlds.real; if (w?.at && w.balance && !w.error) { if (w.purse.held) { going.say = "Переедет на сервер сам, как только закроется сделка."; await new Promise((ok) => setTimeout(ok, 15000)); i -= 1; continue; } if (w.purse.c.running) w.purse.set({ running: false }); going.say = "Переезжаю на сервер…"; try { await moveExchange(); going.say = ""; return; } catch (e) { going.say = "Переезд не вышел: " + e.message + ". Пробую ещё."; } } await new Promise((ok) => setTimeout(ok, 5000)); } } finally { going.busy = false; }
 }
 async function vaultCommand({ do: what, login, password, key, secret }) {
   if (what === "create") await vault.create(login, password);
-  else if (what === "unlock") { await vault.unlock(login, password); if (vault.key) { const seen = await readExchange().catch((e) => { exchange.error = e.message; }); connect(vault.key, seen); } }
+  else if (what === "unlock") { await vault.unlock(login, password); if (vault.key) { const seen = await readExchange().catch((e) => { exchange.error = e.message; }); connect(vault.key, seen); if (vault.key?.net === "live") goAway(); } }
   else if (what === "lock") { await disconnect(); vault.lock(); forgetExchange(); }
-  else if (what === "key") { if (!vault.open) throw Error("Сначала войди"); const k = Vault.clean({ key, secret }), seen = await readExchange(k); k.net = seen.net; vault.keep(k); connect(k, seen); }
+  else if (what === "key") { if (!vault.open) throw Error("Сначала войди"); const k = Vault.clean({ key, secret }), seen = await readExchange(k); k.net = seen.net; vault.keep(k); delete vault.data.gone; vault.save(); connect(k, seen); if (k.net === "live") goAway(); }
   else if (what === "drop") { if (worlds.real?.purse.held) throw Error("Сначала закрой позиции: СТОП-КРАН в режиме БИРЖА"); await disconnect(); vault.drop(); forgetExchange(); }
   else if (what === "move") await moveExchange(login, password);
   else if (what === "balance") { if (!vault.key) throw Error("Ключа нет"); await readExchange(); }
   else if (what === "forget") { await disconnect(); vault.forget(); forgetExchange(); }
   else throw Error("Неизвестная команда");
 }
-const vaultState = () => ({ ...vault.view(), ...(vault.open ? exchange : {}) });
+const vaultState = () => ({ ...vault.view(), ...(vault.open ? exchange : {}), going: going.say, gone: vault.data?.gone || null });
 
 const token = randomBytes(16).toString("hex"), BINS = 24;
 // A page of the server that ran before this one has an old key and an old face: it sees another mark and loads itself anew.
@@ -134,7 +141,7 @@ function state(place) {
   return { place, config: p.c, coins: p.coins, error: w.error, loading: loading.text, age: place === "offline" ? null : w.at ? Date.now() - w.at : null, net: w.net || null, wealth: w.balance?.equity ?? null, now: place === "offline" ? w.now : null, speed: w.speed, price,
     view: v && { ...v, s: { ...v.s, levels: undefined } }, levels: v?.s.levels || [], depth: v && pic.book ? { b: near(pic.book.b, -1), a: near(pic.book.a, 1) } : null,
     account: { bot: p.equity() - p.box, taken: p.taken, days: place === "offline" && w.trial ? (w.now - w.trial.from) / 864e5 : null, begun: place === "offline" && w.trial ? w.trial.start : null, power: p.c.lever * p.ease, funds: p.c.funds, equity: p.equity(), fees: [...p.engines.values()].reduce((x, y) => x + y.broker.fees, 0), paid: [...p.engines.values()].reduce((x, y) => x + (y.broker.paid || 0), 0), box: p.box, worth: [...p.engines.values()].reduce((x, y) => x + Math.abs(y.broker.qty * y.broker.price), 0) }, odds: ODDS, tape: place === "offline" || w.net === "testnet" ? null : tape.view(symbol),
-    hand: place === "online" && e?.rules ? e.purse : null, position: b?.qty ? { qty: b.qty, avg: b.avg, ...(place === "real" ? { guard: b.stop || null, easing: !!e.easing } : {}) } : null, orders: [...b?.orders || [], ...rest.flatMap((x) => x.broker.orders)], twin: p.twins, handsWant: p.thin ? p.c.iso ? 0 : (p.c.whole ? 5.3 : ENOUGH) * p.active.length / p.c.lever : null, second: other ? { qty: other.broker.qty, avg: other.broker.avg, stop: other.broker.aim?.trail ?? other.broker.aim?.stop ?? null, goal: other.broker.aim?.goal ?? null, near: other.broker.aim?.near ?? null } : null,
+    hand: place === "online" && e?.rules ? e.purse : null, position: b?.qty ? { qty: b.qty, avg: b.avg, ...(place === "real" ? { guard: b.stop || null, easing: !!e.easing } : {}) } : null, orders: [...b?.orders || [], ...rest.flatMap((x) => x === other && place === "real" ? x.broker.orders.map((o) => ({ ...o, beside: true })) : x.broker.orders)], twin: p.twins, handsWant: p.thin ? p.c.iso ? 0 : (p.c.whole ? 5.3 : ENOUGH) * p.active.length / p.c.lever : null, second: other ? { orders: other.broker.orders.filter((o) => o.price).map((o) => ({ role: o.role, side: o.side, price: o.price, qty: o.qty, reduce: !!o.reduce })), easing: !!other.easing, guard: place === "real" ? other.broker.stop || null : null, qty: other.broker.qty, avg: other.broker.avg, stop: other.broker.aim?.trail ?? other.broker.aim?.stop ?? null, goal: other.broker.aim?.goal ?? null, near: other.broker.aim?.near ?? null } : null,
     basket: [...p.engines].map(([s, x]) => ({ symbol: coinOf(s), side: handOn(s) ? 0 : p.twins ? isDown(s) ? -1 : 1 : 0, hand: handOn(s), price: x.view?.price || x.broker.price, qty: x.broker.qty, avg: x.broker.avg, open: x.broker.qty * (x.broker.price - x.broker.avg), auto: x.auto, mode: x.view?.mode, poor: x.view?.poor || null, halted: x.halted || null, leaving: x.leaving || null })),
     fills: past && w.couple ? w.couple.deals.filter((d) => d.kind !== "put" && d.kind !== "pay").slice(-60).map((d) => ({ symbol, time: d.t, side: d.kind === "buy" || d.kind === "in" ? "Buy" : "Sell", price: d.price, qty: d.coins[0], profit: null, role: d.kind })) : [...p.engines].flatMap(([s, x]) => x.broker.fills.slice(-12).map((o) => ({ symbol: coinOf(s), ...o }))).sort((x, y) => y.time - x.time).slice(0, 14),
     flowing: place === "online" && worlds.online.flow ? !!worlds.online.flowOn : null, ...(past ? { couple: w.couple ? { ...w.couple.view(), share: w.couple.share, next: w.next, extra: w.couple.own?.extra?.e || null, put: w.couple.begun ? null : w.put, quote: w.couple.begun ? { t: w.couple.from.t, P: w.couple.from.P, A: w.couple.from.A, today: w.quote?.today } : w.quote } : null, table: w.couple && w.table || null, tries: w.tries.list, stock: [...new Set([PAIR, ...history.coins])], first: w.first() } : {}),
@@ -152,7 +159,7 @@ function command(place, { do: what, patch, side, all, day, speed, sure, funds, p
   // By hand only with play money, until the real exchange has been tried on Demo.
   else if ((what === "hand" || what === "unhand") && place === "online") { const e = what === "unhand" ? [p.engines.get(p.c.symbol), p.engines.get(p.c.symbol + DOWN)].find((x) => x?.broker.orders.some((o) => o.id === id && o.hand)) || p.lead(p.c.symbol) : p.lead(p.c.symbol); if (!e) throw Error("Этой монеты нет у бота: добавь её в корзину"); if (what === "hand") e.hand(side, Number(price), Number(share)); else e.unhand(id); }
   else if (what === "flip") { if (place === "real") throw Error("На бирже переворачивайся сам: робот там этого ещё не делал"); if (w.couple) p.set({ sight: p.c.sight === "polis" ? "atlas" : p.c.sight === "atlas" ? "polis" : w.couple.share > 0.5 ? "atlas" : "polis", ...(p.c.extra ? {} : { extra: 0.3 }) }); else { const e = p.lead(p.c.symbol); if (!e) throw Error("Этой монеты нет у бота"); e.flip(); } }
-  else if (what === "flat") p.flat("Стоп-кран"); else if (what === "out" && (place === "real" || place === "online")) p.softly();
+  else if (what === "flat") p.flat("Стоп-кран"); else if (what === "out" && (place === "real" || place === "online")) p.softly(side === 1 || side === -1 ? side : 0);
   else if (what === "scan" && place === "online") w.scan();
   else if (what === "tape" && place !== "offline") { tape.set(all === true); return; }
   else if (what === "history") fetchHistory([...new Set([...p.active, p.c.symbol])]);

@@ -14,6 +14,8 @@ import { Room } from "./room.mjs";
 import { TOKENS } from "./swap.mjs";
 import { readSafe, writeSafe } from "./disk.mjs";
 import { boxOf, lock, prove, proven, unlock, unpack } from "./move.mjs";
+/** What the Trobot at home signs with its own key when it gives the exchange away: this key of the exchange, this minute. */
+export const giving = (t, key) => "bourse:" + t + ":" + createHmac("sha256", "trobot-bourse").update(String(key)).digest("hex");
 import { addressOf } from "./tx.mjs";
 /* The real Trobot away from the owner's computer (the owner, 30.12.2026: "it is important: we have no light, and everything must work independently", and "one place
    of work, one working wallet, with the money that is already there, and my own way in"). It lives in the free service at Render beside the clock. It is the SAME one:
@@ -91,7 +93,8 @@ export class Cloud {
   /** The key of the exchange comes from the owner's computer, in the box only this service can open, and with the owner's login of here. */
   async bring(p) {
     if (!this.ready || !this.awake) throw Object.assign(Error("Сервер просыпается, подожди две минуты"), { code: 503 }); if (this.memory.lost) throw Error("Здесь уже новая копия, повтори"); if (!this.owner) throw Error("Сначала перенеси на сервер самого Тробота: там твой логин"); let x; try { x = unpack(this.box, p); } catch { throw Error("Посылка не читается"); }
-    if (x.v !== 1 || Math.abs(this.now() - x.t) > 600000) throw Error("Посылка просрочена"); await this.known(x.name, x.password); const v = await this.bourse.take({ key: x.key, secret: x.secret, state: x.state || null }); this.bourse.go(); return { took: true, tail: v.tail, money: v.money };
+    if (x.v !== 1 || Math.abs(this.now() - x.t) > 600000) throw Error("Посылка просрочена"); // The Trobot itself says so by its own key, the one that lives here already (nothing of Phantom in it); or the owner by his login.
+    if (x.mark) { const a = this.room?.robot?.address; if (!a || !proven(a, giving(x.t, x.key), x.mark)) throw Error("Это не тот Тробот"); } else await this.known(x.name, x.password); const v = await this.bourse.take({ key: x.key, secret: x.secret, state: x.state || null }); this.bourse.go(); return { took: true, tail: v.tail, money: v.money };
   }
   /** Is this the owner? One try at a time, and each miss makes the next one later. */
   async known(name, password) {

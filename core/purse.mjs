@@ -31,7 +31,7 @@ export class Purse {
   get active() { return this.watch ? this.caught : this.c.mode === "figure" && !this.strict ? this.gallery : MANY.includes(this.c.mode) ? this.coins : [this.c.symbol]; }
   /* A long and a short at once. Each side has the money of the whole while the purse stands at its highest, so together twice as much is in work, one
      against the other; after losses less and less, down to half each: that is the leverage the autopilot regulates by itself. */
-  get twins() { return !this.strict && this.c.mode === "auto" && this.c.longs && this.c.shorts && this.c.twin && !isPair(this.c.symbol); }
+  get twins() { return this.c.mode === "auto" && this.c.longs && this.c.shorts && this.c.twin && !isPair(this.c.symbol); }
   /* The hands beside the autopilot (the owner, 30.12.2026: "every coin has an air of its own… choose what suits it"): a part of the money lies in wait far under
      the price for a crash, a part waits for a strong buyer. They fall at other times than the trend does, so together they fall less (docs/LAB.md).
      Only while the autopilot plays both ways: UP alone and DOWN alone stay as the owner likes them. */
@@ -49,7 +49,9 @@ export class Purse {
   /** What part of a coin's money this engine has. All that work at once have as much as before: the hands take theirs from the two sides. */
   weight(key) { const hands = this.hands, own = hands.find(([k]) => String(key).endsWith(k)), all = this.twins ? 2 : 1; const here = this.active.length, seen = own ? here + this.scouts.length : here, thinner = !own || seen === here ? 1 : own[0] === ":B" ? Math.min(1, here / 4) : here / seen;   // a strong buyer is rare: a quarter of the purse for each, the room does the rest
     return (own ? own[1] * all * thinner : this.c.whole ? 1 : 1 - hands.reduce((x, [, p]) => x + p, 0)) * this.each; }
-  side(key) { if (handOn(key)) return { mode: handOn(key), longs: true, shorts: true }; return this.twins ? isDown(key) ? { longs: false, shorts: true } : { longs: true, shorts: false } : {}; }
+  side(key) { if (handOn(key)) return { mode: handOn(key), longs: true, shorts: true }; if (!this.twins) return {};
+    // Usually the first engine of a coin is for the way up; when it already holds a short, the second one takes the way up beside it.
+    const coin = coinOf(key), a = this.engines.get(coin)?.broker.qty || 0, b = this.engines.get(coin + DOWN)?.broker.qty || 0, turned = a < 0 || b > 0, down = isDown(key) !== turned; return down ? { longs: false, shorts: true } : { longs: true, shorts: false }; }
   get each() { if (!this.twins) return 1; const now = this.closed, top = Math.max(this.peak, this.c.funds, now); return 0.5 + 0.5 * (this.c.smart ? Math.max(0, Math.min(1, (now / top - SMART.keep) / (1 - SMART.keep))) : 1); }
   /** What the other engines of this coin hold beside the one that is shown. */
   others(symbol, e) { return [symbol, symbol + DOWN, ...Object.keys(HANDS).map((k) => symbol + k)].map((k) => this.engines.get(k)).filter((x) => x && x !== e); }
@@ -108,7 +110,8 @@ export class Purse {
     if (c.funds !== this.c.funds) this.top = this.peak = this.taken = 0;
     this.c = c; this.coins = coins; this.sync();
   }
-  softly() { this.c = { ...this.c, running: false }; for (const e of this.engines.values()) e.softly(); }
+  /** side: only the deal that goes this way, the other one plays on. */
+  softly(side = 0) { if (side) { for (const e of this.engines.values()) if (Math.sign(e.broker.qty) === side) e.softly(true); return; } this.c = { ...this.c, running: false }; for (const e of this.engines.values()) e.softly(); }
   flat(why) { this.c = { ...this.c, running: false }; for (const e of this.engines.values()) e.flat(why); }
   equity() { let x = this.c.funds + this.done; for (const { broker: b } of this.engines.values()) x += b.equity() - b.funds; return x; }
   save() { return { config: this.c, coins: this.coins, done: this.done, box: this.box, top: this.top, peak: this.peak, taken: this.taken, brokers: Object.fromEntries([...this.engines].map(([s, e]) => [s, { ...e.broker.save(), leaving: e.leaving, memo: e.memo() }])) }; }

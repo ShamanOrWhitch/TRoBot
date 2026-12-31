@@ -8,12 +8,12 @@ import { lock, unlock } from "./move.mjs";
 import { deskOf } from "./realdesk.mjs";
 import { Feed, STREAMS } from "./stream.mjs";
 import { Vault } from "./vault.mjs";
-/* 1.37.1. The owner's exchange at the server (the owner, 31.12.2026: "when I have no light, all this must work anyway"; "no Phantom under Bybit: it has its own, and Phantom its
+/* 1.38.0. The owner's exchange at the server (the owner, 31.12.2026: "when I have no light, all this must work anyway"; "no Phantom under Bybit: it has its own, and Phantom its
    own; to lose one must not close the other"). So its lock is its own, made from the secret of the service, and it stands beside the wallet of POLIS/ATLAS and not
    inside it. The key comes from the owner's computer locked, it is never shown again, and one that can withdraw is not taken.
    At home a power cut stops the bot; here the copies of the service come and go by themselves, so what the owner has started goes on, and what stopped stays stopped. */
 export const KEYS = "bourse.json", STATE = "bourse-state.json";
-const PATCH = new Set(["running", "funds", "coins", "symbol", "mode", "longs", "shorts", "rule", "lines", "mine", "goals", "under", "pull", "outof", "into", "dip", "maxLoss", "lever", "tf", "frame", "sense", "smart", "grow", "order", "enter", "along"]);
+const PATCH = new Set(["running", "funds", "coins", "symbol", "mode", "longs", "shorts", "rule", "lines", "lines2", "twin", "mine", "goals", "under", "pull", "outof", "into", "dip", "maxLoss", "lever", "tf", "frame", "sense", "smart", "grow", "order", "enter", "along"]);
 export class Bourse {
   /** keep(): the whole memory is given back to the site now; it throws when the site is silent or another copy has the turn. */
   constructor({ dir, seed, keep, net = globalThis.fetch, now = Date.now, log = () => {}, feed = null }) { Object.assign(this, { dir, keep, net, now, feed, w: null, box: null, key: createHmac("sha256", String(seed)).update("trobot-exchange").digest(), error: null, late: null, said: null, over: false, wrote: 0, desk: deskOf(() => this.w) }); this.log = (x) => { log(x); if (x.event === "fill" || x.event === "flat") this.soon(); }; }
@@ -47,10 +47,10 @@ export class Bourse {
     if (path === "/api/real") return this.w ? { boot: "cloud", ...this.desk.state("real"), vault: { made: true, open: true, login: "", key: { net: this.w.net, tail: this.box.tail }, rights: this.box.rights, balance: this.w.balance } } : { place: "real", closed: true, vault: { made: this.made, open: false, login: "", key: null, error: this.error } };
     if (!this.w) throw Error(this.error || "Ключа биржи на сервере ещё нет"); const tf = Number(path.split("tf=")[1]) || 60; return path.startsWith("/api/chart") ? this.desk.chart("real", this.desk.TF[tf] ? tf : 60) : this.desk.flow("real");
   }
-  async command({ do: what, patch, sure }) {
+  async command({ do: what, patch, sure, side }) {
     const w = this.w; if (!w) throw Error("Ключа биржи здесь нет"); const p = w.purse;
     if (what === "set") { const x = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => PATCH.has(k))); if (x.running === true && !p.c.running) { if (sure !== true) throw Error("Нужно подтверждение"); w.start(); } w.chosen(x); p.set(x); }
-    else if (what === "flat") p.flat("Стоп-кран"); else if (what === "out") p.softly(); else if (what === "drop") { await this.drop(); return { made: false }; } else if (what === "draft") w.draft = patch && typeof patch === "object" ? patch : null; else if (what !== "look") throw Error("Неизвестная команда");
+    else if (what === "flat") p.flat("Стоп-кран"); else if (what === "out") p.softly(side === 1 || side === -1 ? side : 0); else if (what === "drop") { await this.drop(); return { made: false }; } else if (what === "draft") w.draft = patch && typeof patch === "object" ? patch : null; else if (what !== "look") throw Error("Неизвестная команда");
     if (what !== "look" && what !== "draft") { writeSafe(this.path(STATE), JSON.stringify(w.state())); this.said = p.c.running; await this.keep(); } return this.view();
   }
   view() {
