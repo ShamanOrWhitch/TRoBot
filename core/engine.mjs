@@ -135,7 +135,7 @@ export function cleanConfig(old, patch) {
     if (k === "running" || k === "own" || k === "shorts" || k === "longs" || k === "twin" || k === "scouts" || k === "whole" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap" || k === "patient" || k === "nostop" || k === "rule" || k === "along" || k === "wave" || k === "squeeze" || k === "soft" || k === "flip" || k === "bold" || k === "fade" || k === "leap" || k === "double") c[k] = v === true;
     else if (k === "frame") { if ([240, 1440, 10080].includes(Number(v))) c.frame = Number(v); }
     else if (k === "fall") { if ([0, 240, 1440, 10080].includes(Number(v))) c.fall = Number(v); }
-    else if (k === "lines") { const num = (x) => Number(x) > 0 && Number.isFinite(Number(x)) ? Number(x) : null; if (v && typeof v === "object") c.lines = Object.fromEntries(Object.entries(v).filter(([s, l]) => isSymbol(s) && l && (l.up === 1 || l.up === -1)).slice(0, 40).map(([s, l]) => [s, { up: l.up, stop: num(l.stop), goals: (Array.isArray(l.goals) ? l.goals : []).map(num).filter(Boolean).slice(0, 6), ...(Array.isArray(l.adds) && l.adds.map(num).some(Boolean) ? { adds: [...new Set(l.adds.map(num).filter(Boolean))].slice(0, 5) } : {}), t: Number(l.t) || 0, since: num(l.since) }]).filter(([, l]) => l.stop || l.goals.length || l.adds)); }
+    else if (k === "lines") { const num = (x) => Number(x) > 0 && Number.isFinite(Number(x)) ? Number(x) : null; if (v && typeof v === "object") c.lines = Object.fromEntries(Object.entries(v).filter(([s, l]) => isSymbol(s) && l && (l.up === 1 || l.up === -1)).slice(0, 40).map(([s, l]) => [s, { up: l.up, stop: num(l.stop), goals: (Array.isArray(l.goals) ? l.goals : []).map(num).filter(Boolean).slice(0, 6), ...(Array.isArray(l.adds) && l.adds.map(num).some(Boolean) ? { adds: [...new Set(l.adds.map(num).filter(Boolean))].slice(0, 5) } : {}), ...(l.once === true ? { once: true } : {}), t: Number(l.t) || 0, since: num(l.since) }]).filter(([, l]) => l.stop || l.goals.length || l.adds)); }
     else if (k === "mine") { if (v && typeof v === "object") c.mine = Object.fromEntries(Object.entries(v).filter(([s, l]) => isSymbol(s) && Array.isArray(l)).map(([s, l]) => [s, [...new Set(l.map(Number).filter((x) => x > 0 && Number.isFinite(x)))].sort((x, y) => x - y).slice(0, 20)]).filter(([, l]) => l.length).slice(0, 40)); }
     else if (WORDS[k]) { if (WORDS[k].includes(v)) c[k] = v; }
     else if (k === "tf") { if ([15, 60, 240].includes(Number(v))) c.tf = Number(v); }
@@ -214,6 +214,11 @@ export function counted(list, avg, up, a, room = 1.5) { const on = list.filter((
    stick to them"). They belong to one deal: the one that stands, or the next one; when it is over they are gone, for the prices are other. */
 /* The steps of the entry, set by the owner's own hand (31.12.2026: "сразу взять, потом потихоньку ступеньками, лимиточками"): the first part is taken at once, each of the
    others waits at its price with a limit order. Only for a deal that has not begun, only between the entry and the stop; the nearest first. */
+/* A deal the owner has named himself (once): it is entered at once whatever the days say, and when it is over no other is opened in its place.
+   null - there is no such deal; 0 - it is over or its stop is on the wrong side; 1 or -1 - go in. */
+export function saidOf(c, symbol, price, b) {
+  const l = c.rule && c.lines?.[symbol]; if (!l?.once) return null; if (b?.qty || l.since || (b?.fills?.findLast?.((f) => f.profit !== null)?.time || 0) > l.t || !l.stop || (price - l.stop) * l.up <= 0) return 0; return l.up;
+}
 export function ladderOf(c, symbol, up, price, b) {
   const l = c.lines?.[symbol]; if (!l?.adds?.length || l.up !== up || l.since || b?.qty || (b?.fills?.findLast?.((f) => f.profit !== null)?.time || 0) > l.t) return null;
   const a = l.adds.filter((p) => (price - p) * up > 0 && (!l.stop || (p - l.stop) * up > 0)).sort((x, y) => (y - x) * up); return a.length ? a : null;
@@ -283,13 +288,13 @@ export function plan(c, mode, s, pos, m) {
   // The autopilot goes in and out with one order, its money measured by the coin.
   if (c.mode === "auto" && !held) {
     // The second bottom is taken at once, wherever the average is; the same one is never taken twice.
-    const early = c.rule && c.enter === "bottom", two = early && c.longs ? [s.two?.up, 1] : [null, 0], other = early && c.shorts ? [s.two?.down, -1] : [null, 0], sign = [two, other].find(([x, k]) => x && x.t !== pos.took && (!c.along || mode === (k > 0 ? "up" : "down"))), side = early ? sign?.[1] || 0 : mode === "up" ? (c.longs ? 1 : 0) : mode === "down" && c.shorts ? -1 : 0; let qty = side && qtyFor(Math.min(c.funds * c.share * (side < 0 && c.rule ? careful(c, s, m.price) : 1), m.room ?? Infinity), m.price);
+    const early = c.rule && c.enter === "bottom", two = early && c.longs ? [s.two?.up, 1] : [null, 0], other = early && c.shorts ? [s.two?.down, -1] : [null, 0], sign = [two, other].find(([x, k]) => x && x.t !== pos.took && (!c.along || mode === (k > 0 ? "up" : "down"))), said = saidOf(c, c.symbol, m.price, pos), side = said !== null ? said : early ? sign?.[1] || 0 : mode === "up" ? (c.longs ? 1 : 0) : mode === "down" && c.shorts ? -1 : 0; let qty = side && qtyFor(Math.min(said ? c.funds : c.funds * c.share * (side < 0 && c.rule ? careful(c, s, m.price) : 1), m.room ?? Infinity), m.price);
     // What the ladder will be, and what its stop may cost.
-    if (side && c.rule && c.bear && c.lever > 1) { const own = handOf(c, c.symbol, side, m.price, m.price, pos), st = wayOut({ ...c, hand: own }, s, m.price, side, s.reach || s.atr).stop, rungs = ladderOf(c, c.symbol, side, m.price, pos), n = Math.round(c.into), all = [m.price, ...(rungs || (st && n > 1 ? steps(m.price, st, n).slice(0, -1) : []))]; qty = Math.min(qty, qtyFor(bearable(c, st, all), m.price)); }
+    if (side && c.rule && (said || c.bear && c.lever > 1)) { const own = handOf(c, c.symbol, side, m.price, m.price, pos), st = wayOut({ ...c, hand: own }, s, m.price, side, s.reach || s.atr).stop, rungs = ladderOf(c, c.symbol, side, m.price, pos), n = Math.round(c.into), all = [m.price, ...(rungs || (st && n > 1 ? steps(m.price, st, n).slice(0, -1) : []))]; qty = Math.min(qty, qtyFor(bearable(c, st, all), m.price)); }
     // After losses the careful part falls under what the exchange takes. Then it is the smallest order, not a silent wait.
     if (side && qty * m.price < m.minWorth) { qty = roundTo(m.minWorth / m.price, m.qtyStep, Math.ceil); if (qty * m.price > Math.min(c.funds, m.room ?? Infinity)) qty = 0; }
     const stair = side && c.rule ? ladderOf(c, c.symbol, side, m.price, pos) : null, parts = side && c.rule ? cut(stair ? stair.length + 1 : c.into, qty, m, m.price) : 1, plan = qty; if (parts > 1) qty = qtyFor(qty * m.price / parts, m.price);
-    const wait = c.soft && !early && m.entry > 0 && (m.waited || 0) < 3; return side && qty * m.price >= m.minWorth ? [{ role: side > 0 ? "A+" : "A-", side: side > 0 ? "Buy" : "Sell", type: wait ? "limit" : "market", price: wait ? roundTo(m.entry - side * s.atr * 0.1, m.tick, side > 0 ? Math.floor : Math.ceil) : m.price, qty, tag: "auto", ...(early || parts > 1 ? { aim: { ...(early ? { t: sign[0].t, base: sign[0].base } : {}), ...(parts > 1 ? { plan, parts, ...(stair ? { adds: stair.slice(0, parts - 1) } : {}) } : {}) } } : {}) }] : [];
+    const wait = c.soft && !early && !said && m.entry > 0 && (m.waited || 0) < 3; return side && qty * m.price >= m.minWorth ? [{ role: side > 0 ? "A+" : "A-", side: side > 0 ? "Buy" : "Sell", type: wait ? "limit" : "market", price: wait ? roundTo(m.entry - side * s.atr * 0.1, m.tick, side > 0 ? Math.floor : Math.ceil) : m.price, qty, tag: "auto", ...(early || parts > 1 ? { aim: { ...(early ? { t: sign[0].t, base: sign[0].base } : {}), ...(parts > 1 ? { plan, parts, ...(stair ? { adds: stair.slice(0, parts - 1) } : {}) } : {}) } } : {}) }] : [];
   }
   if (mode === "hold" && !held) { const qty = qtyFor(c.funds * 0.99, m.price); return qty * m.price >= m.minWorth ? [{ role: "H+", side: "Buy", type: "market", price: m.price, qty, tag: "hold" }] : []; }
   // The grid: without leverage and without a stop, it only changes one for the other. The owner of a level is the broker.
@@ -538,9 +543,10 @@ export class Engine {
     const ease = iso || spot ? 1 : this.ease?.() ?? 1, lever = spot ? 1 : c.lever * ease, work = { ...c, ...(strict ? { nostop: false, bear: true } : {}), ...(spot ? { shorts: false } : {}), funds: iso ? Math.min(c.stake, Math.max(0, b.funds + b.cash)) * lever : c.funds * lever, lever, risk: iso ? 1 : c.risk * ease, share: this.auto?.share };
     let want = plan(work, mode, s, b, m).filter((w) => !(this.quiet.get(w.role) > now));
     if (c.nostop && !strict && !c.rule) want = want.filter((w) => w.role !== "SL");
-    if (this.peak && !b.qty && c.mode === "auto") want = want.filter((w) => w.reduce);
+    const told = c.mode === "auto" && !!saidOf(c, c.symbol, price, b);
+    if (this.peak && !b.qty && c.mode === "auto" && !told) want = want.filter((w) => w.reduce);
     if (spot || iso) want = want.filter((w) => w.role !== "SL" && (iso || w.side === "Buy" || w.reduce));
-    if (this.rest !== undefined && this.rest === stamp) want = want.filter((w) => w.reduce);
+    if (this.rest !== undefined && this.rest === stamp && !told) want = want.filter((w) => w.reduce);
     // The switch has gone to other coins: this position is kept to its end, closed at its price, or closed at once.
     if (this.leaving) {
       want = want.filter((w) => w.reduce); const up = Math.sign(b.qty), base = { side: up > 0 ? "Sell" : "Buy", qty: Math.abs(b.qty), reduce: true };

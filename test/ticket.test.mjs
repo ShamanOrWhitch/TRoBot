@@ -7,5 +7,5 @@ test("a deal is understood from the owner's own words", () => {
 });
 test("what is missing or stands on the wrong side is said and not made up", () => {
   const a = read("шорт рипл", 0.76); assert.deepEqual(a.miss, ["стоп", "цели"]); assert.equal(a.stop, null); const b = read("лонг стоп 0,80 цель 0,70 ступеньки 0,79", 0.76); assert.equal(b.bad.length, 3); assert.deepEqual(b.goals, []); assert.deepEqual(read("стоп 0,8 цель 0,7", 0.76).miss, ["шорт или лонг"]); assert.deepEqual(read("шорт и лонг стоп 0,8", 0.76).side, 0);
-  const p = T.patch(read("шорт стоп 0,8 цели 0,7 0,72 ступеньки 0,77 плечо 5", 0.76), "XRPUSDT", 7); assert.deepEqual(JSON.parse(JSON.stringify(p.lines)), { XRPUSDT: { up: -1, stop: 0.8, goals: [0.72, 0.7], adds: [0.77], t: 7, since: null } }); assert.equal(p.outof, 2); assert.equal(p.maxLoss, undefined, "the limit of loss stays his own");
+  const p = T.patch(read("шорт стоп 0,8 цели 0,7 0,72 ступеньки 0,77 плечо 5", 0.76), "XRPUSDT", 7); assert.deepEqual(JSON.parse(JSON.stringify(p.lines)), { XRPUSDT: { up: -1, stop: 0.8, goals: [0.72, 0.7], adds: [0.77], once: true, t: 7, since: null } }); assert.equal(p.outof, 2); assert.equal(p.maxLoss, undefined, "the limit of loss stays his own");
 });
