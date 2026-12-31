@@ -39,7 +39,7 @@ class GuestHistory {
   start(s) { const a = this.kept.get(s)?.[0]?.t; return a ? a + 45 * 864e5 : 0; }
   info(s) { return this.facts.get(s) || { funding: [], rules: null }; }
   async open(s) {
-    if (this.kept.has(s)) return; await this.look(s); const r = await fetch(new URL(`history/${s}.bin?v=2`, base)); if (!r.ok) throw Error("история не открылась"); const got = await r.arrayBuffer(); if (!isPair(s)) { this.facts.set(s, await (await fetch(new URL(`history/${s}.json?v=2`, base))).json()); this.kept.set(s, await unpack(got)); return; } const b = got, [t0, n] = new Float64Array(b.slice(0, 16)), x = new Float32Array(b.slice(16)), pair = isPair(s), out = new Array(n);
+    if (this.kept.has(s)) return; await this.look(s); const r = await fetch(new URL(`history/${s}.bin?v=2`, base)); if (!r.ok) throw Error("история не открылась"); const got = await r.arrayBuffer(); if (!isPair(s)) { this.facts.set(s, await (await fetch(new URL(`history/${s}.json?v=2`, base))).json()); const l = await unpack(got), end = l.at(-1)?.t ?? 0, more = (await Promise.resolve(window.trobotTail?.get(s)).catch(() => null) || []).filter((k) => k.t > end); this.kept.set(s, more[0]?.t === end + BASE ? [...l, ...more] : l); return; } const b = got, [t0, n] = new Float64Array(b.slice(0, 16)), x = new Float32Array(b.slice(16)), pair = isPair(s), out = new Array(n);
     for (let i = 0, j = 0; i < n; i += 1) { const t = t0 + x[j++] * BASE; out[i] = { t, o: x[j], h: x[j + 1], l: x[j + 2], c: x[j + 3], v: x[j + 4] }; j += 5; }
     this.facts.set(s, pair ? { funding: [], rules: RULES } : await (await fetch(new URL(`history/${s}.json?v=2`, base))).json()); this.kept.set(s, out);
   }
@@ -47,8 +47,12 @@ class GuestHistory {
     if (PACKED[s]) await this.open(s); if (isPair(s)) { const all = await pairCandles(this.candles(s), Date.now()).catch(() => []); if (all.length) this.kept.set(s, all); return; }
     const old = this.candles(s), end = Math.floor(Date.now() / BASE) * BASE, from = old.length ? old.at(-1).t + BASE : end - YEARS, jobs = [], got = []; for (let t = from; t < end; t += 1000 * BASE) jobs.push(t);
     // Without the net the years that came with the page are enough: only a coin that did not come needs the exchange.
-    try { await Promise.all([0, 1, 2, 3].map(async () => { for (let t; (t = jobs.shift()) !== undefined;) got.push(...await api.klines(s, "15", t, Math.min(end, t + 1000 * BASE) - 1)); })); } catch (e) { if (!old.length) throw e; return; }
-    this.kept.set(s, [...old, ...got].sort((a, b) => a.t - b.t).filter((k, i, l) => k.t < end && (!i || k.t !== l[i - 1].t))); this.facts.set(s, { rules: this.info(s).rules || await api.rules(s), funding: this.info(s).funding });
+    // On a bad line the last days are not waited for: the game goes on with what there is, and they are put to it when they come (the owner's phone, 31.12.2026: "нет истории, она не обновляется").
+    const job = (async () => { await Promise.all([0, 1, 2, 3].map(async () => { for (let t; (t = jobs.shift()) !== undefined;) got.push(...await api.klines(s, "15", t, Math.min(end, t + 1000 * BASE) - 1)); })); this.join(s, old, got, end); if (late) this.late?.(s); this.facts.set(s, { rules: this.info(s).rules || await api.rules(s), funding: this.info(s).funding }); })(); let late = false;
+    if (!old.length) return job; await Promise.race([job.catch(() => {}), new Promise((ok) => setTimeout(ok, window.TROBOT_APP ? 5000 : 30000))]); late = true;
+  }
+  join(s, old, got, end) {
+    this.kept.set(s, [...old, ...got].sort((a, b) => a.t - b.t).filter((k, i, l) => k.t < end && (!i || k.t !== l[i - 1].t))); if (got.length) Promise.resolve(window.trobotTail?.put(s, this.kept.get(s).slice(-Math.min(9000, got.length + 3000)))).catch(() => {});
   }
 }
 const history = new GuestHistory(), worlds = {}, last = {}, keeper = (n) => (now) => { if (!now && Date.now() - (last[n] || 0) < 4000) return; last[n] = Date.now(); remember(n, worlds[n].state()); }, FIRST = { config: { symbol: "XRPUSDT", funds: 100, whole: true, knives: 0.5, buyers: 0.5, shapes: 0.5, soft: true, rule: true, frame: 1440 }, coins: BASKET }, save = { online: keeper("online"), offline: keeper("offline") }, quiet = () => {};
@@ -63,6 +67,7 @@ worlds.online = new Online(api, memory("online") || FIRST, quiet, save.online); 
 worlds.offline = new Offline(history, memory("offline") || FIRST, quiet, save.offline, { list: memory("tries") || [], save() { remember("tries", this.list); } });
 const vault = { view: () => ({ made: false, open: false }) }, tape = { view: () => null, set() { throw Error("Запись айсбергов ведёт только Тробот на своём компьютере"); } }, cells = null, dir = "", join = (...a) => a.join("/"), mkdirSync = quiet, writeSafe = quiet;
 /*=SERVER=*/
+history.late = (s) => worlds.offline.forget(s);
 // First the coin that is looked at, then the rest of the basket. Whoever chooses another one meanwhile waits a moment and is not refused.
 let opened = null, turn = Promise.resolve(); const off = worlds.offline, bring = (list) => turn = turn.then(async () => { const need = [...new Set(list)].filter((s) => !history.has(s)); if (need.length) { off.error = null; await fetchHistory(need); } if (!off.couple) off.now = Math.max(off.now, ...off.seen.map((s) => off.first(s))); off.settle(); });
 // One coin at once, beside the queue.
@@ -84,4 +89,10 @@ window.fetch = async (url, options) => {
 };
 // For the cabinet: the robot of the site is shown on this desk, and told what has been pressed (site/cabinet.js).
 window.trobotLive = { get: () => JSON.stringify(worlds.online.state()), adopt: (x) => { worlds.online.adopt(x); if (x.flow) worlds.online.flow.adopt(x.flow); else worlds.online.flow.watch = true; if (x.flowOn !== undefined) worlds.online.flowOn = x.flowOn === true; save.online(true); }, press: (o) => { command("online", o); worlds.online.pressed(o); }, get running() { return world("online").purse.c.running; }, get lived() { return worlds.online.flowOn ? worlds.online.flow.now : worlds.online.lived; }, changed: null };
+/* In the phone the desk of the live prices works only while it is looked at. Until 31.12.2026 it asked the exchange all the time, on whatever page: four megabytes in twelve seconds; the owner's phone
+   grew hot in his hands, and on a bad line nothing was left for the history. What it has missed meanwhile it lives through by the candles when it is opened again. */
+if (window.TROBOT_APP) {
+  const seen = () => { try { return !document.hidden && localStorage.getItem("trobot-place") === "online"; } catch { return false; } }, rest = (ms) => new Promise((ok) => setTimeout(ok, ms)), w = worlds.online, round = w.guarded.bind(w), fresh = w.flow.fresh.bind(w.flow); let slept = true;
+  w.guarded = async () => { if (!seen()) { if (!slept) { slept = true; w.feed?.stop(); } return rest(1500); } if (slept) { slept = false; if (w.at) w.seen = w.at; } await round(); await rest(navigator.connection?.type === "cellular" ? 60000 : 15000); }; w.feed = null; w.flow.fresh = async () => { while (!seen()) await rest(3000); return fresh(); };
+}
 worlds.online.run(); worlds.online.flow.run(); worlds.offline.run(); addEventListener("pagehide", () => { for (const n of ["online", "offline"]) save[n](true); });
