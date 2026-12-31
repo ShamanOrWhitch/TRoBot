@@ -107,7 +107,7 @@ async function moveExchange(name, password) {
   const key = { ...vault.key }; await disconnect(); const state = { ...w.state() };
   try { const t = Date.now(), who = name && password ? { name, password } : { mark: prove(await own.seed(), giving(t, key.key)) }, r = await speak("/bourse", pack(hello.box, { v: 1, t, ...who, key: key.key, secret: key.secret, state })); if (r.took !== true || r.tail !== key.key.slice(-4)) throw Error("Сервер не подтвердил ключ"); }
   catch (e) { connect(key, { rights: exchange.rights }); throw e; }
-  vault.keep(null); vault.data.gone = Date.now(); vault.save(); forgetExchange(); return true;
+  vault.keep(null); vault.data.gone = Date.now(); vault.save(); forgetExchange(); settle(vault.data.gone); return true;
 }
 /* The owner has said it many times (31.12.2026: "он должен уже давно перейти был на сервер"): he opens the lock with his password, and the exchange goes to the server by itself as soon
    as no deal stands. Nothing else is asked of him. */
@@ -119,15 +119,21 @@ async function goAway() {
 const opened = async () => { if (!vault.key) return; const seen = await readExchange().catch((e) => { exchange.error = e.message; }); connect(vault.key, seen); if (vault.key?.net === "live") goAway(); };
 const remember = async (keep) => { if (keep === true) await vault.remember(seal).catch((e) => console.error("вход не запомнен:", e.message)); else vault.strange(); };
 /* After a start: who asked to be remembered is let in without the password. And when the exchange lives at the server already, the page must not ask for a login that is of no use. */
+/* One place (the owner, 31.12.2026: "у нас программа запущена сразу в двух местах, что противоречит правилу"). When both the Trobot and the exchange live at the server, this computer runs
+   nothing at all: no bots, no streams; its page leads to the site. What was here stays on the disk, and /?here opens the old page, for him who puts a key here again. */
+const SITE = "https://walkingyog.com/trobot/#real", awayFile = join(dir, "served.json");
+const robotsMoved = () => { let n = 0, all = true; people.each((r) => { if (r?.robot?.address) { n += 1; if (!r.robot.moved) all = false; } }); return n > 0 && all; };
+const served = () => !!readSafe(awayFile)?.at && robotsMoved() && !vault.key;
+const settle = (at) => { going.at = at; if (robotsMoved()) writeSafe(awayFile, JSON.stringify({ at })); };
 async function wakeVault() {
   try { if (await vault.recall(unseal)) await opened(); } catch (e) { console.error("запомненный вход не открылся:", e.message); }
-  let mine = false; people.each((r) => { if (r?.robot?.moved) mine = true; }); const look = async () => { if (vault.key || going.at) return; try { const b = (await (await fetch(CLOUD + "/trobot-watch", { signal: AbortSignal.timeout(20000) })).json()).robot?.bourse; if (b?.made) { going.at = Date.parse(b.at) || Date.now(); return; } } catch { /* asked again */ } setTimeout(look, 60000).unref(); }; if (mine) look();
+  if (vault.data?.gone && !vault.key) settle(vault.data.gone); going.at ||= readSafe(awayFile)?.at || null; const mine = robotsMoved(), look = async () => { if (vault.key || going.at) return; try { const b = (await (await fetch(CLOUD + "/trobot-watch", { signal: AbortSignal.timeout(20000) })).json()).robot?.bourse; if (b?.made) { settle(Date.parse(b.at) || Date.now()); return; } } catch { /* asked again */ } setTimeout(look, 60000).unref(); }; if (mine) await look();
 }
 async function vaultCommand({ do: what, login, password, key, secret, keep }) {
   if (what === "create") { await vault.create(login, password); await remember(keep); }
   else if (what === "unlock") { await vault.unlock(login, password); await remember(keep); await opened(); }
   else if (what === "lock") { await disconnect(); vault.strange(); vault.lock(); forgetExchange(); }
-  else if (what === "key") { if (!vault.open) throw Error("Сначала войди"); const k = Vault.clean({ key, secret }), seen = await readExchange(k); k.net = seen.net; vault.keep(k); delete vault.data.gone; going.at = null; vault.save(); connect(k, seen); if (k.net === "live") goAway(); }
+  else if (what === "key") { if (!vault.open) throw Error("Сначала войди"); const k = Vault.clean({ key, secret }), seen = await readExchange(k); k.net = seen.net; vault.keep(k); delete vault.data.gone; going.at = null; writeSafe(awayFile, "{}"); vault.save(); connect(k, seen); if (k.net === "live") goAway(); }
   else if (what === "drop") { if (worlds.real?.purse.held) throw Error("Сначала закрой позиции: СТОП-КРАН в режиме БИРЖА"); await disconnect(); vault.drop(); forgetExchange(); }
   else if (what === "move") await moveExchange(login, password);
   else if (what === "balance") { if (!vault.key) throw Error("Ключа нет"); await readExchange(); }
@@ -245,6 +251,7 @@ const server = createServer((q, r) => {
   // Only this computer, and only this page: a foreign site in the same browser can neither read nor press.
   if (![`127.0.0.1:${port}`, `localhost:${port}`].includes(q.headers.host)) return send(403, "{}");
   if (q.url === "/site") return site(q, r);
+  if (q.method === "GET" && q.url === "/" && served()) { r.writeHead(302, { location: SITE, "cache-control": "no-store" }); return r.end(); } if (q.url === "/?here") q.url = "/";
   if (q.method === "GET" && files[q.url]) return send(200, files[q.url][2], files[q.url][1]);
   const place = q.url.split(/[/?]/)[2], look = /^\/api\/(chart|flow)-(online|offline|real)(?:\?tf=(\d+))?$/.exec(q.url);
   if (q.method === "GET" && look) { const tf = TF[look[3]] ? Number(look[3]) : 60; (worlds[look[2]] ? look[1] === "chart" ? chart(look[2], tf) : flow(look[2]) : Promise.reject(Error("Нет входа"))).then((x) => send(200, JSON.stringify(x)), (e) => send(400, JSON.stringify({ error: e.message }))); return; }
@@ -265,4 +272,4 @@ const server = createServer((q, r) => {
   send(404, "{}");
 });
 server.on("error", (e) => { console.error(e.code === "EADDRINUSE" ? "TroBot уже запущен: http://127.0.0.1:" + port : e.message); process.exit(1); });
-server.listen(port, "127.0.0.1", () => { console.log("TroBot: http://127.0.0.1:" + port + "  (ОНЛАЙН и ОФЛАЙН на учебные деньги, БИРЖА после входа)"); wakeVault(); worlds.online.run(); worlds.online.flow.run(); worlds.offline.run(); lookRate().then(() => people.each((r) => r.run())); setInterval(lookRate, 60000); lookSolar(); setInterval(lookSolar, 36e5); setInterval(() => history.update(PAIR).then(() => people.each((r) => r.cabinet.forget())).catch(() => {}), 4 * 36e5); collector.remember().catch(() => {}).then(() => collector.look()).then(lookLevels); setInterval(() => collector.look(), 120000); setInterval(lookLevels, 1800000); worlds.online.scan(); setInterval(() => worlds.online.scan(), 600000); });
+server.listen(port, "127.0.0.1", () => { console.log("TroBot: http://127.0.0.1:" + port + "  (ОНЛАЙН и ОФЛАЙН на учебные деньги, БИРЖА после входа)"); wakeVault().catch(() => {}).then(() => { if (served()) { console.log("Всё живёт на сервере: " + SITE + ". Здесь ничего не запущено."); return; } worlds.online.run(); worlds.online.flow.run(); worlds.offline.run(); lookRate().then(() => people.each((r) => r.run())); setInterval(lookRate, 60000); lookSolar(); setInterval(lookSolar, 36e5); setInterval(() => history.update(PAIR).then(() => people.each((r) => r.cabinet.forget())).catch(() => {}), 4 * 36e5); collector.remember().catch(() => {}).then(() => collector.look()).then(lookLevels); setInterval(() => collector.look(), 120000); setInterval(lookLevels, 1800000); worlds.online.scan(); setInterval(() => worlds.online.scan(), 600000); }); });
