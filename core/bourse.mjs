@@ -30,7 +30,7 @@ export class Bourse {
     const w = this.w; if (!w || this.over) { if (sure && this.over) throw Error("Тробот уже работает в новой копии"); return; } const on = w.purse.c.running, turned = on !== this.said; if (!sure && !turned && this.now() - this.wrote < 10000) return;
     writeSafe(this.path(STATE), JSON.stringify(w.state())); this.wrote = this.now(); this.said = on; if (sure) { const p = Promise.resolve(this.keep()); p.catch((e) => { this.error = e.message; }); return p; } if (turned) this.soon();   // who does not wait for the answer must not bring the whole service down by it
   }
-  soon() { if (this.late || this.over) return; this.late = setTimeout(() => { this.late = null; if (this.w && !this.over) { writeSafe(this.path(STATE), JSON.stringify(this.w.state())); Promise.resolve(this.keep()).catch((e) => { this.error = e.message; this.soon(); }); } }, 3000); this.late.unref?.(); }
+  soon() { if (this.late || this.over) return; this.late = setTimeout(() => { this.late = null; if (this.w && !this.over) { try { writeSafe(this.path(STATE), JSON.stringify(this.w.state())); } catch (e) { this.error = e.message; return; } Promise.resolve(this.keep()).catch((e) => { this.error = e.message; this.soon(); }); } }, 3000); this.late.unref?.(); }
   async go() { const w = this.w; if (!w || w.going || this.over) return; w.going = true; await w.account.clock().catch(() => {}); if (this.goes) { this.goes = false; w.purse.set({ running: true }); } w.run(); }
   /** Another copy of the service has the turn: this one sends nothing any more and leaves all as it stands. */
   quiet() { this.over = true; clearTimeout(this.late); if (this.w) { this.w.over = true; this.w.turn = (this.w.turn || 0) + 1; this.w.feed?.stop?.(); } }
