@@ -7,7 +7,7 @@ export function deskText() {
   const s = text("server.mjs"), cut = (a, b) => { const i = s.indexOf(a), j = s.indexOf(b, i); if (i < 0 || j < 0) throw Error("server.mjs: нет места «" + a + "»"); return s.slice(i, j); };
   return `// Made by tools/desk.mjs out of server.mjs. Do not write here: change server.mjs and run node tools/desk.mjs.
 import { gather, BASE } from "./history.mjs"; import { prepare } from "./replay.mjs";
-import { SCALE, TRADED, cleanConfig, ladderOf, compass, counted, framed, handOf, levelsOf, partsOf, piece, sided, steps, wayOut } from "./engine.mjs"; import { atr, greater, marks } from "./indicators.mjs";
+import { SCALE, TRADED, cleanConfig, ladderOf, compass, counted, framed, handOf, levelsOf, partsOf, piece, sided, steps, tripsOf, wayOut } from "./engine.mjs"; import { atr, greater, marks } from "./indicators.mjs";
 import { nameOf, read } from "./figures.mjs"; import { ENOUGH, coinOf, handOn } from "./hands.mjs"; import { PAIR, drawn, isDown, isPair } from "./pair.mjs";
 export function deskOf(real) {
 const DAY = 864e5, BINS = 24, ODDS = null, loading = { text: null }, history = { info: () => null, has: () => true, coins: [], years: () => [] }, tape = { view: () => null }, vault = { view: () => ({ made: true, open: true }) }, trackOf = () => [];

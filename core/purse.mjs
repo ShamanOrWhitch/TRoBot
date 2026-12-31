@@ -28,7 +28,7 @@ export class Purse {
   get watch() { return this.c.mode === "trap" || this.c.mode === "three"; }
   // Figures are rare: on five coins one in a month. They hold no orders while they wait, so all the known coins may be looked at.
   get gallery() { return [...new Set([...this.coins, ...SCOUTS.slice(0, FAMOUS)])].filter((s) => !this.knows || this.knows(s)); }
-  get active() { return this.watch ? this.caught : this.c.mode === "figure" && !this.strict ? this.gallery : MANY.includes(this.c.mode) ? this.coins : [this.c.symbol]; }
+  get active() { return this.watch ? this.caught : this.c.mode === "figure" ? this.gallery : MANY.includes(this.c.mode) ? this.coins : [this.c.symbol]; }
   /* A long and a short at once. Each side has the money of the whole while the purse stands at its highest, so together twice as much is in work, one
      against the other; after losses less and less, down to half each: that is the leverage the autopilot regulates by itself. */
   get twins() { return this.c.mode === "auto" && this.c.longs && this.c.shorts && this.c.twin && !isPair(this.c.symbol); }

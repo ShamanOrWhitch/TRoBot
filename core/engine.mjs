@@ -455,7 +455,8 @@ export class Engine {
   // The owner's four levers: the nearest order or all of them, on the buying or on the selling side.
   // What was taken off by hand stays off for a minute.
   lever(side, all) {
-    const mine = this.broker.orders.filter((o) => o.side === side).sort((a, b) => side === "Buy" ? b.price - a.price : a.price - b.price);
+    const mine = this.broker.orders.filter((o) => o.side === side && !(this.strict?.() && o.role === "SL"))   // with real money no lever takes the stop off
+      .sort((a, b) => side === "Buy" ? b.price - a.price : a.price - b.price);
     const gone = all ? mine : mine.slice(0, 1);
     for (const o of gone) this.quiet.set(o.role, (this.now || 0) + 60000);
     return this.pull("рычаг", (o) => gone.includes(o));
@@ -588,4 +589,16 @@ export class Engine {
     const lastFine = fine?.at(-1), buyer = lastFine && now - lastFine.t < 18e5 ? buyerAt(fine, fine.length - 1) : null;
     this.decide({ ...s, candles, buyer, three: this.c.mode === "three" && lastFine && now - lastFine.t < 18e5 ? threeAt(fine, fine.length - 1, way) : null }, way, price, all, { b: this.wallWatch.proven(all.b), a: this.wallWatch.proven(all.a) }, rules, now, 5000, stamp);
   }
+}
+
+/** The deals that are over, told as an exchange tells them (the owner, 31.12.2026: "в конце закрывается, и там пишут результаты, плюсы или минусы, где зашёл, где вышел"): made of the fills, so
+    every way of play has them. profit is what is left after the fees. A deal whose beginning is remembered no more is not told at all rather than told wrong. */
+export function tripsOf(fills) {
+  const out = []; let d = null;
+  for (const f of fills) {
+    if (f.profit === null) { const up = f.side === "Buy" ? 1 : -1; if (!d || d.up !== up) d = { up, t: f.time, q: 0, v: 0, oq: 0, ov: 0, profit: 0, fees: 0, parts: 0 }; d.q += f.qty; d.v += f.qty * f.price; d.fees += f.fee; continue; }
+    if (!d) continue; d.oq += f.qty; d.ov += f.qty * f.price; d.profit += f.profit; d.fees += f.fee; d.parts += 1; if (d.oq < d.q * (1 - 1e-6)) continue;
+    if (d.oq < d.q * 1.001) out.push({ up: d.up, t: d.t, end: f.time, qty: d.q, worth: d.v, from: d.v / d.q, to: d.ov / d.oq, profit: d.profit - d.fees, fees: d.fees, parts: d.parts, role: f.role }); d = null;
+  }
+  return out;
 }
