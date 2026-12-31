@@ -418,7 +418,7 @@ export class Engine {
   deals = []; open = null;
   reset() { this.deals = []; this.open = null; this.wallWatch = new WallWatch(); this.ice = new IcebergWatch(); this.view = null; this.seen = 0; this.quiet = new Map(); this.trace = []; this.auto = null; this.sky = null; this.rest = undefined; this.lastFill = this.broker.fills.at(-1); }
   configure(patch) {
-    const old = this.c, c = cleanConfig(old, patch);
+    const old = this.c, c = cleanConfig(old, patch); if (c.running && !old.running) this.easing = false;
     if (c.symbol !== old.symbol && this.broker.qty) throw Error("Сначала закрой позицию по " + old.symbol);
     if (c.funds !== old.funds && this.broker.qty) throw Error("Сумму можно менять, когда позиции нет");
     this.c = c;
@@ -467,9 +467,13 @@ export class Engine {
   }
   unhand(id) { return this.pull("снят рукой", (o) => o.hand && o.id === id); }
   /* What the engine itself remembers beside its money: a robot that is woken every quarter of an hour goes on from the same place. */
-  memo() { return { deals: this.deals.slice(-40), open: this.open, peak: this.peak || null, sky: this.sky?.mode || null, rest: this.rest ?? null, entry: this.entry || null, trace: this.trace, halted: this.halted || null }; }
-  recall(x) { if (!x || typeof x !== "object") return; if (Array.isArray(x.deals)) this.deals = x.deals.slice(-40); this.open = x.open || null; this.peak = x.peak || null; if (x.sky) this.sky = { mode: x.sky }; if (x.rest !== null) this.rest = x.rest; this.entry = x.entry || null; if (Array.isArray(x.trace)) this.trace = x.trace.slice(-5); if (x.halted) this.halted = x.halted; }
+  memo() { return { deals: this.deals.slice(-40), open: this.open, peak: this.peak || null, sky: this.sky?.mode || null, rest: this.rest ?? null, entry: this.entry || null, trace: this.trace, halted: this.halted || null, ...(this.easing ? { easing: true } : {}) }; }
+  recall(x) { if (!x || typeof x !== "object") return; if (Array.isArray(x.deals)) this.deals = x.deals.slice(-40); this.open = x.open || null; this.peak = x.peak || null; if (x.sky) this.sky = { mode: x.sky }; if (x.rest !== null) this.rest = x.rest; this.entry = x.entry || null; if (Array.isArray(x.trace)) this.trace = x.trace.slice(-5); if (x.halted) this.halted = x.halted; if (x.easing) this.easing = true; }
+  /* Out by a limit order (the owner, 31.12.2026: "чтобы она закрывалась лимиткой, а не рынком"): it stands at our own side of the book and goes after the price, the stop
+     stays where it is, nothing new is opened. If the price runs away, the stop or СТОП-КРАН closes. */
+  softly() { this.c = { ...this.c, running: false }; if (this.broker.qty) { this.easing = true; this.broker.cancel((o) => !o.reduce); this.log({ event: "easing" }); } }
   flat(why) {
+    this.easing = false;
     this.c = { ...this.c, running: false }; this.halted = why; this.broker.cancel();
     if (this.broker.qty) this.broker.place({ role: "FLAT", type: "market", reduce: true, side: this.broker.qty > 0 ? "Sell" : "Buy", qty: Math.abs(this.broker.qty) });
     this.log({ event: "flat", why });
@@ -541,6 +545,8 @@ export class Engine {
     // the stop: so it was taken 61 times of 100, three times as far only 29 (docs/LAB.md).
     if (this.turnOver && (b.qty || now > this.turnOver.till)) this.turnOver = null;
     const gone = this.turnOver && broken(s.bars || [], this.turnOver.up); if (gone) { const f = this.turnOver, risk = Math.abs(price - gone.stop); this.turnOver = null; if (c.running && !over && (price - gone.stop) * f.up > 0 && f.qty * price >= rules.minWorth) want = [{ role: f.up > 0 ? "A+" : "A-", side: f.up > 0 ? "Buy" : "Sell", type: "market", price, qty: f.qty, tag: MODES.includes(c.mode) ? c.mode : "auto", aim: { flip: { goal: price + f.up * risk, stop: gone.stop, level: gone.level, ratio: 1, up: f.up, trail: null, far: null } } }]; }
+    if (this.easing && !b.qty) this.easing = false;
+    if (this.easing) want = [...want.filter((w) => w.role === "SL"), { role: "OUT", type: "limit", reduce: true, side: b.qty > 0 ? "Sell" : "Buy", qty: Math.abs(b.qty), price: b.qty > 0 ? roundTo(price + rules.tick * 0.4, rules.tick, Math.ceil) : roundTo(price - rules.tick * 0.4, rules.tick, Math.floor) }];
     if (!this.c.running) want = this.halted ? [] : want.filter((w) => w.reduce);
     if (!this.halted) settle(b, want, rules.tick, now, rest);
     const need = Math.max(rules.minWorth, rules.qtyStep * price), first = c.mode === "figure" || c.mode === "hold" || c.mode === "knife" || c.mode === "spike" || c.mode === "trap" || c.mode === "three" || c.mode === "buyer" || c.mode === "wide" ? work.funds : this.auto ? work.funds : Math.max(...ladder(work.funds, { min: rules.minWorth, kind: c.kind }), 0);

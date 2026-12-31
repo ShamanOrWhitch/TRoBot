@@ -108,6 +108,7 @@ export class Purse {
     if (c.funds !== this.c.funds) this.top = this.peak = this.taken = 0;
     this.c = c; this.coins = coins; this.sync();
   }
+  softly() { this.c = { ...this.c, running: false }; for (const e of this.engines.values()) e.softly(); }
   flat(why) { this.c = { ...this.c, running: false }; for (const e of this.engines.values()) e.flat(why); }
   equity() { let x = this.c.funds + this.done; for (const { broker: b } of this.engines.values()) x += b.equity() - b.funds; return x; }
   save() { return { config: this.c, coins: this.coins, done: this.done, box: this.box, top: this.top, peak: this.peak, taken: this.taken, brokers: Object.fromEntries([...this.engines].map(([s, e]) => [s, { ...e.broker.save(), leaving: e.leaving, memo: e.memo() }])) }; }

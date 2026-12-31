@@ -42,7 +42,7 @@ export class Bourse {
   async command({ do: what, patch, sure }) {
     const w = this.w; if (!w) throw Error("Ключа биржи здесь нет"); const p = w.purse;
     if (what === "set") { const x = Object.fromEntries(Object.entries(patch || {}).filter(([k]) => PATCH.has(k))); if (x.running === true && !p.c.running) { if (sure !== true) throw Error("Нужно подтверждение"); w.start(); } w.chosen(x); p.set(x); }
-    else if (what === "flat") p.flat("Стоп-кран"); else if (what === "drop") { await this.drop(); return { made: false }; } else if (what !== "look") throw Error("Неизвестная команда");
+    else if (what === "flat") p.flat("Стоп-кран"); else if (what === "out") p.softly(); else if (what === "drop") { await this.drop(); return { made: false }; } else if (what !== "look") throw Error("Неизвестная команда");
     if (what !== "look") { writeSafe(this.path(STATE), JSON.stringify(w.state())); this.said = p.c.running; await this.keep(); } return this.view();
   }
   view() {
