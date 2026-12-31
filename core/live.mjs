@@ -82,15 +82,23 @@ export async function recognise({ key, secret }, options = {}) {
 
 export class Real extends Online {
   constructor(api, account, saved, log, save) {
-    super(api, null, log, save); this.account = account; this.log = log; this.since = Number(saved?.since) || Date.now(); this.done = saved?.ids || []; this.odd = new Map(); this.balance = null;
+    super(api, null, log, save); this.account = account; this.log = log; this.since = Number(saved?.since) || Date.now(); this.done = saved?.ids || []; this.odd = new Map(); this.balance = null; this.follow = saved?.follow !== false;
     this.purse = new Purse(saved || { coins: ["XRPUSDT", "ADAUSDT"], config: { funds: 20, mode: "auto" } }, log, { twin: false, knives: 0, buyers: 0, spikes: 0, shapes: 0 }, (funds, was) => new LiveBroker(funds, was));
     this.purse.strict = true; this.purse.fixed = { ...this.purse.fixed, iso: false }; this.purse.c.iso = false;   // real money: the limit of loss of the owner stops the bot, and only he starts it again
     for (const e of this.purse.engines.values()) e.broker.price ||= e.broker.avg;
   }
-  state() { return { ...this.purse.save(), since: this.since, ids: this.done }; }
+  state() { return { ...this.purse.save(), since: this.since, ids: this.done, follow: this.follow }; }
+  /* Only what is really there (the owner, 31.12.2026): while the bot stands and has not traded yet, its sum is the money of the account and
+     not a number left from play. A smaller sum the owner may choose, a greater one there is not. After the first deal the sum grows and falls by the deals themselves. */
+  fit() {
+    const p = this.purse, have = Math.floor((this.balance?.equity || 0) * 100) / 100; if (have < 5 || p.c.running || p.held || Math.abs(p.closed - p.c.funds) > 1e-9 || p.box || this.brokers.some(({ b }) => b.busy || b.orders.length || b.wait || b.fills.length)) return false;
+    if (p.c.funds === have || p.c.funds < have && !this.follow) return false; p.set({ funds: have }); this.save(true); return true;
+  }
+  // The owner writes a sum by hand: smaller than the account stays as it is, as much or more means the whole account.
+  chosen(patch) { const x = Number(String(patch?.funds ?? "").replace(",", ".")); if (patch?.funds === undefined || !(x > 0) || x === this.purse.c.funds) return; this.follow = !(this.balance && x < Math.floor(this.balance.equity * 100) / 100); }
   async wake() { /* the exchange was not asleep */ }
   get brokers() { return [...this.purse.engines].map(([symbol, e]) => ({ symbol, e, b: e.broker })); }
-  start() { const c = this.purse.c; if (!this.balance) throw Error("Биржа ещё не ответила"); if (!this.purse.held && this.balance.equity < c.funds) throw Error(`На счёте ${this.balance.equity.toFixed(2)}, а сумма бота ${c.funds}. Уменьши сумму`); if (this.rights && !this.rights.trade) throw Error("Ключ только для чтения: у него нет права на ордера"); }
+  start() { const c = this.purse.c; if (!this.balance) throw Error("Биржа ещё не ответила"); const need = Math.min(c.funds, this.purse.money); if (!this.purse.held && this.balance.equity < need * 0.99) throw Error(`На счёте ${this.balance.equity.toFixed(2)}, а сумма бота ${need.toFixed(2)}. Уменьши сумму`); if (this.rights && !this.rights.trade) throw Error("Ключ только для чтения: у него нет права на ордера"); }
   // What has happened since the last round.
   async before(turn) {
     const now = Date.now(), a = this.account, open = new Map((await a.orders()).map((o) => [o.orderLinkId, o]));
@@ -128,6 +136,7 @@ export class Real extends Online {
       else { b.wait = "на бирже есть позиция не от бота"; }
     }
     for (const { b, e } of this.brokers) if (b.wait && !e.halted) { e.halted = "Стоит: " + b.wait; b.cancel((o) => !o.reduce); }
+    this.fit();
   }
   // Now the orders that should stand are made to stand.
   async after(turn) {

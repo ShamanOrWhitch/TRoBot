@@ -57,7 +57,7 @@ test("the key tells by itself where it is from; one that can withdraw is refused
   const ro = await go(new Exchange({ net: "demo", rights: { readOnly: 1, permissions: { ContractTrade: ["Order"] } } })); assert.equal(ro.rights.trade, false);
   const only = new Account({ ...KEY, net: "demo" }, { fetch: new Exchange().fetch }); await assert.rejects(only.api.balance(), (e) => e.code === 10003);
   await assert.rejects(go(new Exchange({ rights: { readOnly: 0, permissions: { Wallet: ["Withdraw"] } } })), /выводить/); await assert.rejects(go(new Exchange({ key: "OTHER0000001" })), /не знает/);
-  const x = new Exchange({ equity: 7 }), w = world(x); assert.throws(() => w.start(), /не ответила/); await w.go(); assert.throws(() => w.start(), /На счёте 7.00/); w.balance.equity = 20; w.start(); w.rights = { trade: false }; assert.throws(() => w.start(), /только для чтения/);
+  const x = new Exchange({ equity: 7 }), w = world(x); assert.throws(() => w.start(), /не ответила/); await w.go(); w.start(); w.balance.equity = 3; assert.throws(() => w.start(), /На счёте 3.00/); w.balance.equity = 20; w.start(); w.rights = { trade: false }; assert.throws(() => w.start(), /только для чтения/);
 });
 test("the smallest rung is never smaller than the exchange takes", () => {
   const s = { ma: 1, cmo: 0, rsi: 50, atr: 0.02, regime: { kind: "range", lean: 0 }, levels: [], bottom: false, top: false }, bids = [0.8007, 0.79, 0.77].map((price) => ({ price, times: 50 }));
@@ -73,4 +73,9 @@ test("leverage at the exchange: more is bought, never above the owner's number, 
 test("a figure keeps its own stop and goal at the exchange, after a restart too", () => {
   const b = new LiveBroker(20), o = b.place({ role: "F-", side: "Sell", type: "market", qty: 9, tag: "figure", aim: { t: 1, stop: 1.1, goal: 0.8, until: 9 } }); b.lastLink = o.link; b.drop(o); b.see({ side: "Sell", size: 9, avg: 1 });
   assert.equal(b.tag, "figure"); assert.equal(b.aim.goal, 0.8); const again = new LiveBroker(20, JSON.parse(JSON.stringify(b.save()))); again.see({ side: "Sell", size: 9, avg: 1 }); assert.equal(again.aim.stop, 1.1); again.see(null); assert.equal(again.aim, null);
+});
+test("the sum of the bot is the money that really lies at the exchange, not a number left from play", async () => {
+  const x = new Exchange({ equity: 12.978 }), w = world(x); assert.equal(w.purse.c.funds, 20); await w.go(); assert.equal(w.purse.c.funds, 12.97); assert.equal(w.purse.equity(), 12.97); assert.equal(x.sent.length, 0, "looking sends nothing"); assert.equal(w.purse.c.running, false);
+  const pick = (funds) => { w.chosen({ funds }); w.purse.set({ funds }); }; pick(8); await w.go(2); assert.equal(w.purse.c.funds, 8, "a smaller sum is the owner's own"); assert.equal(world(x, w.state()).follow, false); pick(50); await w.go(); assert.equal(w.purse.c.funds, 12.97, "more than there is there is not");
+  w.start(); w.on(); await w.go(6); assert.ok(size(x) > 0 && size(x) * x.price <= 12.97 * 1.02); const funds = w.purse.c.funds; w.purse.set({ running: false }); x.hit({ symbol: "XRPUSDT", side: "Sell", qty: size(x), reduceOnly: true }, 1.05); await w.go(4); assert.equal(w.purse.c.funds, funds, "after a deal the start stays the start"); assert.ok(Math.abs(w.purse.equity() - x.cash) < 0.02, w.purse.equity() + " and " + x.cash);
 });
