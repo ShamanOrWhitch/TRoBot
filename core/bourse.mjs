@@ -8,12 +8,12 @@ import { lock, unlock } from "./move.mjs";
 import { deskOf } from "./realdesk.mjs";
 import { Feed, STREAMS } from "./stream.mjs";
 import { Vault } from "./vault.mjs";
-/* 1.38.3. The owner's exchange at the server (the owner, 31.12.2026: "when I have no light, all this must work anyway"; "no Phantom under Bybit: it has its own, and Phantom its
+/* 1.38.4. The owner's exchange at the server (the owner, 31.12.2026: "when I have no light, all this must work anyway"; "no Phantom under Bybit: it has its own, and Phantom its
    own; to lose one must not close the other"). So its lock is its own, made from the secret of the service, and it stands beside the wallet of POLIS/ATLAS and not
    inside it. The key comes from the owner's computer locked, it is never shown again, and one that can withdraw is not taken.
    At home a power cut stops the bot; here the copies of the service come and go by themselves, so what the owner has started goes on, and what stopped stays stopped. */
 export const KEYS = "bourse.json", STATE = "bourse-state.json";
-const PATCH = new Set(["running", "funds", "coins", "symbol", "mode", "longs", "shorts", "rule", "lines", "lines2", "twin", "mine", "goals", "under", "pull", "outof", "into", "dip", "maxLoss", "lever", "tf", "frame", "sense", "smart", "grow", "order", "enter", "along"]);
+const PATCH = new Set(["running", "funds", "coins", "symbol", "mode", "longs", "shorts", "rule", "lines", "lines2", "twin", "mine", "goals", "under", "pull", "outof", "into", "dip", "maxLoss", "lever", "tf", "frame", "sense", "smart", "grow", "order", "enter", "along", "fix", "by", "ride", "skim", "near", "nearDown", "shed", "fall"]);
 export class Bourse {
   /** keep(): the whole memory is given back to the site now; it throws when the site is silent or another copy has the turn. */
   constructor({ dir, seed, keep, net = globalThis.fetch, now = Date.now, log = () => {}, feed = null }) { Object.assign(this, { dir, keep, net, now, feed, w: null, box: null, key: createHmac("sha256", String(seed)).update("trobot-exchange").digest(), error: null, late: null, said: null, over: false, wrote: 0, desk: deskOf(() => this.w) }); this.log = (x) => { log(x); if (x.event === "fill" || x.event === "flat") this.soon(); }; }

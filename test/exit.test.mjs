@@ -138,3 +138,8 @@ test("leverage does not throw a deal out: its size is taken from its own stop, t
   // Ten dollars of money at x10, a tenth may be lost, a stop at five per cent: about sixteen dollars and not a hundred.
   const w = bearable({ funds: 100, lever: 10, maxLoss: 0.1 }, 1.05, [1]); assert.ok(Math.abs(w * 0.0515 - 0.97) < 1e-9); assert.ok(bearable({ funds: 100, lever: 10, maxLoss: 0.1 }, 1.05, [1, 1.02, 1.03]) > w, "the higher the average the more it bears");
 });
+test("the robot's own stop is what the owner sets: in per cent both ways, or none; the goal stays, the size answers for it, his line is above it", async () => {
+  const { wayOut, cleanConfig, DEFAULTS, bearable } = await import("../core/engine.mjs"), s = { marks: [], lows: [0.9], highs: [1.1], two: {} }, c = cleanConfig(DEFAULTS, { rule: true }), at = (fix, up, more = {}) => wayOut({ ...cleanConfig(c, { fix }), ...more }, s, 1, up, 0.02);
+  for (const up of [1, -1]) { const own = at(0, up); for (const p of [0.035, 0.1, 0.3, 0.8]) { const o = at(p, up); assert.ok(Math.abs(o.stop - (1 - up * p)) < 1e-9); assert.equal(o.goal, own.goal); } assert.equal(at(1, up).stop, null); assert.equal(at(1, up).goal, own.goal); assert.equal(at(0.3, up, { hand: { stop: 1 - up * 0.05, goals: [] } }).stop, 1 - up * 0.05); }
+  assert.ok(bearable({ funds: 30, lever: 3, maxLoss: 0.3 }, 0.7, [1]) * 0.3 <= 3.001, "a far stop makes the deal smaller, not the loss greater");
+});
