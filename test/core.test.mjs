@@ -211,3 +211,8 @@ test("a finished deal is told as an exchange tells it: where in, where out, what
   assert.equal(l.length, 2, "the end of a deal whose beginning is forgotten is not told, nor one that still stands"); assert.deepEqual([l[0].up, l[0].t, l[0].end, l[0].qty, l[0].parts, l[0].role], [-1, 10, 40, 20, 2, "TP2"]); assert.ok(Math.abs(l[0].from - 1.05) < 1e-9 && Math.abs(l[0].to - 0.975) < 1e-9 && Math.abs(l[0].profit - 1.46) < 1e-9 && Math.abs(l[0].fees - 0.04) < 1e-9); assert.ok(Math.abs(l[1].profit + 0.52) < 1e-9);
   assert.deepEqual(tripsOf([f(1, "Buy", 1, 5, null), f(2, "Sell", 1, 9, 1)]), [], "more went out than is remembered: it is not told");
 });
+test("a named deal goes alone and leaves the basket as it was; without it the whole basket trades again", async () => {
+  const { Purse } = await import("../core/purse.mjs"), p = new Purse({ coins: ["XRPUSDT", "SOLUSDT", "ADAUSDT"], config: { funds: 60, mode: "auto", rule: true, symbol: "XRPUSDT", twin: false, knives: 0, buyers: 0, shapes: 0 } }), line = { up: 1, stop: 1, goals: [3], once: true, t: 5, since: null };
+  assert.deepEqual(p.active, ["XRPUSDT", "SOLUSDT", "ADAUSDT"]); p.set({ symbol: "SOLUSDT", lines: { SOLUSDT: line } }); assert.deepEqual(p.active, ["SOLUSDT"]); assert.deepEqual(p.coins, ["XRPUSDT", "SOLUSDT", "ADAUSDT"]); p.set({ symbol: "XRPUSDT" }); assert.deepEqual(p.active, ["SOLUSDT"], "another coin on the screen changes nothing for the deal");
+  p.set({ lines: { SOLUSDT: { ...line, once: false } } }); assert.equal(p.active.length, 3);
+});
