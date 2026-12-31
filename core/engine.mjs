@@ -219,7 +219,7 @@ export function ladderOf(c, symbol, up, price, b) {
 }
 export function handOf(c, symbol, up, from, price, b) {
   const l = c.lines?.[symbol]; if (!l || l.up !== up) return null; const held = !!b?.qty, over = b?.fills?.findLast?.((f) => f.profit !== null)?.time || 0; if (held ? l.since ? l.since !== b.since : b.since < l.t && !b.aim?.hand : l.since || over > l.t) return null;
-  const at = held ? price : from, stop = l.stop && (at - l.stop) * up > 0 ? l.stop : null, goals = l.goals.filter((g) => held || (g - at) * up > 0).sort((x, y) => (x - y) * up); return stop || goals.length ? { stop, goals } : null;
+  const at = held ? price : from, stop = l.stop && (at - l.stop) * up > 0 ? l.stop : null, goals = l.goals.filter((g) => held && l.since ? true : (g - (held ? b.aim?.from ?? b.avg : at)) * up > 0).sort((x, y) => (x - y) * up); return stop || goals.length ? { stop, goals } : null;
 }
 // base: the two bottoms the deal was taken at; its first stop lies behind them.
 export function wayOut(c, s, avg, up, a, base = null) {
