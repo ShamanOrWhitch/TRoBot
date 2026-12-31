@@ -158,7 +158,8 @@ export class Real extends Online {
       }
       o.asked = true; o.sentAt = now; send.push([symbol, b, o]);
     }
-    if (send.length) this.save(true);
+    // Named and written down first. When the memory is silent nothing new is opened, but a way out is never kept waiting: it can only make the position smaller.
+    if (send.length) try { await this.save(true); } catch (e) { bad.push("память не ответила: " + e.message); for (const x of [...send]) if (!x[2].reduce) { x[2].asked = false; x[2].tryAt = now + 5000; send.splice(send.indexOf(x), 1); } }
     // The way out first: a stop never waits for a new purchase.
     for (const [symbol, b, o] of send.sort((x, y) => y[2].reduce - x[2].reduce)) {
       if (!mine()) return bad;
