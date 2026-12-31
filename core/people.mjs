@@ -16,7 +16,7 @@ export class People {
   folder(x) { return x.home === "" ? this.dir : join(this.dir, "people", x.home); }
   save() { writeSafe(this.file, JSON.stringify({ list: this.list, sessions: this.sessions.slice(-40) })); }
   door() { return { first: !this.list.length, wait: Math.max(0, this.wait - this.now()) }; }
-  open(x, keep) { const t = randomBytes(24).toString("base64url"); this.sessions.push({ mark: mark(t), id: x.id, until: this.now() + (keep ? 30 : 0.5) * DAY }); this.save(); return t; }
+  open(x, keep) { const t = randomBytes(24).toString("base64url"); this.sessions.push({ mark: mark(t), id: x.id, until: this.now() + (keep ? 365 : 0.5) * DAY }); this.save(); return t; }
   async make(name, password, keep) {
     name = String(name ?? "").trim(); password = String(password ?? ""); if (!name || name.length > 40) throw Error("Придумай логин, до 40 знаков"); if (password.length > 200) throw Error("Пароль слишком длинный"); const taken = () => { if (this.list.some((x) => x.name.toLowerCase() === name.toLowerCase())) throw Error("Такой логин уже есть"); }; taken(); if (this.list.length >= 20) throw Error("Больше двадцати человек сюда не помещается");
     const salt = randomBytes(16).toString("base64"), hash = (await count(password, salt)).toString("base64"); taken(); const id = randomBytes(6).toString("hex"), first = !this.list.some((x) => x.home === ""), x = { id, name, salt, hash, home: first ? "" : id, t: this.now() };

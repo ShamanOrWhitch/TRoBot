@@ -37,3 +37,10 @@ test("a signed question, and a key that can withdraw is refused", async () => {
   const [url, o] = calls.at(-1); assert.equal(url, "https://api-testnet.bybit.com/v5/account/wallet-balance?accountType=UNIFIED"); assert.equal(o.method, undefined);
   assert.equal(o.headers["X-BAPI-SIGN"], createHmac("sha256", KEY.secret).update("1700000000000" + KEY.key + "5000" + "accountType=UNIFIED").digest("hex"));
 });
+test("remembered on this computer: after a restart it opens without the password; the exit and a new login forget it", async (t) => {
+  const file = room(t), x = 0x5a, seal = async (b) => Buffer.from(b.map((v) => v ^ x)).toString("base64"), unseal = async (s) => Buffer.from(Buffer.from(s, "base64").map((v) => v ^ x)), v = new Vault(file); await v.create("jah", "long enough 1"); v.keep(Vault.clean(KEY)); assert.equal(v.kept, false);
+  await v.remember(seal); const disk = readFileSync(v.note, "utf8"); for (const s of [KEY.key, KEY.secret, "long enough", v.lock1.toString("base64")]) assert.ok(!disk.includes(s));
+  const again = new Vault(file); assert.equal(again.open, false); assert.equal(await again.recall(unseal), true); assert.equal(again.key.secret, KEY.secret); again.keep(null); const third = new Vault(file); assert.equal(await third.recall(unseal), true); assert.equal(third.key, null);
+  const thief = new Vault(file); await assert.rejects(thief.recall(async () => Buffer.alloc(32))); assert.equal(thief.open, false);
+  third.strange(); assert.equal(await new Vault(file).recall(unseal), false, "the exit forgets"); await third.remember(seal); third.forget(); await third.create("jah", "other enough 2"); assert.equal(third.kept, false); assert.equal(await new Vault(file).recall(unseal), false);
+});

@@ -116,18 +116,25 @@ async function goAway() {
   if (going.busy || process.env.TROBOT_STAY) return; going.busy = true;
   try { for (let i = 0; i < 40 && vault.key; i += 1) { const w = worlds.real; if (w?.at && w.balance && !w.error) { if (w.purse.held) { going.say = "Переедет на сервер сам, как только закроется сделка."; await new Promise((ok) => setTimeout(ok, 15000)); i -= 1; continue; } if (w.purse.c.running) w.purse.set({ running: false }); going.say = "Переезжаю на сервер…"; try { await moveExchange(); going.say = ""; return; } catch (e) { going.say = "Переезд не вышел: " + e.message + ". Пробую ещё."; } } await new Promise((ok) => setTimeout(ok, 5000)); } } finally { going.busy = false; }
 }
-async function vaultCommand({ do: what, login, password, key, secret }) {
-  if (what === "create") await vault.create(login, password);
-  else if (what === "unlock") { await vault.unlock(login, password); if (vault.key) { const seen = await readExchange().catch((e) => { exchange.error = e.message; }); connect(vault.key, seen); if (vault.key?.net === "live") goAway(); } }
-  else if (what === "lock") { await disconnect(); vault.lock(); forgetExchange(); }
-  else if (what === "key") { if (!vault.open) throw Error("Сначала войди"); const k = Vault.clean({ key, secret }), seen = await readExchange(k); k.net = seen.net; vault.keep(k); delete vault.data.gone; vault.save(); connect(k, seen); if (k.net === "live") goAway(); }
+const opened = async () => { if (!vault.key) return; const seen = await readExchange().catch((e) => { exchange.error = e.message; }); connect(vault.key, seen); if (vault.key?.net === "live") goAway(); };
+const remember = async (keep) => { if (keep === true) await vault.remember(seal).catch((e) => console.error("вход не запомнен:", e.message)); else vault.strange(); };
+/* After a start: who asked to be remembered is let in without the password. And when the exchange lives at the server already, the page must not ask for a login that is of no use. */
+async function wakeVault() {
+  try { if (await vault.recall(unseal)) await opened(); } catch (e) { console.error("запомненный вход не открылся:", e.message); }
+  let mine = false; people.each((r) => { if (r?.robot?.moved) mine = true; }); const look = async () => { if (vault.key || going.at) return; try { const b = (await (await fetch(CLOUD + "/trobot-watch", { signal: AbortSignal.timeout(20000) })).json()).robot?.bourse; if (b?.made) { going.at = Date.parse(b.at) || Date.now(); return; } } catch { /* asked again */ } setTimeout(look, 60000).unref(); }; if (mine) look();
+}
+async function vaultCommand({ do: what, login, password, key, secret, keep }) {
+  if (what === "create") { await vault.create(login, password); await remember(keep); }
+  else if (what === "unlock") { await vault.unlock(login, password); await remember(keep); await opened(); }
+  else if (what === "lock") { await disconnect(); vault.strange(); vault.lock(); forgetExchange(); }
+  else if (what === "key") { if (!vault.open) throw Error("Сначала войди"); const k = Vault.clean({ key, secret }), seen = await readExchange(k); k.net = seen.net; vault.keep(k); delete vault.data.gone; going.at = null; vault.save(); connect(k, seen); if (k.net === "live") goAway(); }
   else if (what === "drop") { if (worlds.real?.purse.held) throw Error("Сначала закрой позиции: СТОП-КРАН в режиме БИРЖА"); await disconnect(); vault.drop(); forgetExchange(); }
   else if (what === "move") await moveExchange(login, password);
   else if (what === "balance") { if (!vault.key) throw Error("Ключа нет"); await readExchange(); }
   else if (what === "forget") { await disconnect(); vault.forget(); forgetExchange(); }
   else throw Error("Неизвестная команда");
 }
-const vaultState = () => ({ ...vault.view(), ...(vault.open ? exchange : {}), going: going.say, gone: vault.data?.gone || null });
+const vaultState = () => ({ ...vault.view(), ...(vault.open ? exchange : {}), going: going.say, gone: vault.key ? null : vault.data?.gone || going.at || null, kept: vault.kept });
 
 const token = randomBytes(16).toString("hex"), BINS = 24;
 // A page of the server that ran before this one has an old key and an old face: it sees another mark and loads itself anew.
@@ -258,4 +265,4 @@ const server = createServer((q, r) => {
   send(404, "{}");
 });
 server.on("error", (e) => { console.error(e.code === "EADDRINUSE" ? "TroBot уже запущен: http://127.0.0.1:" + port : e.message); process.exit(1); });
-server.listen(port, "127.0.0.1", () => { console.log("TroBot: http://127.0.0.1:" + port + "  (ОНЛАЙН и ОФЛАЙН на учебные деньги, БИРЖА после входа)"); worlds.online.run(); worlds.online.flow.run(); worlds.offline.run(); lookRate().then(() => people.each((r) => r.run())); setInterval(lookRate, 60000); lookSolar(); setInterval(lookSolar, 36e5); setInterval(() => history.update(PAIR).then(() => people.each((r) => r.cabinet.forget())).catch(() => {}), 4 * 36e5); collector.remember().catch(() => {}).then(() => collector.look()).then(lookLevels); setInterval(() => collector.look(), 120000); setInterval(lookLevels, 1800000); worlds.online.scan(); setInterval(() => worlds.online.scan(), 600000); });
+server.listen(port, "127.0.0.1", () => { console.log("TroBot: http://127.0.0.1:" + port + "  (ОНЛАЙН и ОФЛАЙН на учебные деньги, БИРЖА после входа)"); wakeVault(); worlds.online.run(); worlds.online.flow.run(); worlds.offline.run(); lookRate().then(() => people.each((r) => r.run())); setInterval(lookRate, 60000); lookSolar(); setInterval(lookSolar, 36e5); setInterval(() => history.update(PAIR).then(() => people.each((r) => r.cabinet.forget())).catch(() => {}), 4 * 36e5); collector.remember().catch(() => {}).then(() => collector.look()).then(lookLevels); setInterval(() => collector.look(), 120000); setInterval(lookLevels, 1800000); worlds.online.scan(); setInterval(() => worlds.online.scan(), 600000); });

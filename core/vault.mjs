@@ -26,11 +26,24 @@ export class Vault {
     const k = await slow(String(password ?? ""), raw(this.box.salt), 32, COST);
     try {
       if (String(login ?? "").trim() !== this.box.login) throw 0;
-      const d = createDecipheriv("aes-256-gcm", k, raw(this.box.iv)); d.setAAD(Buffer.from(this.box.login)); d.setAuthTag(raw(this.box.tag));
-      this.data = JSON.parse(Buffer.concat([d.update(raw(this.box.data)), d.final()]).toString("utf8")); this.lock1 = k; this.bad = 0; this.wait = 0;
+      this.read(k); this.bad = 0; this.wait = 0;
     } catch { this.bad += 1; this.wait = this.now() + Math.min(60000, 1000 * 2 ** this.bad); throw Error("Логин или пароль не подходит"); }
   }
   lock() { this.data = null; this.lock1 = null; }
+  /* "Remember me on this computer" (the owner, 31.12.2026). What opens the lock lies beside it, sealed by Windows for this user of this computer (seal.mjs); the password itself is still
+     written nowhere, and a copy of the files on another computer opens nothing. */
+  get note() { return this.file.replace(/\.json$/, "") + "-open.json"; }
+  get kept() { return !!readSafe(this.note)?.sealed; }
+  async remember(seal) { if (!this.open) throw Error("Сначала войди"); writeSafe(this.note, JSON.stringify({ v: 1, salt: this.box.salt, sealed: await seal(this.lock1) })); }
+  async recall(unseal) {
+    const n = readSafe(this.note); if (this.open || !this.made || !n?.sealed || n.salt !== this.box.salt) return false;
+    const k = await unseal(n.sealed); if (this.open) return true; this.read(k); return true;
+  }
+  strange() { for (const f of [this.note, this.note + ".bak", this.note + ".tmp"]) if (existsSync(f)) unlinkSync(f); }
+  read(k) {
+    const d = createDecipheriv("aes-256-gcm", k, raw(this.box.iv)); d.setAAD(Buffer.from(this.box.login)); d.setAuthTag(raw(this.box.tag));
+    this.data = JSON.parse(Buffer.concat([d.update(raw(this.box.data)), d.final()]).toString("utf8")); this.lock1 = k;
+  }
   save() {
     const iv = randomBytes(12), c = createCipheriv("aes-256-gcm", this.lock1, iv); c.setAAD(Buffer.from(this.box.login));
     const data = Buffer.concat([c.update(JSON.stringify(this.data), "utf8"), c.final()]);
@@ -40,5 +53,5 @@ export class Vault {
   keep(key) { if (!this.open) throw Error("Сначала войди"); this.data = { ...this.data, key }; this.save(); }
   drop() { this.keep(null); }
   /** The password is lost: the login and the locked key go, the play accounts stay. */
-  forget() { this.lock(); for (const f of [this.file, this.file + ".bak", this.file + ".tmp"]) if (existsSync(f)) unlinkSync(f); this.box = null; this.bad = 0; this.wait = 0; }
+  forget() { this.lock(); this.strange(); for (const f of [this.file, this.file + ".bak", this.file + ".tmp"]) if (existsSync(f)) unlinkSync(f); this.box = null; this.bad = 0; this.wait = 0; }
 }
