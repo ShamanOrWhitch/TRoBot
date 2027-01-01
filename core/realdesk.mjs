@@ -1,7 +1,7 @@
 // Made by tools/desk.mjs out of server.mjs. Do not write here: change server.mjs and run node tools/desk.mjs.
 import { gather, BASE } from "./history.mjs"; import { prepare } from "./replay.mjs";
 import { SCALE, TRADED, cleanConfig, ladderOf, compass, counted, framed, handOf, levelsOf, partsOf, piece, sided, steps, tripsOf, wayOut } from "./engine.mjs"; import { atr, greater, marks } from "./indicators.mjs";
-import { nameOf, read } from "./figures.mjs"; import { ENOUGH, SCOUTS, coinOf, handOn } from "./hands.mjs"; import { PAIR, drawn, isDown, isPair } from "./pair.mjs"; import { worth } from "./learned.mjs";
+import { nameOf, read, shown } from "./figures.mjs"; import { ENOUGH, SCOUTS, coinOf, handOn } from "./hands.mjs"; import { PAIR, drawn, isDown, isPair } from "./pair.mjs"; import { worth } from "./learned.mjs";
 export function deskOf(real) {
 const DAY = 864e5, BINS = 24, ODDS = null, loading = { text: null }, history = { info: () => null, has: () => true, coins: [], years: () => [] }, tape = { view: () => null }, vault = { view: () => ({ made: true, open: true }) }, trackOf = () => [];
 const worlds = { get real() { return real(); }, online: { coins: [], leaders: [] } }, world = (place) => worlds[place];
@@ -26,7 +26,7 @@ function state(place) {
 const TF = { 1: "1", 5: "5", 15: "15", 60: "60", 240: "240", 720: "720", 1440: "D", 10080: "W", 43200: "M", 525600: "M" }, kept = new Map();
 async function keep(key, ms, ask) { const k = kept.get(key); if (k && Date.now() - k.at < ms) return k.value; const value = ask(); kept.set(key, { at: Date.now(), value }); if (kept.size > 60) kept.delete(kept.keys().next().value); try { return await value; } catch (e) { kept.delete(key); throw e; } }
 // The eyes look only at finished candles; the last one still grows.
-function seen(list, tf, whole) { const done = whole ? list : list.filter((k) => k.t + tf * 60000 <= Date.now()), r = read(done), first = done[0]?.t || 0; return { figures: r.figures.filter((f) => f.kind !== "doji").map((f) => ({ t: f.t, kind: f.kind, side: f.side, name: nameOf(f), stop: f.stop, goal: f.goal, traded: Object.values(TRADED).some(([k, s]) => k === f.kind && s === f.side), marks: f.marks })), ways: [{ t: first, way: 0 }, ...r.ways.map((w) => ({ t: w.t, way: w.way }))] }; }
+function seen(list, tf, whole) { const done = whole ? list : list.filter((k) => k.t + tf * 60000 <= Date.now()), r = shown(done), first = done[0]?.t || 0; return { figures: r.figures.filter((f) => f.kind !== "doji").map((f) => ({ t: f.t, kind: f.kind, side: f.side, name: nameOf(f), stop: f.stop, goal: f.goal, alive: f.alive, quiet: f.quiet === true, traded: !f.quiet && Object.values(TRADED).some(([k, s]) => k === f.kind && s === f.side), marks: f.marks })), ways: [{ t: first, way: 0 }, ...r.ways.map((w) => ({ t: w.t, way: w.way }))] }; }
 /* The levels the bot counts by, at this moment, and where its goal and stops lie or would lie: they are drawn even before START. */
 function signs(w, symbol, list, days) {
   // With real money an open deal is shown as it stands at the exchange, never as somebody is turning it on some page.

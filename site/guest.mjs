@@ -9,7 +9,7 @@ import { Offline, clamp } from "../core/offline.mjs";
 import { Online } from "../core/online.mjs";
 import { SCALE, TRADED, cleanConfig, compass, counted, framed, handOf, ladderOf, sided, levelsOf, partsOf, piece, steps, tripsOf, wayOut } from "../core/engine.mjs";
 import { atr, greater, marks } from "../core/indicators.mjs";
-import { nameOf, read } from "../core/figures.mjs";
+import { nameOf, read, shown } from "../core/figures.mjs";
 import { ODDS } from "../core/odds.mjs";
 import { ENOUGH, SCOUTS, coinOf, handOn } from "../core/hands.mjs";
 import { worth } from "../core/learned.mjs";

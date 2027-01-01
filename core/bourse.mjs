@@ -8,7 +8,7 @@ import { lock, unlock } from "./move.mjs";
 import { DEFAULTS } from "./engine.mjs"; import { DOWN } from "./pair.mjs"; import { deskOf } from "./realdesk.mjs";
 import { Feed, STREAMS } from "./stream.mjs";
 import { Vault } from "./vault.mjs";
-/* 1.43.0. The owner's exchange at the server (the owner, 31.12.2026: "when I have no light, all this must work anyway"; "no Phantom under Bybit: it has its own, and Phantom its
+/* 1.43.1. The owner's exchange at the server (the owner, 31.12.2026: "when I have no light, all this must work anyway"; "no Phantom under Bybit: it has its own, and Phantom its
    own; to lose one must not close the other"). So its lock is its own, made from the secret of the service, and it stands beside the wallet of POLIS/ATLAS and not
    inside it. The key comes from the owner's computer locked, it is never shown again, and one that can withdraw is not taken.
    At home a power cut stops the bot; here the copies of the service come and go by themselves, so what the owner has started goes on, and what stopped stays stopped. */

@@ -3,7 +3,7 @@
    A turning point is believed only when the price has gone `turn` reaches of a candle (ATR) away from it. */
 export const NAMES = { double: ["двойное дно", "двойная вершина"], wick: ["фитиль вниз", "фитиль вверх"], head: ["голова и плечи, перевёрнутая", "голова и плечи"], doji: ["доджи на дне", "доджи на вершине"], break: ["пробой вверх", "пробой вниз"], cross: ["средние пересеклись вверх", "средние пересеклись вниз"] };
 export const nameOf = (f) => NAMES[f.kind][f.side > 0 ? 0 : 1];
-export const EYES = { turn: 1.5, near: 0.8, tall: 3, wick: 2.5, loud: 2, look: 48 };
+export const EYES = { turn: 1.5, near: 0.8, tall: 3, wick: 2.5, loud: 2, look: 48, fall: 0.5, heard: 1 };
 export class Eyes {
   constructor(set = {}) { Object.assign(this, { set: { ...EYES, ...set }, ks: [], a: [], v: [], points: [], dir: 0, hi: 0, lo: 0, way: 0, ways: [], sum: [0], tr: 0, fired: new Map() }); }
   mean(n, i = this.ks.length - 1) { return i + 1 < n ? null : (this.sum[i + 1] - this.sum[i + 1 - n]) / n; }
@@ -36,7 +36,7 @@ export class Eyes {
   double(i, k, point) {
     const P = this.points, n = P.length; if (!point || n < 4) return null; const [far, one, neck, two] = P.slice(-4), side = two.high ? -1 : 1, a = this.a[i], { near, tall } = this.set;
     const height = (neck.price - (one.price + two.price) / 2) * side;
-    if (Math.abs(two.price - one.price) > a * near || height < a * tall || (far.price - neck.price) * side < -a * 0.5 || (k.c - k.o) * side <= 0 || k.v < this.v[i - 1] || (neck.price - k.c) * side < a) return null;
+    if (Math.abs(two.price - one.price) > a * near || height < a * tall || (far.price - neck.price) * side < -a * this.set.fall || (k.c - k.o) * side <= 0 || k.v < this.v[i - 1] * this.set.heard || (neck.price - k.c) * side < a) return null;
     const edge = side > 0 ? Math.min(one.price, two.price) : Math.max(one.price, two.price); return { kind: "double", side, stop: edge - side * a * 0.5, goal: neck.price + side * height * 0.5, marks: [far, one, neck, two].map(mark) };
   }
   head(i, k) {
@@ -65,5 +65,11 @@ export class Eyes {
   cross(i) { const a = this.mean(20, i), b = this.mean(50, i), c = this.mean(20, i - 1), d = this.mean(50, i - 1); if (!b || !d || (a > b) === (c > d)) return null; const side = a > b ? 1 : -1, k = this.ks[i]; return { kind: "cross", side, stop: k.c - side * this.a[i] * 3, goal: k.c + side * this.a[i] * 6, marks: [{ t: k.t, price: k.c }] }; }
 }
 const mark = (p) => ({ i: p.i, price: p.price });
+/** For the eyes of the owner: the same and, besides, the double bottoms and tops that the robot does not trade by itself - the bounce was quiet or the way to them short
+    (01.01.2027, CHZ: he saw one and the robot showed nothing; traded by itself they lose, see docs/LAB.md). alive: neither its goal nor its end has been met yet and no more than 48 candles have passed. */
+export function shown(candles) {
+  const r = read(candles), strict = new Set(r.figures.filter((f) => f.kind === "double").map((f) => f.t + ":" + f.side)), more = read(candles, { fall: 1.5, heard: 0 }).figures.filter((f) => f.kind === "double" && !strict.has(f.t + ":" + f.side)).map((f) => ({ ...f, quiet: true }));
+  const figures = [...r.figures, ...more].sort((a, b) => a.t - b.t).map((f) => { let alive = candles.length - f.i <= 48; for (let j = f.i + 1; j < candles.length && alive; j += 1) { const k = candles[j]; alive = f.side > 0 ? k.l > f.stop && k.h < f.goal : k.h < f.stop && k.l > f.goal; } return { ...f, alive }; }); return { ...r, figures };
+}
 /** All figures of these candles, and the ways of the market between them. Times instead of numbers, for the picture. */
 export function read(candles, set) { const e = new Eyes(set), all = []; for (const k of candles) for (const f of e.add(k)) all.push({ ...f, marks: f.marks.map((m) => ({ t: m.t ?? candles[m.i].t, price: m.price })) }); return { figures: all, ways: e.ways, way: e.way, hold: e.way ? e.hold : null }; }
