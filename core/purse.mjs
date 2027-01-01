@@ -1,7 +1,7 @@
-import { DEFAULTS, Engine, MANY, TRAP, cleanConfig } from "./engine.mjs";
+import { DEFAULTS, Engine, MANY, TRAP, cleanConfig, tripsOf } from "./engine.mjs";
 import { PaperBroker } from "./paper.mjs";
 import { DOWN, isDown, isPair, isSymbol } from "./pair.mjs";
-import { ALL, ENOUGH, FAMOUS, HANDS, SCOUTS, coinOf, handOn, suffixOf } from "./hands.mjs"; import { THREE } from "./three.mjs";
+import { ALL, ENOUGH, FAMOUS, HANDS, SCOUTS, coinOf, handOn, suffixOf } from "./hands.mjs"; import { THREE } from "./three.mjs"; import { note, worth } from "./learned.mjs";
 /* The leverage that regulates itself: all of it while the money is at its highest, less and less after losses, and
    at `keep` of the highest money only the own money is left, no leverage. What a figure may cost shrinks with it. */
 export const SMART = { keep: 0.5 };
@@ -11,7 +11,7 @@ export const BASKET = ["XRPUSDT", "SOLUSDT", "DOGEUSDT", "ETCUSDT", "ADAUSDT"];
 export class Purse {
   // broker: who holds the orders - the play-money one or the real exchange (live.mjs).
   constructor(saved, log = () => {}, fixed = {}, broker = (funds, was) => new PaperBroker(funds, was), awake = false) {
-    this.broker = broker; this.log = log; this.fixed = fixed; this.engines = new Map(); this.done = Number(saved?.done) || 0; this.box = Number(saved?.box) || 0; this.top = Number(saved?.top) || 0; this.peak = Number(saved?.peak) || 0; this.taken = Number(saved?.taken) || 0; this.strict = false;
+    this.broker = broker; this.log = log; this.fixed = fixed; this.engines = new Map(); this.done = Number(saved?.done) || 0; this.box = Number(saved?.box) || 0; this.top = Number(saved?.top) || 0; this.peak = Number(saved?.peak) || 0; this.taken = Number(saved?.taken) || 0; this.strict = false; this.own = saved?.own && typeof saved.own === "object" ? saved.own : {}; this.told = saved?.told || {};
     this.coins = clean(saved?.coins) || BASKET; const older = saved?.brokers && Object.keys(saved.brokers).length && saved.config && saved.config.whole === undefined && saved.config.mode === "auto" && !(saved.config.knives > 0 || saved.config.buyers > 0);   // a robot from before works with all of them too
     this.c = { ...cleanConfig(DEFAULTS, { ...saved?.config, ...(older ? ALL : saved?.config?.whole === true && saved.config.shapes === undefined ? { shapes: ALL.shapes } : {}) }), running: awake && saved?.config?.running === true, ...fixed }; const kept = new Set();
     for (const [symbol, b] of Object.entries(saved?.brokers || {})) if (isSymbol(coinOf(symbol))) { const e = this.make(symbol, broker(b.funds, b)); e.leaving = b.leaving || null; e.recall(b.memo); if (awake) kept.add(symbol); }
@@ -41,7 +41,13 @@ export class Purse {
   get thin() { return this.c.iso ? this.c.stake * this.c.lever < 5.3 : this.c.funds * this.c.lever / this.active.length < (this.c.whole ? 5.3 : ENOUGH); }
   get team() { return this.c.mode === "auto" && !isPair(this.c.symbol) && !this.named.length ? this.c.team || [] : []; }
   get hands() { if (this.team.length) return this.team.map((m) => [suffixOf(m), 0.5]); return this.strict || this.c.mode !== "auto" || !this.c.longs || !this.c.shorts || isPair(this.c.symbol) || this.thin ? [] : Object.entries({ ":K": this.c.knives, ":B": this.c.buyers, ":V": this.c.spikes, ":F": this.c.shapes }).filter(([, part]) => part > 0); }
-  get keys() { const trend = this.c.longs || this.c.shorts || !this.team.length, ends = [...(trend ? [""] : []), ...(this.twins ? [DOWN] : []), ...this.hands.map(([k]) => k)]; const own = ends.length > 1 || !trend ? this.active.flatMap((s) => ends.map((x) => s + x)) : this.active, more = this.scouts; return more.length ? [...own, ...more.flatMap((s) => this.hands.map(([k]) => s + k))] : own; }
+  get every() { const trend = this.c.longs || this.c.shorts || !this.team.length, ends = [...(trend ? [""] : []), ...(this.twins ? [DOWN] : []), ...this.hands.map(([k]) => k)]; const own = ends.length > 1 || !trend ? this.active.flatMap((s) => ends.map((x) => s + x)) : this.active, more = this.scouts; return more.length ? [...own, ...more.flatMap((s) => this.hands.map(([k]) => s + k))] : own; }
+  /* Which of them are let in. A coin keeps the ways whose score is above nothing; a deal that stands is led to its end whatever the table says. */
+  get keys() { const l = this.every; if (!this.c.learn || this.c.mode !== "auto" || this.named.length) return l; const good = l.filter((k) => this.engines.get(k)?.broker.qty || this.score(k) > 0); return good.length ? good : [[...l].sort((a, b) => this.score(b) - this.score(a))[0]]; }
+  score(key) { const k = coinOf(key) + this.wayOf(key); this.scores ||= new Map(); if (!this.scores.has(k)) this.scores.set(k, worth(coinOf(key).replace(/USDT$/, ""), this.wayOf(key), this.own).score); return this.scores.get(k); }
+  wayOf(key) { return handOn(key) || (isDown(key) ? "down" : this.twins || !this.c.shorts ? "up" : this.c.longs ? "up" : "down"); }
+  /** Every deal that has closed since the last look goes into the robot's own table. */
+  study() { for (const [key, e] of this.engines) { const l = tripsOf(e.broker.fills).filter((d) => d.end > (this.told[key] || 0)); if (!l.length) continue; if (this.told[key] !== undefined || this.c.running) for (const d of l) this.scores = null, note(this.own, coinOf(key).replace(/USDT$/, ""), handOn(key) || (d.up > 0 ? "up" : "down"), d.profit / Math.max(5, e.broker.funds) * 100); this.told[key] = l.at(-1).end; } }
   /** The coins that only the hands watch, beside the coins of the basket. knows: has this place the prices of a coin (the time machine has not all). */
   get scouts() {
     if (!this.c.scouts || !this.c.whole || !this.hands.length) return [];
@@ -91,6 +97,7 @@ export class Purse {
   /* Called after every move of the market. With play money nothing makes the bot sit: when the working money is over, it is
      taken from the box, up to the sum it was given; it stops only when there is nothing left to make an order with. */
   sweep() {
+    this.study();
     if (this.c.running && !this.strict) {
       this.level(); if (this.money < 5 && !this.held) { const x = Math.min(this.box, this.c.funds - this.money); if (x > 0 && this.money + x >= 5) { this.box -= x; this.taken += x; this.log({ event: "refill", sum: x }); this.level(); } else this.flat("Деньги кончились"); }
       const active = this.keys; for (const [symbol, e] of this.engines) if (!active.includes(symbol) && !e.broker.qty && !e.broker.busy) this.drop(symbol); return;
@@ -117,7 +124,7 @@ export class Purse {
   softly(side = 0) { if (side) { for (const e of this.engines.values()) if (Math.sign(e.broker.qty) === side) e.softly(true); return; } this.c = { ...this.c, running: false }; for (const e of this.engines.values()) e.softly(); }
   flat(why) { this.c = { ...this.c, running: false }; for (const e of this.engines.values()) e.flat(why); }
   equity() { let x = this.c.funds + this.done; for (const { broker: b } of this.engines.values()) x += b.equity() - b.funds; return x; }
-  save() { return { config: this.c, coins: this.coins, done: this.done, box: this.box, top: this.top, peak: this.peak, taken: this.taken, brokers: Object.fromEntries([...this.engines].map(([s, e]) => [s, { ...e.broker.save(), leaving: e.leaving, memo: e.memo() }])) }; }
+  save() { return { own: this.own, told: this.told, config: this.c, coins: this.coins, done: this.done, box: this.box, top: this.top, peak: this.peak, taken: this.taken, brokers: Object.fromEntries([...this.engines].map(([s, e]) => [s, { ...e.broker.save(), leaving: e.leaving, memo: e.memo() }])) }; }
 }
 /** A purse that goes on with what it was doing: a robot that works stays at work. */
 export function revive(saved, log, fixed) { return new Purse(saved, log, fixed, undefined, true); }

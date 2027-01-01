@@ -21,7 +21,7 @@ import { knowledge, runsOf } from "./core/couple.mjs";
 import { Room } from "./core/room.mjs"; import { pairAt } from "./core/pairview.mjs";
 import { seal, unseal } from "./core/seal.mjs";
 import { hoursOf, levels } from "./core/levels.mjs";
-import { ENOUGH, SCOUTS, coinOf, handOn } from "./core/hands.mjs";
+import { ENOUGH, SCOUTS, coinOf, handOn } from "./core/hands.mjs"; import { worth } from "./core/learned.mjs";
 import { DOWN, MINTS, PAIR, drawn, isDown, isPair, isSymbol } from "./core/pair.mjs";
 const { ATLAS, POLIS } = MINTS;
 import { OrcaWatch } from "./core/orca.mjs";
@@ -158,6 +158,7 @@ function state(place) {
     basket: [...p.engines].map(([s, x]) => ({ symbol: coinOf(s), side: handOn(s) ? 0 : p.twins ? isDown(s) ? -1 : 1 : 0, hand: handOn(s), price: x.view?.price || x.broker.price, qty: x.broker.qty, avg: x.broker.avg, open: x.broker.qty * (x.broker.price - x.broker.avg), stop: x.broker.qty ? x.broker.aim?.trail ?? x.broker.aim?.stop ?? null : null, goal: x.broker.qty ? x.broker.aim?.goal ?? null : null, auto: x.auto, mode: x.view?.mode, poor: x.view?.poor || null, halted: x.halted || null, leaving: x.leaving || null })),
     fills: past && w.couple ? w.couple.deals.filter((d) => d.kind !== "put" && d.kind !== "pay").slice(-60).map((d) => ({ symbol, time: d.t, side: d.kind === "buy" || d.kind === "in" ? "Buy" : "Sell", price: d.price, qty: d.coins[0], profit: null, role: d.kind })) : [...p.engines].flatMap(([s, x]) => x.broker.fills.slice(-12).map((o) => ({ symbol: coinOf(s), ...o }))).sort((x, y) => y.time - x.time).slice(0, 14),
     market: past || !w.tickers ? null : [...new Set([...p.coins, symbol, ...SCOUTS])].map((s) => w.tickers.get(s)).filter(Boolean).map((t) => [t.symbol, t.price, t.change]), named: p.named,
+    learned: isPair(symbol) ? null : ["up", "down", "range", "break", "contra", "figure", "knife", "buyer"].map((k) => { const x = worth(coinOf(symbol).replace(/USDT$/, ""), k, p.own); return [k, x.n, x.won, x.mean, x.score]; }),
     trips: past && w.couple ? [] : [...p.engines].flatMap(([s, x]) => tripsOf(x.broker.fills).slice(-12).map((d) => ({ symbol: coinOf(s), ...d }))).sort((x, y) => y.end - x.end).slice(0, 12),
     flowing: place === "online" && worlds.online.flow ? !!worlds.online.flowOn : null, ...(past ? { couple: w.couple ? { ...w.couple.view(), share: w.couple.share, next: w.next, extra: w.couple.own?.extra?.e || null, put: w.couple.begun ? null : w.put, quote: w.couple.begun ? { t: w.couple.from.t, P: w.couple.from.P, A: w.couple.from.A, today: w.quote?.today } : w.quote } : null, table: w.couple && w.table || null, tries: w.tries.list, stock: [...new Set([PAIR, ...history.coins])], first: w.first() } : {}),
     wide: b?.born && v ? { a: b.qty, b: b.equity(price) - b.qty * price, more: b.equity(price) / (b.born.all * (0.5 + 0.5 * price / b.born.price)) - 1, usual: v.s.usual || null } : null,

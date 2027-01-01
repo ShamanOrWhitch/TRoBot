@@ -83,13 +83,14 @@ export async function recognise({ key, secret }, options = {}) {
 
 export class Real extends Online {
   constructor(api, account, saved, log, save) {
-    if (saved?.config && saved.config.refill === undefined) saved = { ...saved, config: { ...saved.config, refill: false } };   // new buys with real money begin only when the owner ticks them
+    /* One way of trading everywhere, with play money and with real (the owner, 01.01.2027: "везде нужно делать одинаково… какого хуя ты их разделяешь"). For an hour of that day the real one had been held back. */
+    if (saved?.config && !saved.alike) saved = { ...saved, config: { ...saved.config, refill: true } };
     super(api, null, log, save); this.account = account; this.log = log; this.since = Number(saved?.since) || Date.now(); this.done = saved?.ids || []; this.odd = new Map(); this.balance = null; this.follow = saved?.follow !== false;
     this.purse = new Purse(saved || { coins: ["XRPUSDT", "ADAUSDT"], config: { funds: 20, mode: "auto" } }, log, { knives: 0, buyers: 0, spikes: 0, shapes: 0 }, (funds, was) => new LiveBroker(funds, was));
     this.purse.strict = true; this.purse.fixed = { ...this.purse.fixed, iso: false }; this.purse.c.iso = false;   // real money: the limit of loss of the owner stops the bot, and only he starts it again
     for (const e of this.purse.engines.values()) e.broker.price ||= e.broker.avg;
   }
-  state() { return { ...this.purse.save(), since: this.since, ids: this.done, follow: this.follow }; }
+  state() { return { ...this.purse.save(), since: this.since, ids: this.done, follow: this.follow, alike: true }; }
   /* Only what is really there (the owner, 31.12.2026): while the bot stands and has not traded yet, its sum is the money of the account and
      not a number left from play. A smaller sum the owner may choose, a greater one there is not. After the first deal the sum grows and falls by the deals themselves. */
   fit() {

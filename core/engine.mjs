@@ -101,13 +101,16 @@ export const DEFAULTS = { symbol: "XRPUSDT", funds: 80, running: false, order: "
   gap: 0.035,
   fix: 0,   // the robot's own stop as the owner sets it: 0 by the chart, 0.3 is thirty per cent from the entry, 1 none at all (31.12.2026: "сколько поставишь, столько и будет он"). The goals stay where the chart puts them
   enough: 0,   // so many times the own money of the deal has been earned: the rest is let go, 40 is 4000% (the owner, 01.01.2027: "больше чем 4000% носить не имеет смысла, всё равно тренд поменяется"); 0 - never
-  /* lead: what is left after the goal goes on while the price stands inside the last so many candles of a day, and is let go when it falls out of them against us; 0 - by the stop of the deal as before.
+  /* lead: what is left after the goal is led by a stop that is carried after the trend. Only the candles of a day that go our way are counted (green for a long, red for a short); the stop stands behind
+     the so-manyeth of them from the end, moves on with each new one and never back, so a turn of the trend closes us high up, where it has been carried to (the owner: "мы двигаем стоп за 5-ю свечу или за
+     4-ю… смотрим по тем свечам, которые были в нашем тренде"). 0 - by the stop of the deal as before.
      refill: while only that rest is carried and the days still go our way, the same deal is filled up again on a way back, near that stop (the owner, 01.01.2027: "считать от 5 дневных свечей… если
      вылетаем за них, не имеет смысла", "добирай позицию, которая уже есть… докупай, усредняй"). */
   /* team: the ways of play that work beside the trend, or without it, all at once (the owner, 01.01.2027: "зелёными кнопочками включать, какие стратегии работают… а у нас либо всё, либо одна"). Up and down
      are longs and shorts; with a team both may be off. Each way has a deal of its own, the money is one (purse.mjs). */
-  team: [],
-  lead: 5, refill: true,
+  // learn: the autopilot itself chooses for every coin the ways that have earned on it, and goes on learning by its own deals (learned.mjs).
+  team: [], learn: false,
+  lead: 4, refill: true,
   most: 10,   // the greatest leverage: ten with play money, at the exchange what Bybit itself allows for these coins (live.mjs)
   rule: false, near: 0, nearDown: 0, shed: 0.3, goals: 3, under: 1, pull: 4, mine: {}, frame: 1440, fall: 240, skim: 0.1, burst: 0, by: "ratio", enter: "average", along: true,
   // gather, share out: in how many parts it goes in and out (the owner: "можно набираться по чуть-чуть и по чуть-чуть сливать"). The first
@@ -141,7 +144,7 @@ export function cleanConfig(old, patch) {
   const c = { ...DEFAULTS, ...old };
   for (const k of Object.keys(c)) if (!(k in DEFAULTS)) delete c[k];
   for (const [k, v] of Object.entries(patch || {})) {
-    if (k === "running" || k === "own" || k === "shorts" || k === "longs" || k === "twin" || k === "scouts" || k === "whole" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap" || k === "patient" || k === "refill" || k === "nostop" || k === "rule" || k === "along" || k === "wave" || k === "squeeze" || k === "soft" || k === "flip" || k === "bold" || k === "fade" || k === "leap" || k === "double") c[k] = v === true;
+    if (k === "running" || k === "own" || k === "shorts" || k === "longs" || k === "twin" || k === "scouts" || k === "whole" || k === "grow" || k === "smart" || k === "iso" || k === "cash" || k === "even" || k === "thin" || k === "swap" || k === "patient" || k === "refill" || k === "learn" || k === "nostop" || k === "rule" || k === "along" || k === "wave" || k === "squeeze" || k === "soft" || k === "flip" || k === "bold" || k === "fade" || k === "leap" || k === "double") c[k] = v === true;
     else if (k === "team") { if (Array.isArray(v)) c.team = [...new Set(v)].filter((m) => ["knife", "buyer", "figure", "range", "contra", "break", "trap", "three"].includes(m)); }
     else if (k === "frame") { if ([240, 1440, 10080].includes(Number(v))) c.frame = Number(v); }
     else if (k === "fall") { if ([0, 240, 1440, 10080].includes(Number(v))) c.fall = Number(v); }
@@ -452,7 +455,7 @@ export class Engine {
   deals = []; open = null;
   reset() { this.deals = []; this.open = null; this.wallWatch = new WallWatch(); this.ice = new IcebergWatch(); this.view = null; this.seen = 0; this.quiet = new Map(); this.trace = []; this.auto = null; this.sky = null; this.rest = undefined; this.lastFill = this.broker.fills.at(-1); }
   configure(patch) {
-    const old = this.c, c = cleanConfig(old, patch); if (c.running && !old.running) this.easing = false;
+    const old = this.c, c = cleanConfig(old, patch); if (c.running && !old.running) { this.easing = false; this.hasty = true; }
     if (c.symbol !== old.symbol && this.broker.qty) throw Error("Сначала закрой позицию по " + old.symbol);
     if (c.funds !== old.funds && this.broker.qty) throw Error("Сумму можно менять, когда позиции нет");
     this.c = c;
@@ -530,9 +533,9 @@ export class Engine {
     /* The way out of the owner is fixed at the entry and changes only when he changes it; the stop is drawn after the price and never back.
        After it the autopilot does not run in again at once: the price must leave the best of that deal behind, or the days must turn. */
     if (c.rule) { { const key = c.frame + ":" + c.symbol; if (this.frameOf !== way || this.frameKey !== key) { this.framed = framed(s, way || [], c.frame); this.frameOf = way; this.frameKey = key; } } const f = this.framed; if (f && c.frame === 240) s = { ...s, marks: deeper(s.marks || [], way || [], price) }; else if (f) s = { ...s, marks: f.marks, tails: f.tails, lows: f.lows, highs: f.highs, two: f.two, reach: f.atr }; }
-    { const add = b.qty && b.fills.at(-1); if (add?.role === "AR" && b.aim?.reAt !== add.time) b.aim = { from: add.price, reAt: add.time, led: "all" }; }   // filled up: it is a deal anew, from this price
+    { const add = b.qty && b.fills.at(-1); if (add?.role === "AR" && b.aim?.reAt !== add.time) b.aim = { from: add.price, reAt: add.time, led: "all", lead: b.aim?.lead }; }   // filled up: it is a deal anew, from this price
     if (c.rule && b.qty && RULED.includes(b.tag) && !b.aim?.flip) {
-      if (b.aim?.t) b.took = b.aim.t; const up = Math.sign(b.qty), a = s.reach || b.atr || s.atr, key = JSON.stringify([...(c.fix ? [c.fix] : []), c.dip, c.under ? 0 : b.avg, c.wave, c.goals, c.under, c.pull, c.by, c.frame, c.mine?.[c.symbol], b.since]), old = b.aim || {}, base = old.base ?? null, start = c.under ? old.from ?? b.avg : b.avg, hand = handOf(c, c.symbol, up, start, price, b), sign = key + JSON.stringify(hand); if (old.rule !== sign) b.aim = { first: old.first ?? b.avg, t: old.t, base, plan: old.plan, parts: old.parts, adds: old.adds, size: old.size, sold: old.sold, led: old.led, reAt: old.reAt, wave: old.wave, from: start, rule: sign, trail: null, ...wayOut({ ...c, hand }, s, start, up, a, base) };
+      if (b.aim?.t) b.took = b.aim.t; const up = Math.sign(b.qty), a = s.reach || b.atr || s.atr, key = JSON.stringify([...(c.fix ? [c.fix] : []), c.dip, c.under ? 0 : b.avg, c.wave, c.goals, c.under, c.pull, c.by, c.frame, c.mine?.[c.symbol], b.since]), old = b.aim || {}, base = old.base ?? null, start = c.under ? old.from ?? b.avg : b.avg, hand = handOf(c, c.symbol, up, start, price, b), sign = key + JSON.stringify(hand); if (old.rule !== sign) b.aim = { first: old.first ?? b.avg, t: old.t, base, plan: old.plan, parts: old.parts, adds: old.adds, size: old.size, sold: old.sold, led: old.led, lead: old.lead, reAt: old.reAt, wave: old.wave, from: start, rule: sign, trail: null, ...wayOut({ ...c, hand }, s, start, up, a, base) };
       if (Math.abs(b.qty) < (b.aim.size || 0) * 0.999) b.aim.sold = true; if (c.lead && b.aim.sold && Math.abs(b.qty) <= (b.aim.size || 0) * (Math.max(0.34, c.ride) + 0.01)) b.aim.led = "rest"; else if (!c.lead) b.aim.led = null; b.aim.size = Math.max(b.aim.size || 0, Math.abs(b.qty));
       if (c.wave) { const one = Math.abs(Math.log((b.aim.stop ?? b.aim.from * (1 - up * c.dip)) / b.aim.from)) || 0.01, sold = b.fills.filter((f) => f.role === "TPW" && f.time >= b.since).length; b.aim.wave = { ...waves(b.aim.wave && { ...b.aim.wave }, s.bars || [], up, b.since, b.aim.from, one), sold, last: s.bars?.at(-1)?.c }; }
       const n = Math.round(c.pull), l = up > 0 ? s.lows : s.highs; if (n && l?.length >= n) { const t = (up > 0 ? Math.min(...l.slice(-n)) : Math.max(...l.slice(-n))) - up * a * 0.1; if ((t - b.avg) * up > b.avg * 0.002 && (price - t) * up > a * 0.05 && (b.aim.trail === null || (t - b.aim.trail) * up > 0)) b.aim.trail = t; }
@@ -560,9 +563,13 @@ export class Engine {
     // The price of about an hour ago, a new one every quarter: a knife is measured from it.
     const quarter = Math.floor(now / 9e5); if (this.trace.at(-1)?.[0] !== quarter) { this.trace.push([quarter, price]); if (this.trace.length > 5) this.trace.shift(); }
     if (b.qty || !c.running || !b.paper) this.entry = null; else if (this.entry?.stamp !== stamp) this.entry = { stamp, price, n: this.entry ? this.entry.n + 1 : 0 };
-    const held5 = b.qty && c.lead && b.aim?.led ? (way || []).slice(-Math.round(c.lead)) : [], m = { best: b.best, lead: held5.length ? b.qty > 0 ? Math.min(...held5.map((k) => k.l)) : Math.max(...held5.map((k) => k.h)) : null, slow: this.sky?.avg, big: this.sky?.big, entry: this.entry?.price, waited: this.entry?.n, ref: this.trace.find(([q]) => q >= quarter - 4 && q <= quarter - 3)?.[1], price, now, room: this.room?.(), ...rules, bids: use("b", proven.b), asks: use("a", proven.a) };
+    if (b.qty && c.lead && b.aim?.led) { const t = leadOf(way || [], Math.sign(b.qty), Math.round(c.lead)); if (t && (b.aim.lead == null || (t - b.aim.lead) * b.qty > 0)) b.aim.lead = t; }
+    const m = { best: b.best, lead: b.qty && c.lead && b.aim?.led ? b.aim.lead ?? null : null, slow: this.sky?.avg, big: this.sky?.big, entry: this.entry?.price, waited: this.entry?.n, ref: this.trace.find(([q]) => q >= quarter - 4 && q <= quarter - 3)?.[1], price, now, room: this.room?.(), ...rules, bids: use("b", proven.b), asks: use("a", proven.a) };
     const ease = iso || spot ? 1 : this.ease?.() ?? 1, lever = spot ? 1 : c.lever * ease, work = { ...c, ...(strict ? { nostop: false, bear: true } : c.fix > 0 ? { bear: true } : {}), ...(spot ? { shorts: false } : {}), funds: iso ? Math.min(c.stake, Math.max(0, b.funds + b.cash)) * lever : c.funds * lever, lever, risk: iso ? 1 : c.risk * ease, share: this.auto?.share };
     let want = plan(work, mode, s, b, m).filter((w) => !(this.quiet.get(w.role) > now));
+    /* One clock for all (the owner, 01.01.2027: "одинаковая траектория для всего проекта"). The time machine goes in with the trend when a candle has closed; the live one did it at any second, by a price inside
+       the candle, so the same way of play took other deals with other goals. Now both wait for the close. The first deal after START goes in at once, and so does one the owner has named. */
+    if (this.auto && c.rule && !(saidOf(c, c.symbol, price, b) > 0 || saidOf(c, c.symbol, price, b) < 0)) { if (b.qty) this.hasty = false; if (!this.hasty && !(now - (stamp + c.tf * 6e4) < 96e4)) want = want.filter((w) => !/^A[+\-R]$/.test(w.role) || w.aim?.flip || b.orders.some((o) => o.role === w.role)); }
     if (c.nostop && !strict && !c.rule) want = want.filter((w) => w.role !== "SL");
     const told = c.mode === "auto" && !!saidOf(c, c.symbol, price, b);
     if (this.peak && !b.qty && c.mode === "auto" && !told) want = want.filter((w) => w.reduce);
@@ -619,3 +626,5 @@ export function tripsOf(fills) {
   }
   return out;
 }
+/** The place behind the n-th candle from the end among those that go our way: under its low for a long, over its high for a short. Fewer of them than n: behind the first there is. */
+export function leadOf(days, up, n) { let k = null, c = 0; for (let i = days.length - 1; i >= 0 && c < n; i -= 1) if ((days[i].c - days[i].o) * up > 0) { k = days[i]; c += 1; } return k ? up > 0 ? k.l : k.h : null; }

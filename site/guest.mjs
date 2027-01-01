@@ -12,6 +12,7 @@ import { atr, greater, marks } from "../core/indicators.mjs";
 import { nameOf, read } from "../core/figures.mjs";
 import { ODDS } from "../core/odds.mjs";
 import { ENOUGH, SCOUTS, coinOf, handOn } from "../core/hands.mjs";
+import { worth } from "../core/learned.mjs";
 import { DOWN, PAIR, RULES, drawn, isDown, isPair, isSymbol, pairCandles } from "../core/pair.mjs";
 import { Feed, STREAMS } from "../core/stream.mjs";
 // A browser gives its fetch only to the window itself.
