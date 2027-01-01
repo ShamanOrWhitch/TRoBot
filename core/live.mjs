@@ -163,7 +163,7 @@ export class Real extends Online {
         const more = o.qty * (o.type === "market" ? b.price : o.price);
         /* At the exchange a coin has one long and one short, so each side has one master: who is in a deal there keeps it, and a resting order of another way gives place to one that goes in now. */
         { const coin = coinOf(symbol), s = o.side === "Buy" ? 1 : -1, rivals = all.filter((q) => q.coin === coin && q.symbol !== symbol); if (rivals.some((q) => Math.sign(q.b.lq || q.b.qty) === s || q.b.gone.some((x) => !x.reduce && (x.side === "Buy" ? 1 : -1) === s))) continue; const lies = rivals.flatMap((q) => q.b.orders.filter((x) => !x.reduce && x.asked && (x.side === "Buy" ? 1 : -1) === s).map((x) => [q.b, x])); if (lies.length) { if (o.type === "market") for (const [y, x] of lies) y.cancel((z) => z === x); continue; } }
-        if (!c.running || e.halted || b.hold || used + more > most) { if (used + more > most) o.poor = true; continue; }
+        if (!c.running && o.role !== "AN" || e.halted || b.hold || used + more > most) { if (used + more > most) o.poor = true; continue; }
         used += more;
       }
       o.asked = true; o.sentAt = now; send.push([symbol, b, o]);
@@ -176,7 +176,7 @@ export class Real extends Online {
       const coin = coinOf(symbol), tick = this.data.get(coin).rules.tick, from = o.type === "market" ? b.price : o.price, side = o.side === "Buy" ? 1 : -1;
       try {
         if (!o.reduce && b.ready !== c.lever) { await a.prepare(coin, c.lever, this.data.get(coin).rules.lever); b.ready = c.lever; }
-        await a.create(coin, o, o.reduce ? 0 : roundTo(from * (1 - side * b.far(c.maxLoss, (o.qty + (b.qty * side > 0 ? Math.abs(b.qty) : 0)) * from)), tick)); o.sent = true;
+        await a.create(coin, o, o.reduce ? 0 : roundTo(from * (1 - side * b.far(all.find((q) => q.b === b).e.c.maxLoss, (o.qty + (b.qty * side > 0 ? Math.abs(b.qty) : 0)) * from)), tick)); o.sent = true;
       } catch (x) {
         if (x.code === 110072) { o.sent = true; continue; }
         bad.push(`${symbol} ${o.role}: ${why(x)}`); if (!x.code) continue;   // no answer: the next round looks it up by its name
@@ -185,9 +185,9 @@ export class Real extends Online {
         if (o.role === "SL" && [110092, 110093].includes(x.code)) { b.drop(o); b.place({ role: "SL", type: "market", reduce: true, side: o.side, qty: o.qty }); }
       }
     }
-    for (const { symbol, coin, b } of all) if (b.qty && !b.wait) {
+    for (const { symbol, coin, b, e } of all) if (b.qty && !b.wait) {
       const rules = this.data.get(coin)?.rules; if (!rules) continue; if (!mine()) return bad;
-      const at = b.last_resort(c.maxLoss, rules.tick); if (at > 0 && Math.abs(at - b.stop) > Math.max(rules.tick * 1.5, at * 0.002)) try { await a.stop(coin, at, Math.sign(b.qty)); b.stop = at; } catch (x) { bad.push(`${symbol}, стоп на бирже: ${why(x)}`); }
+      const at = b.last_resort(e.c.maxLoss, rules.tick); if (at > 0 && Math.abs(at - b.stop) > Math.max(rules.tick * 1.5, at * 0.002)) try { await a.stop(coin, at, Math.sign(b.qty)); b.stop = at; } catch (x) { bad.push(`${symbol}, стоп на бирже: ${why(x)}`); }
     }
     return bad;
   }

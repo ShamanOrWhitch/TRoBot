@@ -17,7 +17,7 @@ export class Purse {
     for (const [symbol, b] of Object.entries(saved?.brokers || {})) if (isSymbol(coinOf(symbol))) { const e = this.make(symbol, broker(b.funds, b)); e.leaving = b.leaving || null; e.recall(b.memo); if (awake) kept.add(symbol); }
     this.sync(kept);
   }
-  make(symbol, broker = this.broker(this.c.funds)) { const e = new Engine(broker, { ...this.c, ...this.side(symbol), symbol: coinOf(symbol), funds: broker.funds }, (x) => this.log({ symbol, ...x })); e.room = () => { let x = this.money * this.c.lever * (this.twins ? 2 : 1); for (const o of this.engines.values()) if (o !== e) x -= Math.abs(o.broker.qty * o.broker.price); return Math.max(0, x); }; e.ease = () => this.ease; e.strict = () => this.strict; this.engines.set(symbol, e); return e; }
+  make(symbol, broker = this.broker(this.c.funds)) { const e = new Engine(broker, { ...this.c, ...this.side(symbol), symbol: coinOf(symbol), funds: broker.funds }, (x) => this.log({ symbol, ...x })); e.room = () => { let x = this.money * this.c.lever * (this.twins ? 2 : 1); for (const o of this.engines.values()) if (o !== e) x -= Math.abs(o.broker.qty * o.broker.price); return Math.max(0, x); }; e.ease = () => this.ease; e.strict = () => this.strict; if (symbol.endsWith(":P")) e.owned = true; this.engines.set(symbol, e); return e; }
   // The autopilot gives every coin its part. Figures and strong buyers are rare, so there each coin may take from the whole purse.
   // How many stakes the money is cut into, for the ways that watch the whole market.
   get pieces() { return this.c.mode === "three" ? THREE.share : TRAP.share; }
@@ -43,11 +43,13 @@ export class Purse {
   get hands() { if (this.team.length) return this.team.map((m) => [suffixOf(m), 0.5]); return this.strict || this.c.mode !== "auto" || !this.c.longs || !this.c.shorts || isPair(this.c.symbol) || this.thin ? [] : Object.entries({ ":K": this.c.knives, ":B": this.c.buyers, ":V": this.c.spikes, ":F": this.c.shapes }).filter(([, part]) => part > 0); }
   get every() { const trend = this.c.longs || this.c.shorts || !this.team.length, ends = [...(trend ? [""] : []), ...(this.twins ? [DOWN] : []), ...this.hands.map(([k]) => k)]; const own = ends.length > 1 || !trend ? this.active.flatMap((s) => ends.map((x) => s + x)) : this.active, more = this.scouts; return more.length ? [...own, ...more.flatMap((s) => this.hands.map(([k]) => s + k))] : own; }
   /* Which of them are let in. A coin keeps the ways whose score is above nothing; a deal that stands is led to its end whatever the table says. */
-  get keys() { const l = this.every; if (!this.c.learn || this.c.mode !== "auto" || this.named.length) return l; const good = l.filter((k) => this.engines.get(k)?.broker.qty || this.score(k) > 0); return good.length ? good : [[...l].sort((a, b) => this.score(b) - this.score(a))[0]]; }
+  get bid() { return [...this.engines].filter(([k, e]) => k.endsWith(":P") && (e.push || e.broker.qty || e.broker.busy)).map(([k]) => k); }
+  get keys() { const l = this.led; return [...l, ...this.bid.filter((k) => !l.includes(k))]; }
+  get led() { const l = this.every; if (!this.c.learn || this.c.mode !== "auto" || this.named.length) return l; const good = l.filter((k) => this.engines.get(k)?.broker.qty || this.score(k) > 0); return good.length ? good : [[...l].sort((a, b) => this.score(b) - this.score(a))[0]]; }
   score(key) { const k = coinOf(key) + this.wayOf(key); this.scores ||= new Map(); if (!this.scores.has(k)) this.scores.set(k, worth(coinOf(key).replace(/USDT$/, ""), this.wayOf(key), this.own).score); return this.scores.get(k); }
   wayOf(key) { return handOn(key) || (isDown(key) ? "down" : this.twins || !this.c.shorts ? "up" : this.c.longs ? "up" : "down"); }
   /** Every deal that has closed since the last look goes into the robot's own table. */
-  study() { for (const [key, e] of this.engines) { const l = tripsOf(e.broker.fills).filter((d) => d.end > (this.told[key] || 0)); if (!l.length) continue; if (this.told[key] !== undefined || this.c.running) for (const d of l) this.scores = null, note(this.own, coinOf(key).replace(/USDT$/, ""), handOn(key) || (d.up > 0 ? "up" : "down"), d.profit / Math.max(5, e.broker.funds) * 100); this.told[key] = l.at(-1).end; } }
+  study() { for (const [key, e] of this.engines) { const l = tripsOf(e.broker.fills).filter((d) => d.end > (this.told[key] || 0)); if (!l.length) continue; if (this.told[key] !== undefined || this.c.running) for (const d of l) this.scores = null, note(this.own, coinOf(key).replace(/USDT$/, ""), !key.endsWith(":P") && handOn(key) || (d.up > 0 ? "up" : "down"), d.profit / Math.max(5, e.broker.funds) * 100); this.told[key] = l.at(-1).end; } }
   /** The coins that only the hands watch, beside the coins of the basket. knows: has this place the prices of a coin (the time machine has not all). */
   get scouts() {
     if (!this.c.scouts || !this.c.whole || !this.hands.length) return [];
@@ -65,7 +67,8 @@ export class Purse {
   /** What the other engines of this coin hold beside the one that is shown. */
   others(symbol, e) { return [symbol, symbol + DOWN, ...Object.keys(HANDS).map((k) => symbol + k)].map((k) => this.engines.get(k)).filter((x) => x && x !== e); }
   /** The one to be shown for a coin: the side that is in a deal, or the one the days are for. */
-  lead(symbol) { const up = this.engines.get(symbol), down = this.engines.get(symbol + DOWN); if (!down && !up) return this.others(symbol, null).sort((x, y) => Math.abs(y.broker.qty * y.broker.price) - Math.abs(x.broker.qty * x.broker.price))[0]; if (!down) return up; if (!up) return down; return up.broker.qty ? up : down.broker.qty || down.sky?.mode === "down" ? down : up; }
+  lead(symbol) { const up = this.engines.get(symbol), down = this.engines.get(symbol + DOWN); if (!up?.broker.qty && !down?.broker.qty) { const h = this.others(symbol, null).filter((x) => x.broker.qty).sort((x, y) => Math.abs(y.broker.qty * y.broker.price) - Math.abs(x.broker.qty * x.broker.price))[0]; if (h) return h; }   // whoever is in a deal there is the one to be shown
+    if (!down && !up) return this.others(symbol, null).sort((x, y) => Math.abs(y.broker.qty * y.broker.price) - Math.abs(x.broker.qty * x.broker.price))[0]; if (!down) return up; if (!up) return down; return up.broker.qty ? up : down.broker.qty || down.sky?.mode === "down" ? down : up; }
   get held() { return [...this.engines.values()].some((e) => e.broker.qty); }
   // Every engine gets the settings of the purse; those that are not on the switch any more finish and go.
   // kept: the coins that go on with the money they had when the robot fell asleep; dividing it anew each time would forget what they have earned.
@@ -73,6 +76,7 @@ export class Purse {
     const active = this.keys, part = this.c.funds / this.parts;
     for (const symbol of active) {
       const e = this.engines.get(symbol) || this.make(symbol); e.leaving = null;
+      if (symbol.endsWith(":P")) { const { funds, symbol: _, ...own } = this.c; e.configure({ ...own, ...this.side(symbol), maxLoss: e.bidLoss ?? e.c.maxLoss }); continue; }
       const { funds, symbol: _, ...own } = this.c, rest = { ...own, ...this.side(symbol) }; e.configure(e.broker.qty || kept.has(symbol) ? rest : { ...rest, funds: Math.max(5, part * (this.hands.length ? this.weight(symbol) : 1)) });
     }
     if (!kept.size) this.level();
@@ -91,13 +95,13 @@ export class Purse {
     // The grid needs all it has: nothing is put aside from it.
     if (this.c.grow && now > this.top && this.c.mode !== "wide" && !isPair(this.c.symbol)) { const x = (now - this.top) * this.c.save; this.box += x; this.top = now - x; }
     const active = this.keys; if (active.some((s) => !this.engines.has(s))) return this.sync(new Set(this.engines.keys()));   // the years of more coins have come meanwhile
-    for (const s of active) { const part = Math.max(5.3, this.money / this.parts * this.weight(s)), e = this.engines.get(s), b = e.broker; if (b.qty || b.busy || Math.abs(part - b.funds) < b.funds * 0.03 && Math.abs(b.cash) < b.funds * 0.03) continue;   // what it has lost or earned is counted in: only the money of now matters
+    for (const s of active) { if (s.endsWith(":P")) continue; const part = Math.max(5.3, this.money / this.parts * this.weight(s)), e = this.engines.get(s), b = e.broker; if (b.qty || b.busy || Math.abs(part - b.funds) < b.funds * 0.03 && Math.abs(b.cash) < b.funds * 0.03) continue;   // what it has lost or earned is counted in: only the money of now matters
       this.done += b.cash; b.cash = 0; e.configure({ funds: part }); }
   }
   /* Called after every move of the market. With play money nothing makes the bot sit: when the working money is over, it is
      taken from the box, up to the sum it was given; it stops only when there is nothing left to make an order with. */
   sweep() {
-    this.study();
+    this.study(); this.kickOff();
     if (this.c.running && !this.strict) {
       this.level(); if (this.money < 5 && !this.held) { const x = Math.min(this.box, this.c.funds - this.money); if (x > 0 && this.money + x >= 5) { this.box -= x; this.taken += x; this.log({ event: "refill", sum: x }); this.level(); } else this.flat("Деньги кончились"); }
       const active = this.keys; for (const [symbol, e] of this.engines) if (!active.includes(symbol) && !e.broker.qty && !e.broker.busy) this.drop(symbol); return;
@@ -118,7 +122,21 @@ export class Purse {
     if (!coins) throw Error("Корзина: от 1 до 12 монет через пробел, например XRP SOL ETC");
     if (c.funds !== this.c.funds && this.held) throw Error("Сумму можно менять, когда позиций нет");
     if (c.funds !== this.c.funds) this.top = this.peak = this.taken = 0;
-    this.c = c; this.coins = coins; this.sync();
+    const go = c.running && !this.c.running && c.kick; this.c = c; this.coins = coins; this.sync(); this.kick = go ? { tries: 0 } : c.running ? this.kick : null;
+  }
+  /** What a deal may cost at the most: the loss the owner allows, and no more than is left till it. */
+  get spare() { let open = 0; for (const [k, e] of this.engines) if (k.endsWith(":P") && (e.broker.qty || e.push)) open += (e.bidLoss || 0) * e.broker.funds; return Math.max(0, Math.min(this.money * this.c.maxLoss, this.strict ? this.closed - this.c.funds * (1 - this.c.maxLoss) : Infinity) - open); }
+  /** GO IN NOW on a coin: part of all the money. A deal that stands this way already is added to. */
+  enter(symbol, up, part = this.c.part, now = Date.now(), share = this.spare) {
+    const coin = coinOf(symbol), money = this.money, funds = money * part, worth = funds * this.c.lever, loss = share; if (isPair(coin)) throw Error("Это для монет биржи"); if (!(part > 0 && part <= 1)) throw Error("Часть денег: от 1 до 100%"); if (worth < 5.3) throw Error("Это всего $" + worth.toFixed(2) + ", а биржа берёт от $5. Подвинь часть до " + Math.ceil(5.3 / (money * this.c.lever) * 100) + "%"); if (loss < 0.1) throw Error("Предел потери уже занят открытыми сделками. Подними «Закрыть сделку, если потеряла» или закрой одну");
+    const bid = { up, t: now, worth, loss }, same = [...this.engines].find(([k, e]) => coinOf(k) === coin && Math.sign(e.broker.qty) === up); if (same) { same[1].push = bid; same[1].halted = null; return "add"; }
+    const key = coin + ":P", was = this.engines.get(key); if (was?.broker.qty) throw Error("По этой монете уже стоит твоя сделка в другую сторону"); if (was) this.drop(key); const e = this.make(key, this.broker(Math.max(1, funds))); e.bidLoss = Math.min(0.9, loss / Math.max(1, funds)); e.push = bid; this.sync(); return "new";
+  }
+  /* START: a part at once (kick). One side is switched on - there, whatever the days say: he has pressed it; both - where the trend of the coin goes. As many coins as the smallest order allows, the best first. */
+  kickOff() {
+    if (!this.kick || !this.c.running) return; const { longs, shorts } = this.c, one = this.c.mode === "auto" && longs !== shorts ? longs ? 1 : -1 : 0, trend = this.c.mode === "auto" && (longs || shorts), list = []; let blind = 0; if (!trend || this.named.length) { this.kick = null; return; }
+    for (const s of this.active) { const l = [...this.engines].filter(([k]) => coinOf(k) === s), sky = l.map(([, e]) => e.sky?.mode).find(Boolean); if (!sky || !l.some(([, e]) => e.view?.price || e.broker.price)) { blind += 1; continue; } if (l.some(([, e]) => e.broker.qty)) continue; const up = one || (sky === "up" ? 1 : sky === "down" ? -1 : 0), score = up && worth(s.replace(/USDT$/, ""), up > 0 ? "up" : "down", this.own).score; if (up && (one || !this.c.learn || score > 0)) list.push({ s, up, score }); }
+    if (blind && (this.kick.tries += 1) < 60) return; this.kick = null; const all = this.spare, n = Math.min(list.length, Math.floor(this.money * this.c.part * this.c.lever / 5.3)); for (const x of list.sort((a, b) => b.score - a.score).slice(0, n)) try { this.enter(x.s, x.up, this.c.part / n, undefined, all / n); } catch (e) { this.log({ symbol: x.s, event: "kick", why: e.message }); }
   }
   /** side: only the deal that goes this way, the other one plays on. */
   softly(side = 0) { if (side) { for (const e of this.engines.values()) if (Math.sign(e.broker.qty) === side) e.softly(true); return; } this.c = { ...this.c, running: false }; for (const e of this.engines.values()) e.softly(); }
