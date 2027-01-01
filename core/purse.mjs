@@ -1,7 +1,7 @@
 import { DEFAULTS, Engine, MANY, TRAP, cleanConfig } from "./engine.mjs";
 import { PaperBroker } from "./paper.mjs";
 import { DOWN, isDown, isPair, isSymbol } from "./pair.mjs";
-import { ALL, ENOUGH, FAMOUS, HANDS, SCOUTS, coinOf, handOn } from "./hands.mjs"; import { THREE } from "./three.mjs";
+import { ALL, ENOUGH, FAMOUS, HANDS, SCOUTS, coinOf, handOn, suffixOf } from "./hands.mjs"; import { THREE } from "./three.mjs";
 /* The leverage that regulates itself: all of it while the money is at its highest, less and less after losses, and
    at `keep` of the highest money only the own money is left, no leverage. What a figure may cost shrinks with it. */
 export const SMART = { keep: 0.5 };
@@ -39,8 +39,9 @@ export class Purse {
      Only while the autopilot plays both ways: UP alone and DOWN alone stay as the owner likes them. */
   // The leverage counts: a dollar at x20 is an order of twenty (the owner, 30.12.2026).
   get thin() { return this.c.iso ? this.c.stake * this.c.lever < 5.3 : this.c.funds * this.c.lever / this.active.length < (this.c.whole ? 5.3 : ENOUGH); }
-  get hands() { return this.strict || this.c.mode !== "auto" || !this.c.longs || !this.c.shorts || isPair(this.c.symbol) || this.thin ? [] : Object.entries({ ":K": this.c.knives, ":B": this.c.buyers, ":V": this.c.spikes, ":F": this.c.shapes }).filter(([, part]) => part > 0); }
-  get keys() { const ends = ["", ...(this.twins ? [DOWN] : []), ...this.hands.map(([k]) => k)]; const own = ends.length > 1 ? this.active.flatMap((s) => ends.map((x) => s + x)) : this.active, more = this.scouts; return more.length ? [...own, ...more.flatMap((s) => this.hands.map(([k]) => s + k))] : own; }
+  get team() { return this.c.mode === "auto" && !isPair(this.c.symbol) && !this.named.length ? this.c.team || [] : []; }
+  get hands() { if (this.team.length) return this.team.map((m) => [suffixOf(m), 0.5]); return this.strict || this.c.mode !== "auto" || !this.c.longs || !this.c.shorts || isPair(this.c.symbol) || this.thin ? [] : Object.entries({ ":K": this.c.knives, ":B": this.c.buyers, ":V": this.c.spikes, ":F": this.c.shapes }).filter(([, part]) => part > 0); }
+  get keys() { const trend = this.c.longs || this.c.shorts || !this.team.length, ends = [...(trend ? [""] : []), ...(this.twins ? [DOWN] : []), ...this.hands.map(([k]) => k)]; const own = ends.length > 1 || !trend ? this.active.flatMap((s) => ends.map((x) => s + x)) : this.active, more = this.scouts; return more.length ? [...own, ...more.flatMap((s) => this.hands.map(([k]) => s + k))] : own; }
   /** The coins that only the hands watch, beside the coins of the basket. knows: has this place the prices of a coin (the time machine has not all). */
   get scouts() {
     if (!this.c.scouts || !this.c.whole || !this.hands.length) return [];
@@ -50,7 +51,7 @@ export class Purse {
   }
   /** What part of a coin's money this engine has. All that work at once have as much as before: the hands take theirs from the two sides. */
   weight(key) { const hands = this.hands, own = hands.find(([k]) => String(key).endsWith(k)), all = this.twins ? 2 : 1; const here = this.active.length, seen = own ? here + this.scouts.length : here, thinner = !own || seen === here ? 1 : own[0] === ":B" ? Math.min(1, here / 4) : here / seen;   // a strong buyer is rare: a quarter of the purse for each, the room does the rest
-    return (own ? own[1] * all * thinner : this.c.whole ? 1 : 1 - hands.reduce((x, [, p]) => x + p, 0)) * this.each; }
+    return (own ? own[1] * all * thinner : this.c.whole || this.team.length ? 1 : 1 - hands.reduce((x, [, p]) => x + p, 0)) * this.each; }
   side(key) { if (handOn(key)) return { mode: handOn(key), longs: true, shorts: true }; if (!this.twins) return {};
     // Usually the first engine of a coin is for the way up; when it already holds a short, the second one takes the way up beside it.
     const coin = coinOf(key), a = this.engines.get(coin)?.broker.qty || 0, b = this.engines.get(coin + DOWN)?.broker.qty || 0, turned = a < 0 || b > 0, down = isDown(key) !== turned; return down ? { longs: false, shorts: true } : { longs: true, shorts: false }; }
@@ -58,7 +59,7 @@ export class Purse {
   /** What the other engines of this coin hold beside the one that is shown. */
   others(symbol, e) { return [symbol, symbol + DOWN, ...Object.keys(HANDS).map((k) => symbol + k)].map((k) => this.engines.get(k)).filter((x) => x && x !== e); }
   /** The one to be shown for a coin: the side that is in a deal, or the one the days are for. */
-  lead(symbol) { const up = this.engines.get(symbol), down = this.engines.get(symbol + DOWN); if (!down) return up; if (!up) return down; return up.broker.qty ? up : down.broker.qty || down.sky?.mode === "down" ? down : up; }
+  lead(symbol) { const up = this.engines.get(symbol), down = this.engines.get(symbol + DOWN); if (!down && !up) return this.others(symbol, null).sort((x, y) => Math.abs(y.broker.qty * y.broker.price) - Math.abs(x.broker.qty * x.broker.price))[0]; if (!down) return up; if (!up) return down; return up.broker.qty ? up : down.broker.qty || down.sky?.mode === "down" ? down : up; }
   get held() { return [...this.engines.values()].some((e) => e.broker.qty); }
   // Every engine gets the settings of the purse; those that are not on the switch any more finish and go.
   // kept: the coins that go on with the money they had when the robot fell asleep; dividing it anew each time would forget what they have earned.

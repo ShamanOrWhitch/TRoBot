@@ -216,3 +216,9 @@ test("a named deal goes alone and leaves the basket as it was; without it the wh
   assert.deepEqual(p.active, ["XRPUSDT", "SOLUSDT", "ADAUSDT"]); p.set({ symbol: "SOLUSDT", lines: { SOLUSDT: line } }); assert.deepEqual(p.active, ["SOLUSDT"]); assert.deepEqual(p.coins, ["XRPUSDT", "SOLUSDT", "ADAUSDT"]); p.set({ symbol: "XRPUSDT" }); assert.deepEqual(p.active, ["SOLUSDT"], "another coin on the screen changes nothing for the deal");
   p.set({ lines: { SOLUSDT: { ...line, once: false } } }); assert.equal(p.active.length, 3);
 });
+test("the ways of play are switched on one by one and work together, each with a deal of its own; the trend may be off", async () => {
+  const { Purse } = await import("../core/purse.mjs"), base = { funds: 100, mode: "auto", rule: true, symbol: "XRPUSDT", twin: true, knives: 0, buyers: 0, shapes: 0 }, keys = (o) => [...new Purse({ coins: ["XRPUSDT"], config: { ...base, ...o } }).engines].map(([k, e]) => k.slice(7) + e.c.mode + (e.c.longs ? "+" : "") + (e.c.shorts ? "-" : ""));
+  assert.deepEqual(keys({ longs: true, shorts: false, team: ["range", "knife"] }).sort(), [":Kknife+-", ":Rrange+-", "auto+"]); assert.deepEqual(keys({ longs: false, shorts: false, team: ["break", "contra"] }).sort(), [":Ccontra+-", ":Xbreak+-"], "without the trend at all");
+  assert.deepEqual(keys({ longs: true, shorts: true, team: ["figure"] }).sort(), [":Dauto-", ":Ffigure+-", "auto+"]); assert.deepEqual(keys({ longs: false, shorts: false, team: [] }), ["auto+"], "nothing is not a choice"); assert.deepEqual(keys({ longs: true, shorts: false, team: ["nonsense", "wide"] }), ["auto+"]);
+  const p = new Purse({ coins: ["XRPUSDT"], config: { ...base, longs: false, shorts: false, team: ["break", "knife"] } }); assert.ok(p.lead("XRPUSDT")); assert.equal(new Purse(JSON.parse(JSON.stringify(p.save()))).engines.size, 2, "and it is remembered");
+});

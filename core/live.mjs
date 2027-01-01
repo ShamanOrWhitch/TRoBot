@@ -83,6 +83,7 @@ export async function recognise({ key, secret }, options = {}) {
 
 export class Real extends Online {
   constructor(api, account, saved, log, save) {
+    if (saved?.config && saved.config.refill === undefined) saved = { ...saved, config: { ...saved.config, refill: false } };   // new buys with real money begin only when the owner ticks them
     super(api, null, log, save); this.account = account; this.log = log; this.since = Number(saved?.since) || Date.now(); this.done = saved?.ids || []; this.odd = new Map(); this.balance = null; this.follow = saved?.follow !== false;
     this.purse = new Purse(saved || { coins: ["XRPUSDT", "ADAUSDT"], config: { funds: 20, mode: "auto" } }, log, { knives: 0, buyers: 0, spikes: 0, shapes: 0 }, (funds, was) => new LiveBroker(funds, was));
     this.purse.strict = true; this.purse.fixed = { ...this.purse.fixed, iso: false }; this.purse.c.iso = false;   // real money: the limit of loss of the owner stops the bot, and only he starts it again
@@ -159,6 +160,8 @@ export class Real extends Online {
       if (o.asked || o.tryAt > now) continue;
       if (!o.reduce) {
         const more = o.qty * (o.type === "market" ? b.price : o.price);
+        /* At the exchange a coin has one long and one short, so each side has one master: who is in a deal there keeps it, and a resting order of another way gives place to one that goes in now. */
+        { const coin = coinOf(symbol), s = o.side === "Buy" ? 1 : -1, rivals = all.filter((q) => q.coin === coin && q.symbol !== symbol); if (rivals.some((q) => Math.sign(q.b.lq || q.b.qty) === s || q.b.gone.some((x) => !x.reduce && (x.side === "Buy" ? 1 : -1) === s))) continue; const lies = rivals.flatMap((q) => q.b.orders.filter((x) => !x.reduce && x.asked && (x.side === "Buy" ? 1 : -1) === s).map((x) => [q.b, x])); if (lies.length) { if (o.type === "market") for (const [y, x] of lies) y.cancel((z) => z === x); continue; } }
         if (!c.running || e.halted || b.hold || used + more > most) { if (used + more > most) o.poor = true; continue; }
         used += more;
       }
