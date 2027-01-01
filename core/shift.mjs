@@ -16,7 +16,7 @@ export function shift(saved, market, now = Date.now(), most = 2000) {
   let t = Math.ceil((Number(saved.at) || now) / BASE) * BASE, lived = 0; const first = Math.max(0, ...[...data.values()].filter(Boolean).map((d) => d.x.candles[0].t)); if (t < first) t = first;
   for (; t + BASE <= end && lived < most; t += BASE, lived += 1) {
     for (const [s, e] of [...p.engines]) { const r = life(s, e, t); if (!r) continue; while (r.now !== undefined && r.now < t) r.i += 1; if (r.now === t) r.step(); }
-    p.sweep(); if (!p.c.running && ![...p.engines.values()].some((e) => e.broker.orders.length)) { t += BASE; lived += 1; break; }
+    p.sweep(t); if (!p.c.running && ![...p.engines.values()].some((e) => e.broker.orders.length)) { t += BASE; lived += 1; break; }
   }
   const out = p.save(); out.config = { ...out.config, levels: kept || "both" }; out.at = lived ? t : saved.at || now;
   return { saved: out, lived, trades: Math.max(0, trades(p) - before), note: bad.size ? "Нет цен: " + [...bad].join(", ") : null };

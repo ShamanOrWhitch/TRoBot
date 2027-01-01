@@ -45,6 +45,11 @@ test("offline: the same switch lives in the history, turns with the market, and 
   assert.throws(() => w.restart("1999-01-01"), /Начало/); w.restart("2024-02-20"); assert.equal(w.purse.equity(), 1000); assert.equal(w.purse.c.running, false);
   const none = new Offline({ ...hist(), candles: () => [] }, { coins: ["AUSDT"] }, () => {}, () => {}); assert.throws(() => none.step(), /Нет истории/);
 });
+test("offline too START goes in at once with a part, once and by the clock of the history; GO IN NOW there as well", () => {
+  const w = new Offline(hist(), { coins: ["AUSDT", "BUSDT"], config: { twin: false, funds: 1000, mode: "auto", longs: true, shorts: false, enter: "bottom", knives: 0, buyers: 0, shapes: 0 }, now: start + 60 * DAY }, () => {}, () => {}), an = () => [...w.purse.engines.values()].flatMap((e) => e.broker.fills).filter((f) => f.role === "AN");
+  w.purse.set({ running: true, kick: true, part: 0.3 }); for (let i = 0; i < 24; i += 1) w.step(); const l = an(); assert.equal(l.length, 2, "one for each coin, not one for each step"); assert.ok(l.every((f) => f.side === "Buy" && f.time <= w.now)); const worth = l.reduce((x, f) => x + f.qty * f.price, 0); assert.ok(worth > 50 && worth <= 1000 * 0.3 * w.purse.c.lever * 1.02, String(worth));
+  w.purse.enter("AUSDT", 1, 0.1, w.now); for (let i = 0; i < 6; i += 1) w.step(); assert.equal(an().length, 3, "added once");
+});
 const market = (now, price, calls = []) => ({ tickers: async () => [{ symbol: "AUSDT", bid: price() - 0.0001, ask: price() + 0.0001, funding: 0.0001 }], rules: async () => rules,
   klines: async (s, i, from, to) => { calls.push([from, to]); return Array.from({ length: Math.floor((to - from) / BASE) + 1 }, (_, n) => ({ t: from + n * BASE, o: 1, c: 1, h: n === 3 ? 1.3 : 1.01, l: 0.99, v: 1 })); },
   candles: async (s, i) => i === "D" ? Array.from({ length: 202 }, (_, n) => ({ t: Math.floor(now / DAY) * DAY - (201 - n) * DAY, o: 1, h: 1, l: 1, c: 0.5 + n / 1000, v: 1 })) : bars(100, 1e9, Math.floor(now / 144e5) * 144e5 - 99 * 144e5).map((k, n) => ({ ...k, t: Math.floor(now / 144e5) * 144e5 - (99 - n) * 144e5 })), book: async () => ({ b: [[price() - 0.0001, 1e9]], a: [[price() + 0.0001, 1e9]] }), trades: async () => [] });

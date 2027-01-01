@@ -26,13 +26,13 @@ export class Replay {
   step() {
     const { data: x, engine: e } = this, k = x.candles[this.i]; if (!k) return false;
     const now = k.t + BASE, fills = e.broker.fills.length, last = e.broker.fills.at(-1);
-    e.now = now;
+    e.now = now; e.slow = true;   // here a step is a quarter of an hour: what he has told to do now lives for an hour and is thought of at once
     while (this.f < this.funding.length && this.funding[this.f][0] <= k.t) e.broker.funding(this.funding[this.f++][1], k.o);
     e.broker.onBar(k, now);
     const filled = e.broker.fills.length !== fills || e.broker.fills.at(-1) !== last;
     if (filled) for (const f of e.broker.fills.slice(last ? e.broker.fills.indexOf(last) + 1 : 0)) e.log({ event: "fill", ...f });
     this.b = upTo(x.bars, x.ms, now, this.b); this.d = upTo(x.days, DAY, now, this.d);
-    if (this.b > 60 && (filled || ["knife", "spike", "trap", "three", "buyer"].includes(e.c.mode) || ["knife", "spike", "trap", "three", "buyer"].includes(e.broker.tag) || x.bars[this.b - 1].t + x.ms === now)) {
+    if (this.b > 60 && (filled || e.push || ["knife", "spike", "trap", "three", "buyer"].includes(e.c.mode) || ["knife", "spike", "trap", "three", "buyer"].includes(e.broker.tag) || x.bars[this.b - 1].t + x.ms === now)) {
       const s = x.sig[this.b - 1] ||= signals(x.bars.slice(Math.max(0, this.b - 300), this.b));
       if (x.wayAt !== this.d) { x.way = x.days.slice(Math.max(0, this.d - 5000), this.d); x.wayAt = this.d; }
       const none = { b: [], a: [] }; e.decide(e.c.mode === "figure" ? { ...s, seen: seenAt(x, this.b - 1) } : isPair(e.c.symbol) ? { ...s, usual: (x.mids ||= middles(x.days.map((k) => k.c)))[this.d - 1] || null } : e.c.mode === "buyer" ? { ...s, buyer: buyerAt(x.candles, this.i) } : e.c.mode === "three" ? { ...s, three: threeAt(x.candles, this.i, x.way) } : s, x.way, k.c, none, none, this.rules, now, 0, x.bars[this.b - 1].t);

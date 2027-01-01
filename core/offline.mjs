@@ -76,7 +76,7 @@ export class Offline {
     if (this.couple) return this.stepPair();
     const p = this.purse; let alive = false;
     for (const [symbol, e] of [...p.engines]) { const r = this.life(symbol, e); while (r.now !== undefined && r.now < this.now) r.i += 1; if (r.now === undefined) continue; alive = true; if (r.now === this.now) r.step(); }
-    if (alive) this.now += BASE; p.sweep();
+    if (alive) this.now += BASE; p.sweep(this.now);
     if (alive && !p.c.running && !this.closing && [...p.engines.values()].some((e) => e.broker.orders.some((o) => o.role === "FLAT"))) { this.closing = true; try { this.step(); } finally { this.closing = false; } }
     return alive;
   }

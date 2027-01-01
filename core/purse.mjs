@@ -100,8 +100,8 @@ export class Purse {
   }
   /* Called after every move of the market. With play money nothing makes the bot sit: when the working money is over, it is
      taken from the box, up to the sum it was given; it stops only when there is nothing left to make an order with. */
-  sweep() {
-    this.study(); this.kickOff();
+  sweep(now = Date.now()) {
+    this.study(); this.kickOff(now);
     if (this.c.running && !this.strict) {
       this.level(); if (this.money < 5 && !this.held) { const x = Math.min(this.box, this.c.funds - this.money); if (x > 0 && this.money + x >= 5) { this.box -= x; this.taken += x; this.log({ event: "refill", sum: x }); this.level(); } else this.flat("Деньги кончились"); }
       const active = this.keys; for (const [symbol, e] of this.engines) if (!active.includes(symbol) && !e.broker.qty && !e.broker.busy) this.drop(symbol); return;
@@ -133,10 +133,10 @@ export class Purse {
     const key = coin + ":P", was = this.engines.get(key); if (was?.broker.qty) throw Error("По этой монете уже стоит твоя сделка в другую сторону"); if (was) this.drop(key); const e = this.make(key, this.broker(Math.max(1, funds))); e.bidLoss = Math.min(0.9, loss / Math.max(1, funds)); e.push = bid; this.sync(); return "new";
   }
   /* START: a part at once (kick). One side is switched on - there, whatever the days say: he has pressed it; both - where the trend of the coin goes. As many coins as the smallest order allows, the best first. */
-  kickOff() {
+  kickOff(now = Date.now()) {
     if (!this.kick || !this.c.running) return; const { longs, shorts } = this.c, one = this.c.mode === "auto" && longs !== shorts ? longs ? 1 : -1 : 0, trend = this.c.mode === "auto" && (longs || shorts), list = []; let blind = 0; if (!trend || this.named.length) { this.kick = null; return; }
     for (const s of this.active) { const l = [...this.engines].filter(([k]) => coinOf(k) === s), sky = l.map(([, e]) => e.sky?.mode).find(Boolean); if (!sky || !l.some(([, e]) => e.view?.price || e.broker.price)) { blind += 1; continue; } if (l.some(([, e]) => e.broker.qty)) continue; const up = one || (sky === "up" ? 1 : sky === "down" ? -1 : 0), score = up && worth(s.replace(/USDT$/, ""), up > 0 ? "up" : "down", this.own).score; if (up && (one || !this.c.learn || score > 0)) list.push({ s, up, score }); }
-    if (blind && (this.kick.tries += 1) < 60) return; this.kick = null; const all = this.spare, n = Math.min(list.length, Math.floor(this.money * this.c.part * this.c.lever / 5.3)); for (const x of list.sort((a, b) => b.score - a.score).slice(0, n)) try { this.enter(x.s, x.up, this.c.part / n, undefined, all / n); } catch (e) { this.log({ symbol: x.s, event: "kick", why: e.message }); }
+    if (blind && (this.kick.tries += 1) < 60) return; this.kick = null; const all = this.spare, n = Math.min(list.length, Math.floor(this.money * this.c.part * this.c.lever / 5.3)); for (const x of list.sort((a, b) => b.score - a.score).slice(0, n)) try { this.enter(x.s, x.up, this.c.part / n, now, all / n); } catch (e) { this.log({ symbol: x.s, event: "kick", why: e.message }); }
   }
   /** side: only the deal that goes this way, the other one plays on. */
   softly(side = 0) { if (side) { for (const e of this.engines.values()) if (Math.sign(e.broker.qty) === side) e.softly(true); return; } this.c = { ...this.c, running: false }; for (const e of this.engines.values()) e.softly(); }
