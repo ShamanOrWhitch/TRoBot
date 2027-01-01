@@ -1,0 +1,19 @@
+/* The range after a squeeze (the owner, 02.01.2027: "сквизанет, мы хватаем, а дальше не торгует… боковик должен сразу включаться после таких тем, 3 волны, хотя бы 2").
+   A throw of `x` in an hour; when its end has stood `calm` quarters, the box is from that end to the highest bounce. From edge to edge by limits, `waves` deals at the most,
+   the stop behind the edge. Inside one candle the worst comes first. node tools/after.mjs COIN train|exam */
+import { fileURLToPath } from "node:url"; import { History } from "../core/history.mjs";
+const h = new History(fileURLToPath(new URL("../data/history", import.meta.url))), SPLIT = Date.UTC(2025, 6, 1), MAKER = 0.0002, TAKER = 0.0007;
+export function boxes(ks, x, calm = 4) {
+  const out = []; let last = -1e9; for (let i = 4; i < ks.length; i += 1) { if (i - last < 32) continue; const ref = ks[i - 4].c, down = 1 - ks[i].l / ref, up = ks[i].h / ref - 1, way = down >= x ? 1 : up >= x ? -1 : 0; if (!way) continue;
+    let e = i, far = way > 0 ? ks[i].l : ks[i].h, j = i + 1; for (; j < Math.min(ks.length, i + 96); j += 1) { const p = way > 0 ? ks[j].l : ks[j].h; if ((far - p) * way > 0) { far = p; e = j; } else if (j - e >= calm) break; }
+    if (j >= ks.length) break; let near = far; for (let k = e; k <= j; k += 1) { const p = way > 0 ? ks[k].h : ks[k].l; if ((p - near) * way > 0 && !(k === e && ks[k].t === ks[i].t)) near = p; } last = j; out.push({ i: j, way, lo: Math.min(far, near), hi: Math.max(far, near), t: ks[j].t }); } return out; }
+/* o: q - how far inside the edge we stand, s - the stop behind the edge, hours, waves, side: 0 both, 1 only out of the throw's end */
+export function play(ks, b, o) {
+  const H = b.hi - b.lo; if (H / b.lo < o.min) return []; const buy = b.lo + H * o.q, sell = b.hi - H * o.q, out = []; let pos = null;
+  for (let i = b.i + 1; i < Math.min(ks.length, b.i + 1 + o.hours * 4); i += 1) { const k = ks[i];
+    if (pos) { const up = pos.up, stop = up > 0 ? b.lo - H * o.s : b.hi + H * o.s, goal = up > 0 ? sell : buy, hit = up > 0 ? k.l <= stop : k.h >= stop, won = up > 0 ? k.h > goal : k.l < goal;
+      if (hit) { out.push((stop / pos.p - 1) * up - MAKER - TAKER); return out; } if (won && i > pos.i) { out.push((goal / pos.p - 1) * up - MAKER * 2); pos = null; if (out.length >= o.waves) return out; if (!o.side || -up === b.way) pos = { p: goal, up: -up, i }; continue; } continue; }
+    const L = k.l < buy && (!o.side || b.way > 0), S = k.h > sell && (!o.side || b.way < 0); if (L && !(S && k.o > sell)) { pos = { p: Math.min(buy, k.o), up: 1, i }; if (k.l <= b.lo - H * o.s) { out.push((b.lo - H * o.s) / pos.p - 1 - MAKER - TAKER); return out; } } else if (S) { pos = { p: Math.max(sell, k.o), up: -1, i }; if (k.h >= b.hi + H * o.s) { out.push(1 - (b.hi + H * o.s) / pos.p - MAKER - TAKER); return out; } } }
+  if (pos) { const j = Math.min(ks.length - 1, b.i + o.hours * 4); out.push((ks[j].c / pos.p - 1) * pos.up - MAKER - TAKER); } return out; }
+if (process.argv[1] === fileURLToPath(import.meta.url)) { const coin = process.argv[2], exam = process.argv[3] === "exam", ks = h.candles(coin + "USDT"); if (!ks.length) process.exit(0);
+  for (const x of process.argv[4] ? process.argv[4].split(",").map(Number) : [0.03, 0.05, 0.08]) { const l = boxes(ks, x).filter((b) => exam ? b.t >= SPLIT : b.t < SPLIT); for (const q of process.argv[4] ? [0.2, 0.3, 0.4] : [0.1, 0.2, 0.3]) for (const s of process.argv[4] ? [0.5, 0.7, 1] : [0.1, 0.3, 0.7]) for (const hours of process.argv[4] ? [24, 48] : [12, 24, 72]) for (const side of process.argv[4] ? [1] : [0, 1]) { const r = l.map((b) => play(ks, b, { q, s, hours, waves: 3, side, min: 0.015 })); const d = r.flat(); console.log([coin, x, q, s, hours, side, l.length, d.length, d.filter((v) => v > 0).length, d.reduce((a, v) => a + v, 0).toFixed(5), r.filter((v) => v.filter((z) => z > 0).length >= 2).length].join(" ")); } } }

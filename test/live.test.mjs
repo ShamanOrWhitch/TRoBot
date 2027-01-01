@@ -61,7 +61,7 @@ test("the key tells by itself where it is from; one that can withdraw is refused
 });
 test("the smallest rung is never smaller than the exchange takes", () => {
   const s = { ma: 1, cmo: 0, rsi: 50, atr: 0.02, regime: { kind: "range", lean: 0 }, levels: [], bottom: false, top: false }, bids = [0.8007, 0.79, 0.77].map((price) => ({ price, times: 50 }));
-  for (const qtyStep of [0.1, 1]) { const out = plan({ ...DEFAULTS, funds: 20, mode: "range" }, "range", s, { qty: 0, avg: 0 }, { price: 0.805, tick: 0.0001, qtyStep, minWorth: 5, bids, asks: [] }); assert.ok(out.length); for (const o of out) assert.ok(o.qty * o.price >= 5, o.qty * o.price); }
+  for (const qtyStep of [0.1, 1]) { const out = plan({ ...DEFAULTS, funds: 20, mode: "range", grid: true }, "range", s, { qty: 0, avg: 0 }, { price: 0.805, tick: 0.0001, qtyStep, minWorth: 5, bids, asks: [] }); assert.ok(out.length); for (const o of out) assert.ok(o.qty * o.price >= 5, o.qty * o.price); }
 });
 
 test("leverage at the exchange: more is bought, never above the owner's number, and the stop is nearer", async () => {
@@ -135,4 +135,10 @@ test("GO IN NOW at the exchange: on pause, against the days, with a stop that co
 test("START with a part at once: one side pressed goes there whatever the days say", async () => {
   const x = new Exchange({ equity: 50 }), w = world(x, { coins: ["XRPUSDT"], config: { funds: 50, mode: "auto", symbol: "XRPUSDT", tf: 240, rule: true, frame: 240, lever: 3, maxLoss: 0.3, longs: false, shorts: true, twin: false, enter: "bottom" }, alike: 2 }); await w.go(4); w.purse.set({ running: true }); await w.go(6); assert.equal(x.fills.length, 0, "without the tick it waits for its bottom"); w.purse.set({ running: false }); await w.go(1);
   w.purse.set({ running: true, kick: true, part: 0.3 }); await w.go(8); assert.equal(x.fills.length, 1); assert.ok(x.signed("XRPUSDT", 2).size < 0, "the days go up, he has pressed DOWN"); assert.ok(Math.abs(x.signed("XRPUSDT", 2).size) * x.price <= 50 * 0.3 * 3 * 1.02); await w.go(6); assert.equal(x.fills.length, 1);
+});
+test("at the exchange: one deal is closed at once and the robot goes on; a limit of his own lies there on pause, is taken off, and the same when it is filled has its stop", async () => {
+  const x = new Exchange({ equity: 50 }), w = world(x, { coins: ["XRPUSDT"], config: { funds: 50, mode: "auto", symbol: "XRPUSDT", tf: 240, rule: true, frame: 240, lever: 3, maxLoss: 0.3, longs: true, shorts: true, twin: false, enter: "bottom" }, alike: 2 }); await w.go(4); const open = () => x.open().filter((o) => !o.reduceOnly && !o.triggerPrice);
+  w.purse.enter("XRPUSDT", 1, 0.4); await w.go(6); assert.ok(x.signed("XRPUSDT", 1).size > 0); w.purse.shut("XRPUSDT:P", true); await w.go(6); assert.equal(x.signed("XRPUSDT", 1).size, 0, "out"); assert.ok(![...w.purse.engines.values()].some((e) => e.halted), "nothing is stopped by it");
+  const at = Number((x.price * 0.97).toFixed(4)); w.purse.enter("XRPUSDT", 1, 0.4, undefined, undefined, { kind: "limit", price: at }); await w.go(6); assert.equal(open().length, 1); assert.equal(Number(open()[0].price), at); await w.go(6); assert.equal(open().length, 1, "neither lost nor doubled"); w.purse.unbid("XRPUSDT:P"); await w.go(4); assert.equal(open().length, 0);
+  w.purse.enter("XRPUSDT", 1, 0.4, undefined, undefined, { kind: "limit", price: at }); await w.go(4); x.move(at * 0.999); await w.go(6); assert.ok(x.signed("XRPUSDT", 1).size > 0, "filled"); assert.ok(x.open().some((o) => o.triggerPrice && o.reduceOnly), "its stop lies there"); w.purse.shut("XRPUSDT:P", false); await w.go(4); for (let i = 0; i < 6 && x.signed("XRPUSDT", 1).size; i += 1) { x.move(x.price * 1.002); await w.go(3); } assert.equal(x.signed("XRPUSDT", 1).size, 0, "out by a limit");
 });

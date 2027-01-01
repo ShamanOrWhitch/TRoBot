@@ -38,7 +38,7 @@ export class Online {
       Object.assign(d, { tf, candles, done: candles.filter((k) => k.t + tf * 60000 <= now), days: d.day === day ? d.days : [...early.filter((k) => k.t < days[0]?.t), ...days.filter((k) => k.t + 864e5 <= now)], day, read: now });
     }
     // The buyer is looked for in quarters of an hour, whatever candles the rest is decided by.
-    const quarter = Math.floor(now / BAR); const low = this.purse.c.mode === "three" || this.purse.team.includes("three") ? 800 : 400; if ((this.purse.c.mode === "buyer" || low > 400 || this.purse.hands.some(([k]) => k === ":B")) && d.quarter !== quarter) { d.fine = (await this.api.candles(symbol, "15", low)).filter((k) => k.t + BAR <= now); if (d.fine.at(-1)?.t === (quarter - 1) * BAR) d.quarter = quarter; }
+    const quarter = Math.floor(now / BAR); const low = this.purse.c.mode === "three" || this.purse.team.includes("three") ? 800 : 400; if ((["buyer", "range", "trap"].includes(this.purse.c.mode) || low > 400 || this.purse.hands.some(([k]) => k === ":B" || k === ":R" || k === ":S")) && d.quarter !== quarter) { d.fine = (await this.api.candles(symbol, "15", low)).filter((k) => k.t + BAR <= now); if (d.fine.at(-1)?.t === (quarter - 1) * BAR) d.quarter = quarter; }
     return d;
   }
   async longAgo(symbol, now) {

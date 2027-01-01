@@ -80,6 +80,8 @@ export class Offline {
     if (alive && !p.c.running && !this.closing && [...p.engines.values()].some((e) => e.broker.orders.some((o) => o.role === "FLAT"))) { this.closing = true; try { this.step(); } finally { this.closing = false; } }
     return alive;
   }
+  /* A deal closed by hand while the clock stands: it goes on, for four hours at the most, until the deal is out. Nothing new is opened meanwhile. */
+  through(e) { if (this.purse.c.running || this.couple) return; for (let i = 0; i < 16 && e.broker.qty && this.step(); i += 1); }
   async run() {
     for (;;) {
       const t = Date.now();

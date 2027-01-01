@@ -6,7 +6,7 @@ import { readSafe, writeSafe } from "./disk.mjs";
 export const SITES = ["https://walkingyog.com"];
 export const PAGES = /^\/api\/(solana|real|pair\?(tf=(240|1440)|hours)|(chart|flow)-real(\?tf=\d{1,6})?)$/;
 /* The exchange at the server is led from the site (the owner, 31.12.2026: "everything must move to the server and open there, only there"); the one on his computer is not. */
-export const TRADE = { look: [], set: ["patch", "sure"], flat: [], out: ["side"], draft: ["patch"], lever: ["side", "all"], enter: ["side", "part", "sure"] };
+export const TRADE = { look: [], set: ["patch", "sure"], flat: [], out: ["side", "key", "now"], draft: ["patch"], lever: ["side", "all"], enter: ["side", "part", "sure", "kind", "price"], unenter: ["key"] };
 const WAY = ["mode", "step", "shape", "least", "mid", "canal", "bars", "bold", "extra", "sight", "leap", "double", "fade"];
 export const DEEDS = { look: [], "robot-start": [], "robot-stop": [], "robot-try": [], "robot-back": [], "robot-out": ["sums"], "robot-fund": ["sums"], "robot-funded": ["signature"], "robot-fuel": [], "robot-fuel-set": ["auto", "want"], "cabinet-way": WAY, "cabinet-try": WAY, "cabinet-best": [] };
 /** What the site asks, stripped to what it may. */

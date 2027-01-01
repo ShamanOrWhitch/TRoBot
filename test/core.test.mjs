@@ -64,7 +64,7 @@ test("the second bottom: not lower than the first, with less strength in the fal
 
 const calm = { ma: 1.05, cmo: -60, rsi: 28, atr: 0.01, regime: { kind: "range", straight: 0.1, lean: 0 }, bottom: false, top: false, ceiling: null, floor: null, levels: [] };
 const m = { price: 1, tick: 0.0001, qtyStep: 0.1, minWorth: 5, bids: [0.995, 0.99, 0.985, 0.98].map((price) => ({ price })), asks: [1.005, 1.01, 1.015, 1.02].map((price) => ({ price })) };
-const flat = { qty: 0, avg: 0, tag: null }, C = { ...DEFAULTS, turn: "keep", mode: "range" }, worth = (list, side) => list.filter((o) => o.side === side).reduce((a, o) => a + o.qty * o.price, 0);
+const flat = { qty: 0, avg: 0, tag: null }, C = { ...DEFAULTS, turn: "keep", mode: "range", grid: true }, worth = (list, side) => list.filter((o) => o.side === side).reduce((a, o) => a + o.qty * o.price, 0);
 test("the switch: up only buys, down only sells, a range does both and puts less where it leans to break", () => {
   const up = plan(C, "up", calm, flat, m), down = plan(C, "down", calm, flat, m), both = plan(C, "range", calm, flat, m);
   assert.ok(up.length === 4 && up.every((o) => o.side === "Buy" && o.price < 1)); assert.ok(down.length === 4 && down.every((o) => o.side === "Sell" && o.price > 1)); assert.equal(both.length, 8);
@@ -128,7 +128,7 @@ test("a candle of the history: the worst comes first, a jump is paid, a touch is
 });
 const bookOf = (p) => ({ b: Array.from({ length: 200 }, (_, i) => [roundTo(p - 0.0001 * (i + 1), 0.0001), (i + 1) % 50 ? 10 : 5000]), a: Array.from({ length: 200 }, (_, i) => [roundTo(p + 0.0001 * (i + 1), 0.0001), (i + 1) % 50 ? 10 : 5000]) });
 const rules = { tick: 0.0001, qtyStep: 0.1, minWorth: 5 }, side = wave(200, (i) => 1 + 0.01 * Math.sin(i / 3)).map((k) => ({ ...k, h: Math.max(k.o, k.c) + 0.0005, l: Math.min(k.o, k.c) - 0.0005 }));
-const run = (patch) => { const e = new Engine(new PaperBroker(80), { running: true, mode: "range", levels: "book", ...patch }); let t = 1000; const step = (p, ms = 1500) => { t += ms; e.tick({ book: bookOf(p), trades: [{ id: String(t), price: p, size: 1, side: "Sell", time: t }], candles: side, rules, way: [] }, t); }; return { e, step }; };
+const run = (patch) => { const e = new Engine(new PaperBroker(80), { running: true, mode: "range", grid: true, levels: "book", ...patch }); let t = 1000; const step = (p, ms = 1500) => { t += ms; e.tick({ book: bookOf(p), trades: [{ id: String(t), price: p, size: 1, side: "Sell", time: t }], candles: side, rules, way: [] }, t); }; return { e, step }; };
 test("the engine waits for proven walls, then stands, keeps its place, and gathers on the way down", () => {
   const { e, step } = run(); step(1); assert.equal(e.broker.orders.length, 0); step(1, 9000);
   const ids = () => e.broker.orders.map((o) => o.id).join(); const first = ids(); assert.ok(e.broker.orders.length >= 6); step(1); assert.equal(ids(), first, "orders are moved without need");
@@ -157,7 +157,7 @@ test("the time machine does not see the future: another future changes nothing b
     const go = (candles) => { const r = new Replay(prepare(candles, 60), { ...DEFAULTS, mode, funds: 1000, running: true }, { from: base, rules: rule, funding: [[base + 9e8, 0.0001]] }); r.engine.broker.keep = 1e9; while (r.now < end) r.step(); return JSON.stringify([r.engine.broker.save(), r.engine.auto]); };
     assert.equal(go(a), go(b), mode);
   }
-  const x = live(prepare(a, 60), { ...DEFAULTS, mode: "range", funds: 1000 }, { from: base, to: end, rules: rule, funding: [] }); assert.ok(x.trades > 5 && Number.isFinite(x.result) && x.fall >= 0);
+  const x = live(prepare(a, 60), { ...DEFAULTS, mode: "range", grid: true, funds: 1000 }, { from: base, to: end, rules: rule, funding: [] }); assert.ok(x.trades > 5 && Number.isFinite(x.result) && x.fall >= 0);
   near(Object.values(x.months).reduce((s, v) => s + v[0], 0), x.result, 1e-9);
 });
 test("candles are gathered whole, an unfinished one is left out; files survive a cut of the power", () => {

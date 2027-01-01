@@ -1,5 +1,5 @@
 import { Engine, buyerAt, signals } from "./engine.mjs";
-import { read } from "./figures.mjs"; import { threeAt } from "./three.mjs";
+import { read } from "./figures.mjs"; import { threeAt } from "./three.mjs"; import { afterAt } from "./after.mjs";
 import { PaperBroker } from "./paper.mjs";
 import { BASE, gather } from "./history.mjs";
 import { isPair } from "./pair.mjs";
@@ -15,6 +15,8 @@ export function prepare(candles, tf, old = []) {
 const upTo = (list, ms, now, from) => { let i = from; while (i < list.length && list[i].t + ms <= now) i += 1; return i; };
 // The figures of the whole history, read once. They are read candle by candle, so none knows what comes after it.
 function seenAt(x, i) { if (!x.seen) { x.seen = new Map(); for (const f of read(x.bars).figures) { if (!x.seen.has(f.t)) x.seen.set(f.t, []); x.seen.get(f.t).push(f); } } return x.seen.get(x.bars[i].t) || []; }
+/* A box is looked for only where a blow has been: an hour's way of every candle is known beforehand. */
+function blowAt(x, i, hit) { const C = x.candles; if (!x.blow) { x.blow = new Float64Array(C.length); for (let k = 4; k < C.length; k += 1) { const r = C[k - 4].c; x.blow[k] = Math.max(1 - C[k].l / r, C[k].h / r - 1); } } for (let k = Math.max(0, i - 200); k <= i; k += 1) if (x.blow[k] >= hit) return afterAt(C, i, hit); return null; }
 export class Replay {
   constructor(data, config, { funding = [], rules, from = 0, engine } = {}) {
     Object.assign(this, { data, funding, rules, i: Math.max(0, data.candles.findIndex((k) => k.t >= from)), b: 0, d: 0, f: 0 });
@@ -32,10 +34,10 @@ export class Replay {
     const filled = e.broker.fills.length !== fills || e.broker.fills.at(-1) !== last;
     if (filled) for (const f of e.broker.fills.slice(last ? e.broker.fills.indexOf(last) + 1 : 0)) e.log({ event: "fill", ...f });
     this.b = upTo(x.bars, x.ms, now, this.b); this.d = upTo(x.days, DAY, now, this.d);
-    if (this.b > 60 && (filled || e.push || ["knife", "spike", "trap", "three", "buyer"].includes(e.c.mode) || ["knife", "spike", "trap", "three", "buyer"].includes(e.broker.tag) || x.bars[this.b - 1].t + x.ms === now)) {
+    if (this.b > 60 && (filled || e.push || e.easing || ["knife", "spike", "trap", "three", "buyer", "range"].includes(e.c.mode) || ["knife", "spike", "trap", "three", "buyer", "range"].includes(e.broker.tag) || x.bars[this.b - 1].t + x.ms === now)) {
       const s = x.sig[this.b - 1] ||= signals(x.bars.slice(Math.max(0, this.b - 300), this.b));
       if (x.wayAt !== this.d) { x.way = x.days.slice(Math.max(0, this.d - 5000), this.d); x.wayAt = this.d; }
-      const none = { b: [], a: [] }; e.decide(e.c.mode === "figure" ? { ...s, seen: seenAt(x, this.b - 1) } : isPair(e.c.symbol) ? { ...s, usual: (x.mids ||= middles(x.days.map((k) => k.c)))[this.d - 1] || null } : e.c.mode === "buyer" ? { ...s, buyer: buyerAt(x.candles, this.i) } : e.c.mode === "three" ? { ...s, three: threeAt(x.candles, this.i, x.way) } : s, x.way, k.c, none, none, this.rules, now, 0, x.bars[this.b - 1].t);
+      const none = { b: [], a: [] }; e.decide(e.c.mode === "figure" ? { ...s, seen: seenAt(x, this.b - 1) } : isPair(e.c.symbol) ? { ...s, usual: (x.mids ||= middles(x.days.map((k) => k.c)))[this.d - 1] || null } : e.c.mode === "buyer" ? { ...s, buyer: buyerAt(x.candles, this.i) } : e.c.mode === "range" || e.c.mode === "trap" ? { ...s, after: blowAt(x, this.i, e.c.hit) } : e.c.mode === "three" ? { ...s, three: threeAt(x.candles, this.i, x.way) } : s, x.way, k.c, none, none, this.rules, now, 0, x.bars[this.b - 1].t);
     } else e.broker.watch(k.c, e.broker.atr);
     this.i += 1;
     return true;
